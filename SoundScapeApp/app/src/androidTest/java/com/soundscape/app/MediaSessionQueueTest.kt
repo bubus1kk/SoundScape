@@ -11,6 +11,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.MediaSession
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
+import com.google.common.util.concurrent.ListenableFuture
 import com.soundscape.app.core.domain.model.DomainError
 import com.soundscape.app.core.domain.model.DomainResult
 import com.soundscape.app.core.domain.model.PlaybackSource
@@ -41,7 +42,6 @@ class MediaSessionQueueTest {
     fun systemNextAndPreviousDecodeDistinctOccurrencesOfTheSameRecording() {
         val context = test.targetContext
         val audio = File.createTempFile("soundscape-queue-", ".wav", context.cacheDir)
-        writePcmFixture(audio)
         val track = PlaybackTrack(UUID.randomUUID(), "Local queue fixture")
         val scope = MainScope()
         val resolver = object : PlaybackSourceResolver {
@@ -54,23 +54,27 @@ class MediaSessionQueueTest {
         }
         val playback = PlaybackCoordinator(resolver, Guest(), store, { false }, scope, Dispatchers.IO)
         try {
+            writePcmFixture(audio)
             ActivityScenario.launch(ComponentActivity::class.java).use {
-                lateinit var player: ExoPlayer
-                lateinit var session: MediaSession
-                test.runOnMainSync {
-                    player = ExoPlayer.Builder(context).build()
-                    player.setAudioAttributes(AudioAttributes.DEFAULT, true)
-                    val engine = Media3PlaybackEngine(player)
-                    playback.attach(engine)
-                    player.addListener(engine)
-                    player.addListener(object : Player.Listener {
-                        override fun onEvents(player: Player, events: Player.Events) = playback.onEngineEvent()
-                    })
-                    session = MediaSession.Builder(context, QueueSessionPlayer(player, playback, scope)).build()
-                }
-                val pending = MediaController.Builder(context, session.token).buildAsync()
+                var player: ExoPlayer? = null
+                var engine: Media3PlaybackEngine? = null
+                var session: MediaSession? = null
+                var pending: ListenableFuture<MediaController>? = null
                 try {
-                    val controller = pending.get(15, TimeUnit.SECONDS)
+                    test.runOnMainSync {
+                        val createdPlayer = ExoPlayer.Builder(context).build().also { player = it }
+                        createdPlayer.setAudioAttributes(AudioAttributes.DEFAULT, true)
+                        val createdEngine = Media3PlaybackEngine(createdPlayer).also { engine = it }
+                        playback.attach(createdEngine)
+                        createdPlayer.addListener(createdEngine)
+                        createdPlayer.addListener(object : Player.Listener {
+                            override fun onEvents(player: Player, events: Player.Events) = playback.onEngineEvent()
+                        })
+                        session = MediaSession.Builder(context, QueueSessionPlayer(createdPlayer, playback, scope)).build()
+                    }
+                    val connection = MediaController.Builder(context, checkNotNull(session).token).buildAsync()
+                        .also { pending = it }
+                    val controller = connection.get(15, TimeUnit.SECONDS)
                     runBlocking { playback.play(listOf(track, track)) }
                     val ids = playback.state.value.queue.entries.map { row -> row.id }
                     waitFor("first occurrence decoded") {
@@ -89,10 +93,20 @@ class MediaSessionQueueTest {
                     }
                 } finally {
                     test.runOnMainSync {
-                        MediaController.releaseFuture(pending)
-                        scope.cancel()
-                        session.release()
-                        player.release()
+                        try {
+                            pending?.let(MediaController::releaseFuture)
+                        } finally {
+                            scope.cancel()
+                            try {
+                                engine?.let(playback::detach)
+                            } finally {
+                                try {
+                                    session?.release()
+                                } finally {
+                                    player?.release()
+                                }
+                            }
+                        }
                     }
                 }
             }
