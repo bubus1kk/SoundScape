@@ -15,8 +15,10 @@ if ($LASTEXITCODE -or $status.API_URL -notin @('http://127.0.0.1:55321','http://
 $db="supabase_db_$id"
 $count=& docker exec $db psql -X -U postgres -d postgres -Atc 'select count(*) from supabase_migrations.schema_migrations'
 if ($LASTEXITCODE -or $count -ne '22') { throw 'The CLOSE fixture requires 22 applied migrations.' }
-$fixture=Join-Path (Split-Path $PSScriptRoot -Parent) 'supabase/tests/integration'
-Get-Content -Raw -LiteralPath (Join-Path $fixture 'network_data_close_seed.sql') |
+$supabaseSource=Join-Path (Split-Path $PSScriptRoot -Parent) 'supabase'
+$seed=Join-Path $supabaseSource 'fixtures/network_data_close_seed.sql'
+$providerFixture=Join-Path $supabaseSource 'tests/integration/network_data_close_providers.ts'
+Get-Content -Raw -LiteralPath $seed |
     & docker exec -i $db psql -X -U postgres -d postgres -v ON_ERROR_STOP=1
 if ($LASTEXITCODE) { throw 'Synthetic catalog setup failed.' }
 $headers=@{apikey=$status.SERVICE_ROLE_KEY; Authorization=('Bearer ' + $status.SERVICE_ROLE_KEY)}
@@ -40,7 +42,7 @@ foreach ($function in 'v1-generate-playlist','v1-search','v1-search-tracks') {
     $worker=Join-Path $Workdir ("supabase/functions/" + $function)
     $actual=(Resolve-Path -LiteralPath $worker).Path
     if ($actual -ne [IO.Path]::GetFullPath($worker)) { throw 'Unexpected worker path.' }
-    Copy-Item -LiteralPath (Join-Path $fixture 'network_data_close_providers.ts') -Destination (Join-Path $actual 'close_providers.fixture.ts') -Force
+    Copy-Item -LiteralPath $providerFixture -Destination (Join-Path $actual 'close_providers.fixture.ts') -Force
     $entry=Join-Path $actual 'index.ts'
     $text=Get-Content -Raw -LiteralPath $entry
     $line="import { installNetworkDataCloseFixtures } from './close_providers.fixture.ts';"
