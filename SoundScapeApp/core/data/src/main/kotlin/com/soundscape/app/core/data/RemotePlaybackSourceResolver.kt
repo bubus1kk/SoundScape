@@ -7,6 +7,7 @@ import com.soundscape.app.core.domain.repository.PlaybackSourceResolver
 import com.soundscape.app.core.network.ResolveTrackApi
 import com.soundscape.app.core.network.ResolveTrackRequestDto
 import com.soundscape.app.core.network.ResolvedSourceDto
+import com.soundscape.app.core.network.SessionCredential
 import dagger.Lazy
 import java.net.URI
 import java.net.URISyntaxException
@@ -15,6 +16,8 @@ import java.time.OffsetDateTime
 import java.time.format.DateTimeParseException
 import java.util.UUID
 import javax.inject.Inject
+
+private val PROVIDER_CODE = Regex("[A-Z0-9_]{1,40}")
 
 private fun sourceTrackId(value: String): UUID =
     UUID.fromString(value).also {
@@ -48,11 +51,11 @@ private fun sourceExpiry(value: String?): Instant? {
 
 internal fun ResolvedSourceDto.toDomain(): PlaybackSource {
     val id = sourceTrackId(trackId)
-    require(provider.isNotBlank())
+    require(provider.matches(PROVIDER_CODE))
     return when (TrackAvailability.valueOf(availability)) {
         TrackAvailability.EXTERNAL_ONLY -> {
             require(!cacheAllowed && !downloadAllowed)
-            PlaybackSource.External(trackId = id, uri = sourceUri(externalUrl))
+            PlaybackSource.External(trackId = id, uri = sourceUri(externalUrl), provider = provider)
         }
         TrackAvailability.IN_APP -> PlaybackSource.InApp(
             trackId = id,
@@ -60,6 +63,7 @@ internal fun ResolvedSourceDto.toDomain(): PlaybackSource {
             expiresAt = sourceExpiry(streamExpiresAt),
             cacheAllowed = cacheAllowed,
             downloadAllowed = downloadAllowed,
+            provider = provider,
         )
     }
 }
@@ -67,11 +71,15 @@ internal fun ResolvedSourceDto.toDomain(): PlaybackSource {
 class RemotePlaybackSourceResolver @Inject constructor(
     private val api: Lazy<ResolveTrackApi>,
     private val call: RemoteCall,
+    private val session: SupabaseProfileSession? = null,
 ) : PlaybackSourceResolver {
     override suspend fun resolve(trackId: UUID): DomainResult<PlaybackSource> =
+        session?.optional { resolve(trackId, it) } ?: resolve(trackId, SessionCredential.Guest)
+
+    private suspend fun resolve(trackId: UUID, credential: SessionCredential?): DomainResult<PlaybackSource> =
         call.execute(
             request = {
-                api.get().resolve(ResolveTrackRequestDto(trackId = trackId.toString()))
+                api.get().resolve(ResolveTrackRequestDto(trackId = trackId.toString()), credential)
             },
             map = {
                 it.toDomain().also { source -> require(source.trackId == trackId) }

@@ -23,7 +23,7 @@ class RemoteReadersTest {
     @Test fun `guest unknown 401 is not login failure`() {
         val errors = NetworkErrorMapper(Json)
         assertEquals(DomainError.Unexpected, errors.http(401, null, null))
-        assertEquals(DomainError.Unexpected, errors.http(401, """{"error":{"code":"INVALID_API_KEY"}}""", null))
+        assertEquals(DomainError.Server, errors.http(401, """{"error":{"code":"INVALID_API_KEY"}}""", null))
         assertEquals(DomainError.Unauthenticated, errors.http(401, """{"error":{"code":"INVALID_JWT"}}""", null))
         assertEquals(DomainError.Server, errors.http(503, null, null))
         assertEquals(DomainError.RateLimited(), errors.http(429, null, null))

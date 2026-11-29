@@ -9,8 +9,10 @@ import com.soundscape.app.core.domain.model.GeoBounds
 import com.soundscape.app.core.domain.model.GeoPoint
 import com.soundscape.app.core.domain.model.MapPlace
 import com.soundscape.app.core.domain.model.MapPlaceKind
+import com.soundscape.app.core.domain.model.MusicPlace
 import com.soundscape.app.core.domain.model.Page
 import com.soundscape.app.core.domain.model.PageRequest
+import com.soundscape.app.core.domain.repository.PlaceCards
 import com.soundscape.app.core.domain.repository.VisiblePlacesCache
 import com.soundscape.app.core.domain.repository.VisiblePlacesReader
 import com.soundscape.app.core.domain.usecase.GetVisiblePlacesUseCase
@@ -278,8 +280,28 @@ class MapViewModelTest {
         assertEquals(2, source.reads.size)
     }
 
-    private fun model(source: Source) = MapViewModel(GetVisiblePlacesUseCase(source),
-        ObserveVisiblePlacesUseCase(source), RefreshVisiblePlacesUseCase(source)).also { store.put("map", it) }
+    @Test fun opensSearchPlaceByIdWithoutLoadingViewport() = runTest(dispatcher) {
+        val source = Source()
+        val selected = place(MapPlaceKind.CITY)
+        val officialPlaylist = UUID.randomUUID()
+        val cards = object : PlaceCards {
+            override suspend fun getPlace(id: UUID): DomainResult<MusicPlace> {
+                assertEquals(selected.id, id)
+                return DomainResult.Success(MusicPlace(id, selected.title, selected.coordinates,
+                    playlistId = officialPlaylist))
+            }
+        }
+        val vm = model(source, cards)
+        vm.openCity(selected.id)
+        assertEquals(officialPlaylist, vm.state.value.selected?.playlistId)
+        assertEquals(selected.id, (vm.randomPlace.value as RandomPlace.Flight).place.id)
+        assertTrue(source.reads.isEmpty())
+    }
+
+    private fun model(source: Source, cards: PlaceCards? = null) = MapViewModel(
+        GetVisiblePlacesUseCase(source), ObserveVisiblePlacesUseCase(source),
+        RefreshVisiblePlacesUseCase(source), cards,
+    ).also { store.put("map", it) }
 
     private fun place(kind: MapPlaceKind) = MapPlace(UUID.randomUUID(), kind, "Place",
         (GeoPoint.create(10.0, 10.0) as DomainResult.Success).value)

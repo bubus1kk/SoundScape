@@ -6,7 +6,7 @@ private const val MIN_MEDIA_TOKEN_LENGTH = 32
 private const val MAX_MEDIA_TOKEN_LENGTH = 256
 
 /** Object kinds supported by image resolution. */
-enum class MediaObjectType { PIN, EVENT, PLAYLIST, PLACE }
+enum class MediaObjectType { PIN, EVENT, PLAYLIST, PLACE, PROFILE }
 
 /** An image access token with a redacted diagnostic representation. */
 class MediaShareToken(val value: String) {

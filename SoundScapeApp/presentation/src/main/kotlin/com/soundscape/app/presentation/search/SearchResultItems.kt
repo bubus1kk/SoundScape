@@ -35,6 +35,7 @@ import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTheme
 import com.soundscape.app.core.domain.model.DomainError
 import com.soundscape.app.core.domain.model.TrackAvailability
 import com.soundscape.app.core.domain.repository.SearchCategory
+import com.soundscape.app.core.domain.repository.SearchPlaceKind
 import com.soundscape.app.core.domain.repository.SearchFilters
 import com.soundscape.app.core.domain.repository.SearchHit
 import com.soundscape.app.presentation.R
@@ -111,7 +112,7 @@ internal fun LazyListScope.searchResults(
     state: GlobalSearchState,
     model: GlobalSearchViewModel,
     offline: Boolean,
-    openProfile: (SearchHit) -> Unit,
+    openResult: (SearchHit) -> Unit,
     playback: Pair<UUID, SearchPlayback>?,
     onTrack: (SearchHit) -> Unit,
     image: @Composable (SearchHit, Modifier) -> Unit,
@@ -131,7 +132,7 @@ internal fun LazyListScope.searchResults(
                     { model.filters(SearchFilters()) },
                 )
             }
-        results.isNotEmpty() -> searchPopulatedResults(state, model, offline, openProfile, playback, onTrack, image)
+        results.isNotEmpty() -> searchPopulatedResults(state, model, offline, openResult, playback, onTrack, image)
     }
     if (!state.loading && state.error == null && state.results?.hasMore == true)
         item {
@@ -148,7 +149,7 @@ private fun LazyListScope.searchPopulatedResults(
     state: GlobalSearchState,
     model: GlobalSearchViewModel,
     offline: Boolean,
-    openProfile: (SearchHit) -> Unit,
+    openResult: (SearchHit) -> Unit,
     playback: Pair<UUID, SearchPlayback>?,
     onTrack: (SearchHit) -> Unit,
     image: @Composable (SearchHit, Modifier) -> Unit,
@@ -156,14 +157,14 @@ private fun LazyListScope.searchPopulatedResults(
     val results = state.results?.items.orEmpty()
     if (state.loading || state.error != null || offline)
         item { SearchStatus(state, offline, model::retry) }
-    searchGroups(results, state.category, model::category, openProfile, playback, onTrack, image)
+    searchGroups(results, state.category, model::category, openResult, playback, onTrack, image)
 }
 
 private fun LazyListScope.searchGroups(
     results: List<SearchHit>,
     currentCategory: SearchCategory?,
     select: (SearchCategory) -> Unit,
-    openProfile: (SearchHit) -> Unit,
+    openResult: (SearchHit) -> Unit,
     playback: Pair<UUID, SearchPlayback>?,
     onTrack: (SearchHit) -> Unit,
     image: @Composable (SearchHit, Modifier) -> Unit,
@@ -183,7 +184,7 @@ private fun LazyListScope.searchGroups(
                 }
             }
             items(group, key = { "${it.category}:${it.id}" }) { hit ->
-                SearchResult(hit, openProfile, playback?.takeIf { it.first == hit.id }?.second,
+                SearchResult(hit, openResult, playback?.takeIf { it.first == hit.id }?.second,
                     onTrack, image)
             }
         }
@@ -199,40 +200,51 @@ internal fun SearchHeading(title: String, action: String? = null, onAction: () -
 }
 
 @Composable
+private fun SearchResultImage(hit: SearchHit, image: @Composable (SearchHit, Modifier) -> Unit) {
+    val spacing = SoundScapeTheme.spacing
+    val colors = SoundScapeTheme.colors
+    val shape = when (hit.category) {
+        SearchCategory.USER, SearchCategory.ARTIST -> CircleShape
+        else -> MaterialTheme.shapes.extraSmall
+    }
+    Box(
+        Modifier.size(spacing.space48).clip(shape).background(colors.primarySoft),
+        contentAlignment = Alignment.Center,
+    ) {
+        SearchIcon(
+            when (hit.category) {
+                SearchCategory.TRACK -> R.drawable.ic_music
+                SearchCategory.PLAYLIST -> R.drawable.ic_library
+                SearchCategory.PLACE -> R.drawable.ic_map_pin
+                else -> R.drawable.ic_user
+            }
+        )
+        if (!hit.coverPath.isNullOrBlank()) image(hit, Modifier.matchParentSize())
+    }
+}
+
+@Composable
 private fun SearchResult(
     hit: SearchHit,
-    openProfile: (SearchHit) -> Unit,
+    openResult: (SearchHit) -> Unit,
     playback: SearchPlayback?,
     onTrack: (SearchHit) -> Unit,
     image: @Composable (SearchHit, Modifier) -> Unit,
 ) {
     val spacing = SoundScapeTheme.spacing
     val colors = SoundScapeTheme.colors
-    val opens = hit.category == SearchCategory.USER
-    val shape = if (opens || hit.category == SearchCategory.ARTIST) CircleShape else MaterialTheme.shapes.extraSmall
+    val opens = hit.category == SearchCategory.USER ||
+        (hit.category == SearchCategory.PLACE && hit.placeKind == SearchPlaceKind.PLACE)
     Surface(shape = MaterialTheme.shapes.small, color = colors.surface) {
         Row(
             Modifier.fillMaxWidth()
-                .then(if (opens) Modifier.clickable { openProfile(hit) } else Modifier)
+                .then(if (opens) Modifier.clickable { openResult(hit) } else Modifier)
                 .heightIn(min = 64.dp)
                 .padding(spacing.space8),
             horizontalArrangement = Arrangement.spacedBy(spacing.space12),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                Modifier.size(spacing.space48).clip(shape).background(colors.primarySoft),
-                contentAlignment = Alignment.Center,
-            ) {
-                SearchIcon(
-                    when (hit.category) {
-                        SearchCategory.TRACK -> R.drawable.ic_music
-                        SearchCategory.PLAYLIST -> R.drawable.ic_library
-                        SearchCategory.PLACE -> R.drawable.ic_map_pin
-                        else -> R.drawable.ic_user
-                    }
-                )
-                if (!hit.coverPath.isNullOrBlank()) image(hit, Modifier.matchParentSize())
-            }
+            SearchResultImage(hit, image)
             Column(Modifier.weight(1f)) {
                 Text(
                     hit.title,

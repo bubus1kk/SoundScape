@@ -52,7 +52,7 @@ class GlobalSearchScreenTest {
             compose.setContent {
                 val state by model.state.collectAsState()
                 SoundScapeTheme {
-                    GlobalSearchScreen(state, model, offline = false, back = {}, openProfile = {},
+                    GlobalSearchScreen(state, model, offline = false, back = {}, openResult = {},
                         onTrack = { opened += it.id }) { _, _ -> }
                 }
             }
@@ -98,7 +98,7 @@ class GlobalSearchScreenTest {
             compose.setContent {
                 val state by model.state.collectAsState()
                 SoundScapeTheme {
-                    GlobalSearchScreen(state, model, offline = false, back = {}, openProfile = {}) { _, _ -> }
+                    GlobalSearchScreen(state, model, offline = false, back = {}, openResult = {}) { _, _ -> }
                 }
             }
             compose.onNodeWithText(text(PresentationR.string.search_hint)).performTextReplacement("Ambient")

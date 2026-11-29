@@ -12,6 +12,7 @@ import com.soundscape.app.core.domain.model.MapPlace
 import com.soundscape.app.core.domain.model.PageRequest
 import com.soundscape.app.core.domain.model.Page
 import com.soundscape.app.core.domain.model.MusicSearch
+import com.soundscape.app.core.domain.model.SessionFailure
 import com.soundscape.app.core.domain.model.TrackAvailability
 import com.soundscape.app.core.domain.model.Track
 import com.soundscape.app.core.domain.repository.TrackSearcher
@@ -27,6 +28,7 @@ import com.soundscape.app.core.network.ConnectivityChecker
 import dagger.Lazy
 import java.io.EOFException
 import java.io.IOException
+import java.time.DateTimeException
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.io.InterruptedIOException
@@ -61,6 +63,10 @@ fun TrackViewDto.toDomain(): Track {
     return track
 }
 
+private val unavailableSourceCodes = setOf("PROVIDER_UNAVAILABLE", "TRACK_UNAVAILABLE", "PROVIDER_RESPONSE_INVALID")
+private val requestValidationCodes = setOf("VALIDATION_ERROR", "INVALID_PLACE", "INVALID_JOURNEY", "otp_expired")
+private val revokedSessionCodes = setOf("session_not_found", "refresh_token_not_found", "refresh_token_already_used")
+
 class NetworkErrorMapper @Inject constructor(private val json: Json) {
     @Suppress("ReturnCount")
     private fun retryAfter(value: String?): kotlin.time.Duration? {
@@ -73,25 +79,41 @@ class NetworkErrorMapper @Inject constructor(private val json: Json) {
         }.getOrNull()
     }
     fun http(status: Int, body: String?, retry: String?): DomainError {
-        val root = runCatching { json.parseToJsonElement(body.orEmpty()).jsonObject }.getOrNull()
-        val error = root?.get("error") as? JsonObject ?: root
-        val code = ((error?.get("code") ?: error?.get("error_code")) as? JsonPrimitive)?.contentOrNull
+        val error = errorBody(body)
+        val code = errorCode(error)
         val message = (error?.get("message") as? JsonPrimitive)?.contentOrNull
         return when {
+            code == "INVALID_API_KEY" -> DomainError.Server
+            code == "session_expired" -> DomainError.SessionUnavailable(SessionFailure.EXPIRED)
+            code in revokedSessionCodes -> DomainError.SessionUnavailable(SessionFailure.REVOKED)
             code == "AI_INVALID_RESULT" -> DomainError.InvalidGeneration(GenerationResultIssue.SERVER_REJECTED)
-            code == "PROVIDER_UNAVAILABLE" -> DomainError.SourceUnavailable(retryAfter(retry))
+            code == "NO_CANDIDATES" -> DomainError.NoCandidates
+            code in unavailableSourceCodes -> DomainError.SourceUnavailable(retryAfter(retry))
             status >= 500 -> DomainError.Server
             status == 429 -> DomainError.RateLimited(retryAfter(retry))
             else -> clientError(status, code, message)
         }
     }
+    internal fun requestId(header: String?, body: String?): String? {
+        val id = header ?: (errorBody(body)?.get("requestId") as? JsonPrimitive)?.contentOrNull
+        return id?.let { runCatching { it.toUuid().toString() }.getOrNull() }
+    }
+
+    private fun errorBody(body: String?): JsonObject? {
+        val root = runCatching { json.parseToJsonElement(body.orEmpty()).jsonObject }.getOrNull()
+        return root?.get("error") as? JsonObject ?: root
+    }
+
+    private fun errorCode(error: JsonObject?): String? =
+        ((error?.get("error_code") ?: error?.get("code")) as? JsonPrimitive)?.contentOrNull
+
     private fun clientError(status: Int, code: String?, message: String?): DomainError = when (status) {
         401 -> sessionError(code, message)
         403 -> DomainError.Forbidden
         404 -> DomainError.NotFound
-        409 -> when (message) {
-            "OBJECT_ALREADY_EXISTS" -> DomainError.AlreadyExists
-            "VERSION_CONFLICT" -> DomainError.VersionConflict
+        409 -> when (if (code == "PT409") message else code) {
+            "OBJECT_ALREADY_EXISTS", "USERNAME_TAKEN" -> DomainError.AlreadyExists
+            "VERSION_CONFLICT", "EDITORIAL_REVISION_CONFLICT" -> DomainError.VersionConflict
             "IDEMPOTENCY_KEY_REUSED" -> DomainError.IdempotencyConflict()
             else -> if (code == "23505") DomainError.AlreadyExists else DomainError.Unexpected
         }
@@ -99,14 +121,14 @@ class NetworkErrorMapper @Inject constructor(private val json: Json) {
         else -> DomainError.Unexpected
     }
     private fun sessionError(code: String?, message: String?): DomainError =
-        if (code in setOf("AUTH_REQUIRED", "INVALID_JWT", "PGRST301", "PGRST303") ||
+        if (code == "invalid_credentials") DomainError.InvalidCredentials
+        else if (code in setOf("AUTH_REQUIRED", "INVALID_JWT", "PGRST301", "PGRST303") ||
             code == "PT401" && message == "AUTH_REQUIRED") DomainError.Unauthenticated
         else DomainError.Unexpected
     private fun validationError(code: String?, message: String?): DomainError =
         if (code == "NO_CANDIDATES") DomainError.NoCandidates
         else if (code == "invalid_credentials") DomainError.InvalidCredentials
-        else if (code == "VALIDATION_ERROR" ||
-            code == "PT422" && message in setOf("INVALID_BOUNDS", "INVALID_PAGINATION"))
+        else if (code in requestValidationCodes || code == "PT422" && message != null)
             DomainError.Validation("request", "invalid_request")
         else DomainError.Unexpected
 
@@ -118,19 +140,33 @@ class RemoteCall @Inject constructor(
     suspend fun <T : Any, R> execute(request: suspend () -> Response<T>, map: (T) -> R): DomainResult<R> =
         execute(request, { null }, map)
 
-    @Suppress("ReturnCount")
+    /** Executes an operation whose successful response is allowed to have no body. */
+    suspend fun executeEmpty(request: suspend () -> Response<Void>): DomainResult<Unit> =
+        executeResponse(request) { Unit }
+
+    /** Supplies the status and deserialized body for operations with distinct successful statuses. */
+    suspend fun <T : Any, R> executeStatus(
+        request: suspend () -> Response<T>, map: (Int, T) -> R,
+    ): DomainResult<R> = executeResponse(request) { map(it.code(), requireNotNull(it.body())) }
+
     suspend fun <T : Any, R> execute(
         request: suspend () -> Response<T>,
         classify: (Int) -> DomainError?,
         map: (T) -> R,
+    ): DomainResult<R> = executeResponse(request, classify) { map(requireNotNull(it.body())) }
+
+    @Suppress("ReturnCount")
+    private suspend fun <T : Any, R> executeResponse(
+        request: suspend () -> Response<T>,
+        classify: (Int) -> DomainError? = { null },
+        map: (Response<T>) -> R,
     ): DomainResult<R> {
         if (!config.ready) return DomainResult.Failure(DomainError.Unexpected)
         if (connectivity.isOffline()) return DomainResult.Failure(DomainError.Network)
         return try {
             val response = request()
             if (response.isSuccessful) {
-                val body = response.body() ?: return DomainResult.Failure(DomainError.Unexpected)
-                DomainResult.Success(map(body))
+                DomainResult.Success(map(response))
             } else {
                 val body = response.errorBody()?.use {
                     val size = minOf(it.contentLength().takeIf { n -> n >= 0 } ?: 16384L, 16384L)
@@ -139,7 +175,7 @@ class RemoteCall @Inject constructor(
                 }
                 val error = classify(response.code())
                     ?: errors.http(response.code(), body, response.headers()["Retry-After"])
-                DomainResult.Failure(error)
+                DomainResult.Failure(error, errors.requestId(response.headers()["x-request-id"], body))
             }
         } catch (error: CancellationException) {
             throw error
@@ -151,6 +187,8 @@ class RemoteCall @Inject constructor(
             DomainResult.Failure(DomainError.Timeout)
         } catch (_: IOException) {
             DomainResult.Failure(DomainError.Network)
+        } catch (_: DateTimeException) {
+            DomainResult.Failure(DomainError.Unexpected)
         } catch (_: IllegalArgumentException) {
             DomainResult.Failure(DomainError.Unexpected)
         }

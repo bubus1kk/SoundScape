@@ -17,10 +17,10 @@ import com.soundscape.app.core.domain.repository.SearchPlaceKind
 import com.soundscape.app.core.domain.repository.SearchOption
 import com.soundscape.app.core.network.GlobalSearchApi
 import com.soundscape.app.core.network.GlobalSearchRequestDto
+import com.soundscape.app.core.network.GlobalSearchPageDto
 import dagger.Lazy
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.IOException
-import java.util.UUID
 import javax.inject.Inject
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.emitAll
@@ -62,12 +62,7 @@ class RemoteGlobalSearchRepository @Inject constructor(
         }
         val dto = request.toDto(limit, offset)
         return remote.execute({ api.get().search(dto) }) { response ->
-            require(response.limit == limit && response.offset == offset && response.items.size <= limit)
-            Page(response.items.map {
-                SearchHit(SearchCategory.valueOf(it.category), UUID.fromString(it.id), it.title, it.subtitle,
-                    it.coverPath, it.availability?.let(TrackAvailability::valueOf),
-                    it.placeKind?.let(SearchPlaceKind::valueOf))
-            }, response.hasMore && response.items.isNotEmpty() && offset + limit <= MAX_OFFSET)
+            response.toDomain(limit, offset, request.includePublicMusicPins)
         }
     }
 
@@ -84,4 +79,22 @@ class RemoteGlobalSearchRepository @Inject constructor(
 
     private fun decodeHistory(raw: String?): List<String> =
         raw?.let { runCatching { Json.decodeFromString<List<String>>(it) }.getOrDefault(emptyList()) }.orEmpty()
+}
+
+internal fun GlobalSearchPageDto.toDomain(
+    requestLimit: Int, requestOffset: Int, includePublicMusicPins: Boolean,
+): Page<SearchHit> {
+    require(limit == requestLimit && offset == requestOffset && items.size <= limit)
+    val mapped = items.map {
+        val category = SearchCategory.valueOf(it.category)
+        val wireKind = it.placeKind?.let(SearchPlaceKind::valueOf)
+        require(wireKind == null || category == SearchCategory.PLACE)
+        require(includePublicMusicPins || wireKind != SearchPlaceKind.PIN)
+        val kind = if (category == SearchCategory.PLACE && !includePublicMusicPins) SearchPlaceKind.PLACE else wireKind
+        require(category != SearchCategory.PLACE || kind != null)
+        require(it.title.isNotBlank())
+        SearchHit(category, it.id.toUuid(), it.title, it.subtitle, it.coverPath,
+            it.availability?.let(TrackAvailability::valueOf), kind)
+    }
+    return Page(mapped, hasMore && offset + limit <= MAX_OFFSET)
 }

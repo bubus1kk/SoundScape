@@ -12,6 +12,7 @@ import com.soundscape.app.core.network.PlaylistDetailDto
 import com.soundscape.app.core.network.PlaylistItemDto
 import com.soundscape.app.core.network.PlaylistsApi
 import com.soundscape.app.core.network.TrackViewDto
+import com.soundscape.app.core.network.SessionCredential
 import dagger.Lazy
 import java.io.IOException
 import java.io.InterruptedIOException
@@ -217,7 +218,9 @@ class RemotePlaylistReaderTest {
         response: suspend (GetPlaylistRequestDto) -> Response<PlaylistDetailDto>,
     ): RemotePlaylistReader {
         val api = object : PlaylistsApi {
-            override suspend fun get(request: GetPlaylistRequestDto): Response<PlaylistDetailDto> = response(request)
+            override suspend fun get(
+            request: GetPlaylistRequestDto, credential: SessionCredential?,
+        ): Response<PlaylistDetailDto> = response(request)
         }
         return RemotePlaylistReader(Lazy { api }, remoteCall())
     }

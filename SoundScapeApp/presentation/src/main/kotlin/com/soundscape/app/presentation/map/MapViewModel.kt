@@ -9,6 +9,7 @@ import com.soundscape.app.core.domain.model.GeoPoint
 import com.soundscape.app.core.domain.model.MapPlace
 import com.soundscape.app.core.domain.model.MapPlaceKind
 import com.soundscape.app.core.domain.model.PageRequest
+import com.soundscape.app.core.domain.repository.PlaceCards
 import com.soundscape.app.core.domain.usecase.GetVisiblePlacesUseCase
 import com.soundscape.app.core.domain.usecase.ObserveVisiblePlacesUseCase
 import com.soundscape.app.core.domain.usecase.RefreshVisiblePlacesUseCase
@@ -52,6 +53,7 @@ class MapViewModel @Inject constructor(
     private val getPlaces: GetVisiblePlacesUseCase,
     private val observePlaces: ObserveVisiblePlacesUseCase,
     private val refreshPlaces: RefreshVisiblePlacesUseCase,
+    private val placeCards: PlaceCards? = null,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(MapPlacesState())
     internal val state = mutableState.asStateFlow()
@@ -96,24 +98,41 @@ class MapViewModel @Inject constructor(
         mutableState.value = current.copy(selected = current.places.firstOrNull { it.id == id })
     }
 
+    /** Opens an exact published place returned by search. */
+    internal suspend fun openCity(id: UUID) {
+        val cards = placeCards ?: return
+        when (val result = cards.getPlace(id)) {
+            is DomainResult.Success -> {
+                val city = result.value
+                val place = MapPlace(
+                    city.id, MapPlaceKind.CITY, city.title, city.coordinates, city.description,
+                    city.playlistId, city.coverPath,
+                )
+                mutableState.value = mutableState.value.copy(selected = place)
+                random.value = RandomPlace.Flight(place)
+            }
+            is DomainResult.Failure -> random.value = RandomPlace.Failed
+        }
+    }
+
     internal fun chooseRandomPlace(citiesOnly: Boolean) {
         if (random.value.busy) return
         recentCandidates = (mutableState.value.places + recentCandidates)
             .distinctBy(MapPlace::id).take(MAX_PAGES * PAGE_SIZE)
         val available = recentCandidates.forLayer(citiesOnly).filterNot { it.id == lastRandomId }
         if (available.isNotEmpty()) {
-            offerRandomPlace(available)
+            random.value = randomFlight(available, lastRandomId)
         } else {
             random.value = RandomPlace.Loading
             randomJob = viewModelScope.launch {
                 val cached = fallback
                 if (cached != null) {
-                    offerRandomPlace(cached.forLayer(citiesOnly))
+                    random.value = randomFlight(cached.forLayer(citiesOnly), lastRandomId)
                 } else {
                     when (val result = getPlaces(RANDOM_BOUNDS, PageRequest(PAGE_SIZE, 0))) {
                         is DomainResult.Success -> {
                             fallback = result.value.items
-                            offerRandomPlace(result.value.items.forLayer(citiesOnly))
+                            random.value = randomFlight(result.value.items.forLayer(citiesOnly), lastRandomId)
                         }
                         is DomainResult.Failure -> random.value = RandomPlace.Failed
                     }
@@ -139,11 +158,6 @@ class MapViewModel @Inject constructor(
 
     internal fun dismissRandomNotice() {
         if (random.value == RandomPlace.Empty || random.value == RandomPlace.Failed) random.value = RandomPlace.Idle
-    }
-
-    private fun offerRandomPlace(candidates: List<MapPlace>) {
-        val chosen = candidates.filterNot { it.id == lastRandomId }.randomOrNull()
-        random.value = if (chosen == null) RandomPlace.Empty else RandomPlace.Flight(chosen)
     }
 
     private fun request(area: GeoBounds, load: MapPlacesLoad) {
@@ -212,3 +226,7 @@ class MapViewModel @Inject constructor(
 
 private fun List<MapPlace>.forLayer(citiesOnly: Boolean): List<MapPlace> =
     if (citiesOnly) filter { it.kind == MapPlaceKind.CITY } else this
+
+
+private fun randomFlight(candidates: List<MapPlace>, previous: UUID?): RandomPlace =
+    candidates.filterNot { it.id == previous }.randomOrNull()?.let { RandomPlace.Flight(it) } ?: RandomPlace.Empty

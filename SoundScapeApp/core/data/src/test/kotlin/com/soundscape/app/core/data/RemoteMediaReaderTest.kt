@@ -10,6 +10,7 @@ import com.soundscape.app.core.network.ConnectivityChecker
 import com.soundscape.app.core.network.MediaApi
 import com.soundscape.app.core.network.MediaRequestDto
 import com.soundscape.app.core.network.NetworkConfig
+import com.soundscape.app.core.network.SessionCredential
 import dagger.Lazy
 import java.io.IOException
 import java.io.InterruptedIOException
@@ -57,7 +58,7 @@ class RemoteMediaReaderTest {
             val cases = listOf(
                 Triple(400, "VALIDATION_ERROR", DomainError.Validation("request", "invalid_request")),
                 Triple(401, "INVALID_JWT", DomainError.Unauthenticated),
-                Triple(401, "INVALID_API_KEY", DomainError.Unexpected),
+                Triple(401, "INVALID_API_KEY", DomainError.Server),
                 Triple(403, "FORBIDDEN", DomainError.Forbidden),
                 Triple(404, "NOT_FOUND", DomainError.NotFound),
                 Triple(429, "RATE_LIMITED", DomainError.RateLimited(30.seconds)),
@@ -192,7 +193,9 @@ class RemoteMediaReaderTest {
 
     private fun reader(call: Call<ResponseBody>): RemoteMediaReader {
         val api = object : MediaApi {
-            override fun image(request: MediaRequestDto, shareToken: String?): Call<ResponseBody> = call
+            override fun image(
+                request: MediaRequestDto, shareToken: String?, credential: SessionCredential?,
+            ): Call<ResponseBody> = call
         }
         return RemoteMediaReader(Lazy { api }, remoteCall())
     }

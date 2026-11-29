@@ -8,9 +8,11 @@ import com.soundscape.app.core.domain.repository.PlaylistReader
 import com.soundscape.app.core.network.GetPlaylistRequestDto
 import com.soundscape.app.core.network.PlaylistDetailDto
 import com.soundscape.app.core.network.PlaylistsApi
+import com.soundscape.app.core.network.SessionCredential
 import dagger.Lazy
 import java.util.UUID
 import javax.inject.Inject
+import javax.inject.Singleton
 
 private fun playlistUuid(value: String): UUID =
     UUID.fromString(value).also {
@@ -41,14 +43,19 @@ internal fun PlaylistDetailDto.toDomain(): Playlist {
     return playlist
 }
 
+@Singleton
 class RemotePlaylistReader @Inject constructor(
     private val api: Lazy<PlaylistsApi>,
     private val call: RemoteCall,
+    private val session: SupabaseProfileSession? = null,
 ) : PlaylistReader {
     override suspend fun get(id: UUID): DomainResult<Playlist> =
+        session?.optional { get(id, it) } ?: get(id, SessionCredential.Guest)
+
+    private suspend fun get(id: UUID, credential: SessionCredential?): DomainResult<Playlist> =
         call.execute(
             request = {
-                api.get().get(GetPlaylistRequestDto(playlistId = id.toString()))
+                api.get().get(GetPlaylistRequestDto(playlistId = id.toString()), credential)
             },
             map = {
                 it.toDomain().also { playlist ->

@@ -55,6 +55,7 @@ data class SavePlaylistDto(
     val genreIds: List<Int> = emptyList(),
     val tagIds: List<Int> = emptyList(),
     val coverPath: String? = null,
+    val idempotencyKey: String? = null,
 )
 
 @Serializable
@@ -83,13 +84,6 @@ interface PlaylistGenerationApi {
     @POST("rest/v1/rpc/save_playlist")
     suspend fun save(
         @Body request: SavePlaylistDto,
-        @Tag credential: SessionCredential,
-    ): Response<PlaylistDetailDto>
-
-    @Headers("X-Soundscape-Auth: Authenticated")
-    @POST("rest/v1/rpc/get_playlist")
-    suspend fun getOwned(
-        @Body request: GetPlaylistRequestDto,
         @Tag credential: SessionCredential,
     ): Response<PlaylistDetailDto>
 

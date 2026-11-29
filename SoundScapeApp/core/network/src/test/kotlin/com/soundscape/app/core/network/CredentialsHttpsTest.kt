@@ -116,11 +116,16 @@ class CredentialsHttpsTest {
                     assertEquals("eq.PUBLIC", request.requestUrl?.queryParameter("visibility"))
                     assertNull(request.getHeader("Authorization"))
                 }
-                server.enqueue(MockResponse().setBody("[]"))
-                api.rename(owner, ProfileRenameDto("New name"), SessionCredential("session-at-dispatch"))
+                server.enqueue(MockResponse().setBody("""{
+                    "id":"11111111-1111-4111-8111-111111111111","username":"New name","role":"USER","avatarPath":null
+                }"""))
+                val edit = kotlinx.serialization.json.JsonObject(
+                    mapOf("username" to kotlinx.serialization.json.JsonPrimitive("New name")),
+                )
+                api.update(edit, SessionCredential("session-at-dispatch"))
                 val write = server.takeRequest()
-                assertEquals("PATCH", write.method)
-                assertEquals(owner, write.requestUrl?.queryParameter("id"))
+                assertEquals("POST", write.method)
+                assertEquals("/rest/v1/rpc/update_my_profile", write.requestUrl?.encodedPath)
                 assertEquals("Bearer session-at-dispatch", write.getHeader("Authorization"))
                 assertEquals("""{"username":"New name"}""", write.body.readUtf8())
             }
