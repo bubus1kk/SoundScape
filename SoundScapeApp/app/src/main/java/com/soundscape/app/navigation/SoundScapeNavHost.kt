@@ -47,8 +47,10 @@ import com.soundscape.app.presentation.home.HomeAction
 import com.soundscape.app.presentation.home.HomeViewModel
 import com.soundscape.app.presentation.map.MapScreen
 import com.soundscape.app.presentation.map.MapViewModel
+import java.util.UUID
 import kotlinx.coroutines.flow.Flow
 
+private const val MAP_PLACE_ROUTE = "map/place/{placeId}"
 private const val SEARCH_ROUTE = "search/{origin}"
 
 @Composable
@@ -80,6 +82,7 @@ internal fun SoundScapeNavHost(
             val route = entry?.destination?.route
             if (showsBottomBar(route, generatorChrome)) {
                 val selected = when (route) {
+                    MAP_PLACE_ROUTE -> AppDestination.Map.route
                     SEARCH_ROUTE -> entry?.arguments?.getString("origin")
                     GENERATOR_ROUTE, GENERATION_RESULT_ROUTE -> AppDestination.Music.route
                     else -> if (route?.startsWith("profile") == true) AppDestination.Library.route else route
@@ -98,13 +101,10 @@ internal fun SoundScapeNavHost(
                     openGenerator = { controller.navigate(GENERATOR_ROUTE) { launchSingleTop = true } },
                 )
             }
-            composable(AppDestination.Map.route) {
-                val model = if (mapTilerKey.isBlank()) null else hiltViewModel<MapViewModel>()
-                val isOffline = offline?.collectAsStateWithLifecycle(initialValue = false)?.value ?: false
-                MapScreen(mapTilerKey, model, isOffline,
-                    onSearch = { controller.navigate("search/map") { launchSingleTop = true } },
-                    onProfile = { controller.openProfileRoute(ProfileNavigation.Own) },
-                )
+            composable(AppDestination.Map.route) { MapRoute(controller, offline, mapTilerKey) }
+            composable(MAP_PLACE_ROUTE, arguments = listOf(navArgument("placeId") { type = NavType.StringType })) {
+                val placeId = it.arguments?.getString("placeId")?.let(UUID::fromString)
+                MapRoute(controller, offline, mapTilerKey, placeId)
             }
             composable(AppDestination.Library.route) { PendingScreen(stringResource(R.string.nav_library)) {
                 controller.popBackStack(AppDestination.Music.route, false)
@@ -134,6 +134,19 @@ private fun NavHostController.goToTab(route: String) {
 }
 
 @Composable
+private fun MapRoute(
+    controller: NavHostController, offline: Flow<Boolean>?, mapTilerKey: String, placeId: UUID? = null,
+) {
+    val model = if (mapTilerKey.isBlank()) null else hiltViewModel<MapViewModel>()
+    val isOffline = offline?.collectAsStateWithLifecycle(initialValue = false)?.value ?: false
+    MapScreen(mapTilerKey, model, isOffline,
+        onSearch = { controller.navigate("search/map") { launchSingleTop = true } },
+        onProfile = { controller.openProfileRoute(ProfileNavigation.Own) },
+        placeId = placeId,
+    )
+}
+
+@Composable
 private fun SearchRoute(controller: NavHostController, imageLoader: ImageLoader?, offline: Flow<Boolean>?) {
     val model: GlobalSearchViewModel = hiltViewModel()
     val playback: SearchPlaybackViewModel = hiltViewModel()
@@ -144,7 +157,13 @@ private fun SearchRoute(controller: NavHostController, imageLoader: ImageLoader?
     val isOffline = offline?.collectAsStateWithLifecycle(initialValue = false)?.value ?: false
     LaunchedEffect(state.query.trim(), state.category, state.filters) { playback.pause() }
     GlobalSearchScreen(state, model, isOffline, { controller.popBackStack() },
-        { controller.openProfileRoute(ProfileNavigation.public(it.id)) },
+        { hit ->
+            when (hit.category) {
+                SearchCategory.USER -> controller.openProfileRoute(ProfileNavigation.public(hit.id))
+                SearchCategory.PLACE -> controller.navigate("map/place/${hit.id}") { launchSingleTop = true }
+                else -> Unit
+            }
+        },
         playbackState, { hit -> playback.toggle(hit) { uriHandler.openUri(it.toString()) } },
     ) { hit, modifier ->
         val type = when (hit.category) {

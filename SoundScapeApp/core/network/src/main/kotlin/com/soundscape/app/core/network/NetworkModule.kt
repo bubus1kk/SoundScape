@@ -45,7 +45,7 @@ class ApiCredentialsInterceptor(
             ) {
                 "Authentication required"
             }
-            RequestAuthPolicy.OptionalUser -> tokens.currentAccessToken()
+            RequestAuthPolicy.OptionalUser -> requestCredential?.token ?: tokens.currentAccessToken()
         }
         val builder = request.newBuilder().header("apikey", config.publishableKey).removeHeader("Authorization")
         builder.removeHeader("X-Soundscape-Guest")
@@ -112,4 +112,40 @@ object NetworkModule {
 object AccountApiModule {
     @Provides fun profiles(retrofit: Retrofit): ProfileApi = retrofit.create(ProfileApi::class.java)
     @Provides fun sessions(retrofit: Retrofit): SessionApi = retrofit.create(SessionApi::class.java)
+}
+
+/** Instantiates user content APIs with the shared Retrofit configuration. */
+@Module
+@InstallIn(SingletonComponent::class)
+object ContentApiModule {
+    /** Reads the PIN and EVENT photo metadata projections. */
+    @Provides fun photoGallery(retrofit: Retrofit): PhotoGalleryApi = retrofit.create(PhotoGalleryApi::class.java)
+
+    /** Editorial transport excludes imports and maintenance. */
+    @Provides fun editorial(retrofit: Retrofit): EditorialApi = retrofit.create(EditorialApi::class.java)
+
+    /** Authenticated media upload and cleanup transport. */
+    @Provides fun mediaWriter(retrofit: Retrofit): MediaWriteApi = retrofit.create(MediaWriteApi::class.java)
+
+    /** Public map detail and nearby transport. */
+    @Provides fun mapContent(retrofit: Retrofit): MapContentApi = retrofit.create(MapContentApi::class.java)
+
+    /** JSON sharing transport. */
+    @Provides fun share(retrofit: Retrofit): ShareApi = retrofit.create(ShareApi::class.java)
+
+    /** Social state and collections transport. */
+    @Provides fun social(retrofit: Retrofit): SocialApi = retrofit.create(SocialApi::class.java)
+
+    /** Music pin transport. */
+    @Provides fun pins(retrofit: Retrofit): PinApi = retrofit.create(PinApi::class.java)
+
+    /** Diary transport. */
+    @Provides fun diary(retrofit: Retrofit): DiaryApi = retrofit.create(DiaryApi::class.java)
+
+    /** Journey transport. */
+    @Provides fun journeys(retrofit: Retrofit): JourneyApi = retrofit.create(JourneyApi::class.java)
+
+    /** Playlist library transport. */
+    @Provides fun playlistLibrary(retrofit: Retrofit): PlaylistLibraryApi =
+        retrofit.create(PlaylistLibraryApi::class.java)
 }

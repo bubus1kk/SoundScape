@@ -137,7 +137,7 @@ class RemotePlaylistGenerationTest {
             cases.forEach { (status, error, expected) ->
                 server.enqueue(response(status, """{"code":"$error","message":"$error"}"""))
                 assertEquals(DomainResult.Failure(expected),
-                    online.execute({ api.generate(request, credential) }, ::profileSessionError) { it.toDraft() })
+                    online.execute({ api.generate(request, credential) }) { it.toDraft() })
             }
             val offline = RemoteCall(config, ConnectivityChecker { true }, NetworkErrorMapper(json))
             assertEquals(DomainResult.Failure(DomainError.Network),

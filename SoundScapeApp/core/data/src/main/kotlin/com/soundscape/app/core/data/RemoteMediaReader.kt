@@ -6,6 +6,7 @@ import com.soundscape.app.core.domain.model.DomainResult
 import com.soundscape.app.core.domain.model.MediaImageRequest
 import com.soundscape.app.core.network.MediaApi
 import com.soundscape.app.core.network.MediaRequestDto
+import com.soundscape.app.core.network.SessionCredential
 import dagger.Lazy
 import java.io.IOException
 import java.util.Locale
@@ -30,16 +31,22 @@ class MediaBytes internal constructor(
 class RemoteMediaReader @Inject constructor(
     private val api: Lazy<MediaApi>,
     private val call: RemoteCall,
+    private val session: SupabaseProfileSession? = null,
 ) {
-    suspend fun read(request: MediaImageRequest): DomainResult<MediaBytes> = call.execute(
-        request = {
-            api.get().image(
-                MediaRequestDto(request.objectType.name, request.objectId.toString(), request.photoId?.toString()),
-                request.shareToken?.value,
-            ).awaitImage()
-        },
-        map = { it },
-    )
+    suspend fun read(request: MediaImageRequest): DomainResult<MediaBytes> =
+        session?.optional { read(request, it) } ?: read(request, SessionCredential.Guest)
+
+    private suspend fun read(request: MediaImageRequest, credential: SessionCredential): DomainResult<MediaBytes> =
+        call.execute(
+            request = {
+                api.get().image(
+                    MediaRequestDto(request.objectType.name, request.objectId.toString(), request.photoId?.toString()),
+                    request.shareToken?.value,
+                    credential,
+                ).awaitImage()
+            },
+            map = { it },
+        )
 }
 
 private const val MAX_IMAGE_BYTES = 10L * 1024 * 1024

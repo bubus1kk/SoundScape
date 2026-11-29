@@ -5,6 +5,7 @@ import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.Headers
 import retrofit2.http.POST
+import retrofit2.http.Tag
 
 @Serializable
 data class ResolveTrackRequestDto(
@@ -29,5 +30,6 @@ interface ResolveTrackApi {
     @POST("functions/v1/v1-resolve-track")
     suspend fun resolve(
         @Body request: ResolveTrackRequestDto,
+        @Tag credential: SessionCredential? = null,
     ): Response<ResolvedSourceDto>
 }

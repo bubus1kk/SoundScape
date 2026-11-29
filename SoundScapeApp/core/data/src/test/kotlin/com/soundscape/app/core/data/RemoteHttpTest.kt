@@ -34,7 +34,7 @@ class RemoteHttpTest {
             assertEquals("POST", request.method)
             assertEquals("/functions/v1/v1-search-tracks", request.path)
             val cases = listOf(
-                Triple(401, """{"error":{"code":"INVALID_API_KEY"}}""", DomainError.Unexpected),
+                Triple(401, """{"error":{"code":"INVALID_API_KEY"}}""", DomainError.Server),
                 Triple(401, "{}", DomainError.Unexpected),
                 Triple(401, """{"error":{"code":"INVALID_JWT"}}""", DomainError.Unauthenticated),
                 Triple(403, "{}", DomainError.Forbidden),

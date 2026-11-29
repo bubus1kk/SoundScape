@@ -1,6 +1,10 @@
 package com.soundscape.app.core.data
 
 import android.content.Context
+import com.soundscape.app.core.domain.model.AccountRole
+import com.soundscape.app.core.domain.model.AccountSession
+import com.soundscape.app.core.domain.model.SessionFailure
+import com.soundscape.app.core.network.OwnProfileDto
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.AtomicFile
@@ -31,13 +35,19 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonObject
 
 private const val REFRESH_MARGIN_SECONDS = 60
 private const val KEY_ALIAS = "soundscape.profile.session"
@@ -45,177 +55,297 @@ private const val KEY_STORE = "AndroidKeyStore"
 private const val IV_BYTES = 12
 private const val TAG_BITS = 128
 
-internal class StoredSession(val id: UUID, val access: String, val refresh: String, val expiresAt: Long) {
+class StoredSession internal constructor(val id: UUID, val access: String, val refresh: String, val expiresAt: Long) {
     fun usable() = expiresAt > nowSeconds() + REFRESH_MARGIN_SECONDS
 }
 
 private fun nowSeconds() = java.time.Instant.now().epochSecond
 
+/** Implements the legacy session entry points using the shared account state. */
 @Singleton
 class SupabaseProfileSession @Inject constructor(
     private val api: Lazy<SessionApi>,
     private val profileApi: Lazy<ProfileApi>,
     private val remote: RemoteCall,
-    private val store: EncryptedSessionStore,
+    internal val storage: SessionState,
+    private val authorization: SessionAuthorization,
 ) : ProfileSession, AccessTokenProvider {
-    private val mutex = Mutex()
-    private val account = MutableStateFlow<UUID?>(null)
-    override val accountId = account.asStateFlow()
-    @Volatile private var current: StoredSession? = null
-    private var restored = false
+    override val accountId = storage.accountId
 
-    override suspend fun restore() {
-        mutex.withLock {
-            if (!restored) {
-                current = withContext(Dispatchers.IO) { store.read() }
-                account.value = current?.id
-                restored = true
-            }
-        }
-    }
+    override suspend fun restore() = storage.restore()
 
-    override fun currentAccessToken(): String? = current?.takeIf { it.usable() }?.access
+    override fun currentAccessToken(): String? = storage.current?.tokens?.takeIf { it.usable() }?.access
 
     override suspend fun currentUser(): DomainResult<UserProfile?> {
         restore()
-        val id = account.value ?: return DomainResult.Success(null)
-        return readUser(id)
+        val session = storage.current ?: return DomainResult.Success(null)
+        return readUser(session, checkAuth = true)
     }
 
     override suspend fun signIn(email: String, password: String): DomainResult<UserProfile> {
-        restore()
-        val result = mutex.withLock {
-            val signedIn = remote.execute({ api.get().signIn(PasswordGrant(email, password)) }, ::toSession)
-            if (signedIn is DomainResult.Success) install(signedIn.value)
-            signedIn
-        }
-        return when (result) {
-            is DomainResult.Success -> readUser(result.value.id)
-            is DomainResult.Failure -> result
+        val ticket = storage.startSignIn()
+        return remote.execute({ api.get().signIn(PasswordGrant(email, password)) }, ::toSession).flatMap { tokens ->
+            storage.completeSignIn(ticket, tokens).flatMap { readUser(it, checkAuth = false) }
         }
     }
 
-    internal suspend fun readUser(id: UUID) = authorized(id) { credential ->
-        val result = remote.execute({ profileApi.get().ownProfile("eq.$id", credential) }, ::profileSessionError) {
-            it.singleOrNull()?.takeIf { row -> UUID.fromString(row.id) == id }?.let { row ->
-                UserProfile(id, row.username)
+    internal suspend fun readUser(id: UUID): DomainResult<UserProfile> =
+        storage.withSession(id) { readUser(it, checkAuth = false) }
+
+    private suspend fun readUser(session: BoundSession, checkAuth: Boolean): DomainResult<UserProfile> =
+        authorization.request(session, retryAuth = true) { credential ->
+            val auth = if (checkAuth) remote.execute({ api.get().user(credential) }) {
+                require(it.id.toUuid() == session.tokens.id)
+            } else DomainResult.Success(Unit)
+            auth.flatMap {
+                remote.execute({ profileApi.get().own(JsonObject(emptyMap()), credential) }) {
+                    it.toProfile(session.tokens.id) to AccountRole.valueOf(it.role)
+                }
             }
-        }
-        when (result) {
-            is DomainResult.Success -> result.value?.let { DomainResult.Success(it) }
-                ?: DomainResult.Failure(DomainError.NotFound)
-            is DomainResult.Failure -> result
-        }
-    }
+        }.flatMap { (profile, role) -> storage.updateRole(session, role).map { profile } }
 
     override suspend fun signOut() {
-        restore()
-        val previous = mutex.withLock {
-            val session = current
-            install(null)
-            session
-        }
-        if (previous != null) {
-            remote.execute({ api.get().logout(SessionCredential(previous.access)) }) { Unit }
-        }
-    }
-
-    internal suspend fun <T> authorizedOnce(
-        request: suspend (SessionCredential) -> DomainResult<T>,
-    ): DomainResult<T> {
-        restore()
-        val id = account.value ?: return DomainResult.Failure(DomainError.Unauthenticated)
-        return when (val value = credential(id)) {
-            is DomainResult.Success -> {
-                val token = value.value
-                val result = request(SessionCredential(token))
-                if (result == DomainResult.Failure(DomainError.Unauthenticated)) {
-                    mutex.withLock {
-                        if (current?.id == id && current?.access == token) install(null)
-                    }
-                }
-                if (account.value == id) result else DomainResult.Failure(DomainError.Unauthenticated)
-            }
-            is DomainResult.Failure -> value
-        }
+        authorization.logout()
     }
 
     internal suspend fun <T> authorized(
-        id: UUID, request: suspend (SessionCredential) -> DomainResult<T>,
+        id: UUID? = null, retryTransport: Boolean = false, request: suspend (SessionCredential) -> DomainResult<T>,
+    ): DomainResult<T> = storage.withSession(id) {
+        authorization.request(it, retryAuth = true, retryTransport = retryTransport, request = request)
+    }
+
+    internal suspend fun <T> optional(
+        request: suspend (SessionCredential) -> DomainResult<T>,
     ): DomainResult<T> {
-        val token = when (val result = credential(id)) {
-            is DomainResult.Success -> result.value
-            is DomainResult.Failure -> return result
-        }
-        val first = request(SessionCredential(token))
-        val result = if (first == DomainResult.Failure(DomainError.Unauthenticated)) {
-            when (val retry = credential(id, token)) {
-                is DomainResult.Success -> {
-                    val response = request(SessionCredential(retry.value))
-                    if (response == DomainResult.Failure(DomainError.Unauthenticated)) {
-                        mutex.withLock {
-                            if (current?.access == retry.value) install(null)
-                        }
-                    }
-                    response
-                }
-                is DomainResult.Failure -> retry
-            }
-        } else first
-        return if (account.value == id) result else DomainResult.Failure(DomainError.Unauthenticated)
-    }
-
-    private suspend fun credential(id: UUID, rejected: String? = null): DomainResult<String> = mutex.withLock {
-        val session = current?.takeIf { it.id == id }
-            ?: return@withLock DomainResult.Failure(DomainError.Unauthenticated)
-        if (session.usable() && session.access != rejected) return@withLock DomainResult.Success(session.access)
-        val refreshed = remote.execute(
-            { api.get().refresh(RefreshGrant(session.refresh)) },
-            { status -> if (status in rejectedRefreshStatuses) DomainError.Unauthenticated else null },
-        ) { toSession(it).also { newSession -> require(newSession.id == id) } }
-        when (refreshed) {
-            is DomainResult.Success -> {
-                install(refreshed.value)
-                DomainResult.Success(refreshed.value.access)
-            }
-            is DomainResult.Failure -> {
-                if (refreshed.error == DomainError.Unauthenticated) install(null)
-                refreshed
-            }
-        }
-    }
-
-    private suspend fun install(session: StoredSession?) {
-        withContext(NonCancellable + Dispatchers.IO) {
-            runCatching { store.write(session) }.onFailure { store.write(null) }
-            current = session
-            account.value = session?.id
-        }
-    }
-
-    private fun toSession(tokens: AuthTokens): StoredSession {
-        require(tokens.access.isNotBlank() && tokens.refresh.isNotBlank() && tokens.expiresIn > 0)
-        return StoredSession(
-            UUID.fromString(tokens.user.id), tokens.access, tokens.refresh, nowSeconds() + tokens.expiresIn,
-        )
+        restore()
+        val session = storage.current
+        return if (session == null) request(SessionCredential.Guest)
+        else authorization.request(session, retryAuth = true, request = request)
     }
 }
 
-private const val HTTP_UNAUTHORIZED = 401
+internal data class BoundSession(
+    val tokens: StoredSession,
+    val identity: Any = Any(),
+    val role: AccountRole = AccountRole.USER,
+)
 
-@Suppress("MagicNumber")
-private val rejectedRefreshStatuses = setOf(400, HTTP_UNAUTHORIZED, 403)
+/** Owns the locally persisted credential pair and its sign-in identity. */
+@Singleton
+class SessionState internal constructor(private val store: SessionStorage) {
+    @Inject constructor(store: EncryptedSessionStore) : this(store as SessionStorage)
 
-internal fun profileSessionError(status: Int): DomainError? =
-    if (status == HTTP_UNAUTHORIZED) DomainError.Unauthenticated else null
+    private val mutex = Mutex()
+    private val account = MutableStateFlow<UUID?>(null)
+    internal val accountId = account.asStateFlow()
+    private val state = MutableStateFlow<AccountSession>(AccountSession.Guest)
+    internal val accountSession = state.asStateFlow()
+    @Volatile internal var current: BoundSession? = null
+        private set
+    private var restored = false
+    private var transition = Any()
+
+    internal suspend fun restore() = mutex.withLock {
+        if (!restored) {
+            publish(withContext(Dispatchers.IO) { store.read() }?.let { BoundSession(it) }, AccountSession.Guest)
+            restored = true
+        }
+    }
+
+    internal suspend fun startSignIn(): Any {
+        restore()
+        return mutex.withLock { Any().also { transition = it } }
+    }
+
+    internal suspend fun completeSignIn(ticket: Any, tokens: StoredSession): DomainResult<BoundSession> =
+        mutex.withLock {
+            if (transition !== ticket) return@withLock unauthenticated()
+            val session = BoundSession(tokens)
+            install(session, AccountSession.Guest)
+            DomainResult.Success(session)
+        }
+
+    internal suspend fun updateRole(session: BoundSession, role: AccountRole): DomainResult<Unit> = mutex.withLock {
+        val active = matching(session) ?: return@withLock unauthenticated()
+        publish(active.copy(role = role), AccountSession.Guest)
+        DomainResult.Success(Unit)
+    }
+
+    internal suspend fun clear(expected: BoundSession? = null): BoundSession? {
+        restore()
+        return mutex.withLock {
+            val previous = current
+            if (expected == null || matching(expected) != null) {
+                if (expected == null) transition = Any()
+                install(null, AccountSession.Guest)
+                previous
+            } else null
+        }
+    }
+
+    internal suspend fun <T> withSession(
+        id: UUID? = null, operation: suspend (BoundSession) -> DomainResult<T>,
+    ): DomainResult<T> {
+        restore()
+        val session = current?.takeIf { id == null || it.tokens.id == id } ?: return unauthenticated()
+        return operation(session)
+    }
+
+    internal fun matching(session: BoundSession) = current?.takeIf { it.identity === session.identity }
+
+    internal suspend fun commitRefresh(
+        latest: BoundSession, result: DomainResult<StoredSession>,
+    ): DomainResult<String> = withContext(NonCancellable) {
+        mutex.withLock {
+            val active = matching(latest) ?: return@withLock unauthenticated()
+            when (result) {
+                is DomainResult.Success -> {
+                    install(active.copy(tokens = result.value), AccountSession.Guest)
+                    DomainResult.Success(result.value.access)
+                }
+                is DomainResult.Failure -> {
+                    val error = result.error
+                    if (error is DomainError.SessionUnavailable) install(null, error.reason.toSessionState())
+                    result
+                }
+            }
+        }
+    }
+
+    private suspend fun install(session: BoundSession?, signedOut: AccountSession) {
+        withContext(NonCancellable + Dispatchers.IO) {
+            runCatching { store.write(session?.tokens) }.onFailure { store.write(null) }
+            publish(session, signedOut)
+        }
+    }
+
+    private fun publish(session: BoundSession?, signedOut: AccountSession) {
+        current = session
+        state.value = session?.let { AccountSession.Active(it.tokens.id, it.role) } ?: signedOut
+        account.value = session?.tokens?.id
+    }
+}
+
+/** Runs requests under a captured account and coordinates rotation of its refresh token. */
+@Singleton
+class SessionAuthorization @Inject constructor(
+    private val api: Lazy<SessionApi>,
+    private val remote: RemoteCall,
+    private val storage: SessionState,
+) {
+    private val refreshMutex = Mutex()
+    private val refreshScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var flight: RefreshFlight? = null
+
+    internal suspend fun logout(): DomainResult<Unit> {
+        val previous = storage.clear() ?: return DomainResult.Success(Unit)
+        return remote.executeEmpty { api.get().logout(SessionCredential(previous.tokens.access)) }
+    }
+
+    internal suspend fun refresh(): DomainResult<AccountSession> = storage.withSession { session ->
+        credential(session, rejected = session.tokens.access).flatMap {
+            val active = storage.matching(session) ?: return@flatMap unauthenticated()
+            DomainResult.Success(AccountSession.Active(active.tokens.id, active.role))
+        }
+    }
+
+    internal suspend fun <T> request(
+        session: BoundSession,
+        retryAuth: Boolean,
+        retryTransport: Boolean = false,
+        request: suspend (SessionCredential) -> DomainResult<T>,
+    ): DomainResult<T> {
+        val afterAuth = credential(session).flatMap { token ->
+            val first = attempt(session, token, request)
+            if (retryAuth && (first as? DomainResult.Failure)?.error == DomainError.Unauthenticated) {
+                credential(session, token).flatMap { attempt(session, it, request) }
+            } else first
+        }
+        val result = if (retryTransport && afterAuth.isTransportFailure()) {
+            credential(session).flatMap { attempt(session, it, request) }
+        } else afterAuth
+        return if (storage.matching(session) != null) result else {
+            if (result is DomainResult.Failure && result.error is DomainError.SessionUnavailable) result
+            else unauthenticated()
+        }
+    }
+
+    private suspend fun <T> attempt(
+        session: BoundSession, token: String, request: suspend (SessionCredential) -> DomainResult<T>,
+    ): DomainResult<T> =
+        if (storage.matching(session) != null) request(SessionCredential(token)) else unauthenticated()
+
+    private suspend fun credential(session: BoundSession, rejected: String? = null): DomainResult<String> {
+        val current = storage.matching(session) ?: return unauthenticated()
+        return current.tokens.usableToken(rejected)?.let { DomainResult.Success(it) }
+            ?: sharedRefresh(session, rejected).await()
+    }
+
+    private suspend fun sharedRefresh(session: BoundSession, rejected: String?): Deferred<DomainResult<String>> =
+        refreshMutex.withLock {
+            val latest = storage.matching(session)
+            val token = latest?.tokens?.usableToken(rejected)
+            when {
+                latest == null -> CompletableDeferred(unauthenticated())
+                token != null -> CompletableDeferred(DomainResult.Success(token))
+                else -> {
+                    val existing = flight?.takeIf { it.identity === latest.identity && it.result.isActive }
+                    val selected = existing ?: RefreshFlight(
+                        latest.identity, refreshScope.async { rotate(latest) },
+                    ).also { flight = it }
+                    selected.result
+                }
+            }
+        }
+
+    private class RefreshFlight(val identity: Any, val result: Deferred<DomainResult<String>>)
+
+    private suspend fun rotate(latest: BoundSession): DomainResult<String> {
+        val result = remote.execute({ api.get().refresh(RefreshGrant(latest.tokens.refresh)) }) {
+            toSession(it).also { tokens -> require(tokens.id == latest.tokens.id) }
+        }
+        return storage.commitRefresh(latest, result)
+    }
+}
+
+private fun StoredSession.usableToken(rejected: String?): String? =
+    access.takeIf { usable() && it != rejected }
+
+private fun DomainResult<*>.isTransportFailure(): Boolean =
+    this is DomainResult.Failure && (error == DomainError.Network || error == DomainError.Timeout)
+
+internal fun toSession(tokens: AuthTokens): StoredSession {
+    require(tokens.access.isNotBlank() && tokens.refresh.isNotBlank() && tokens.expiresIn > 0)
+    return StoredSession(
+        tokens.user.id.toUuid(), tokens.access, tokens.refresh, nowSeconds() + tokens.expiresIn,
+    )
+}
+
+internal fun OwnProfileDto.toProfile(id: UUID): UserProfile {
+    require(this.id.equals(id.toString(), ignoreCase = true) && username.isNotBlank())
+    return UserProfile(id, username, hasAvatar = avatarPath != null)
+}
+
+private fun unauthenticated() = DomainResult.Failure(DomainError.Unauthenticated)
+
+private fun SessionFailure.toSessionState(): AccountSession = when (this) {
+    SessionFailure.MISSING -> AccountSession.Guest
+    SessionFailure.EXPIRED -> AccountSession.Expired
+    SessionFailure.REVOKED -> AccountSession.Revoked
+}
+
+internal interface SessionStorage {
+    fun read(): StoredSession?
+    fun write(session: StoredSession?)
+}
 
 class EncryptedSessionStore @Inject constructor(
     @ApplicationContext context: Context,
     private val config: NetworkConfig,
-) {
+) : SessionStorage {
     private val file = AtomicFile(File(context.noBackupFilesDir, "soundscape-session"))
 
-    internal fun read(): StoredSession? = runCatching {
+    override fun read(): StoredSession? = runCatching {
         val bytes = file.readFully()
         require(bytes.size > IV_BYTES)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
@@ -226,7 +356,7 @@ class EncryptedSessionStore @Inject constructor(
         }
     }.getOrNull()
 
-    internal fun write(session: StoredSession?) {
+    override fun write(session: StoredSession?) {
         if (session == null) {
             file.delete()
             return

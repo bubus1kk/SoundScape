@@ -20,7 +20,7 @@ class PlaybackSourceMapperTest {
         )
         for ((provider, url) in cases) {
             assertEquals(
-                PlaybackSource.External(UUID.fromString(TRACK_ID), URI(url)),
+                PlaybackSource.External(UUID.fromString(TRACK_ID), URI(url), provider),
                 external(provider, url).toDomain(),
             )
         }
@@ -39,6 +39,7 @@ class PlaybackSourceMapperTest {
                 assertEquals(UUID.fromString(TRACK_ID), source.trackId)
                 assertEquals(URI(STREAM_URL), source.streamUri)
                 assertEquals(Instant.parse("2030-01-01T00:00:00Z"), source.expiresAt)
+                assertEquals("AUDIUS", source.provider)
                 assertEquals(cache, source.cacheAllowed)
                 assertEquals(download, source.downloadAllowed)
             }

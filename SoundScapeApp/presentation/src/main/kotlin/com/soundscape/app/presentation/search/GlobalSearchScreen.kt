@@ -63,7 +63,7 @@ fun GlobalSearchScreen(
     model: GlobalSearchViewModel,
     offline: Boolean,
     back: () -> Unit,
-    openProfile: (SearchHit) -> Unit,
+    openResult: (SearchHit) -> Unit,
     playback: Pair<UUID, SearchPlayback>? = null,
     onTrack: (SearchHit) -> Unit = {},
     image: @Composable (SearchHit, Modifier) -> Unit,
@@ -86,7 +86,7 @@ fun GlobalSearchScreen(
                     filtersOpen = !filtersOpen
                     if (filtersOpen) model.loadOptions()
                 }
-                searchResults(state, model, offline, openProfile, playback, onTrack, image)
+                searchResults(state, model, offline, openResult, playback, onTrack, image)
             }
         }
     }

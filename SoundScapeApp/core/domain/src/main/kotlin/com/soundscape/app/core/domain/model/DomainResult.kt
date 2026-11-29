@@ -5,8 +5,8 @@ sealed interface DomainResult<out T> {
     /** A completed operation and its value. */
     data class Success<T>(val value: T) : DomainResult<T>
 
-    /** A failed operation and its business error. */
-    data class Failure(val error: DomainError) : DomainResult<Nothing>
+    /** A failed operation, its business error and an optional safe server correlation ID. */
+    data class Failure(val error: DomainError, val requestId: String? = null) : DomainResult<Nothing>
 }
 
 internal inline fun <T, R> DomainResult<T>.flatMap(transform: (T) -> DomainResult<R>): DomainResult<R> = when (this) {

@@ -10,6 +10,7 @@ import com.soundscape.app.core.network.NetworkConfig
 import com.soundscape.app.core.network.ResolveTrackApi
 import com.soundscape.app.core.network.ResolveTrackRequestDto
 import com.soundscape.app.core.network.ResolvedSourceDto
+import com.soundscape.app.core.network.SessionCredential
 import dagger.Lazy
 import java.io.IOException
 import java.io.InterruptedIOException
@@ -43,7 +44,7 @@ class RemotePlaybackSourceResolverTest {
             server.enqueue(jsonResponse(json.encodeToString(fixture())))
             val resolver = httpResolver(server)
             assertEquals(
-                DomainResult.Success(PlaybackSource.External(id, URI(EXTERNAL_URL))),
+                DomainResult.Success(PlaybackSource.External(id, URI(EXTERNAL_URL), fixture().provider)),
                 resolver.resolve(id),
             )
             val request = server.takeRequest(1, TimeUnit.SECONDS)
@@ -68,10 +69,10 @@ class RemotePlaybackSourceResolverTest {
                 Triple(400, edgeError("VALIDATION_ERROR"), DomainError.Validation("request", "invalid_request")),
                 Triple(401, edgeError("INVALID_JWT"), DomainError.Unauthenticated),
                 Triple(401, edgeError("AUTH_REQUIRED"), DomainError.Unauthenticated),
-                Triple(401, edgeError("INVALID_API_KEY"), DomainError.Unexpected),
+                Triple(401, edgeError("INVALID_API_KEY"), DomainError.Server),
                 Triple(403, edgeError("FORBIDDEN"), DomainError.Forbidden),
                 Triple(404, edgeError("NOT_FOUND"), DomainError.NotFound),
-                Triple(404, edgeError("TRACK_UNAVAILABLE"), DomainError.NotFound),
+                Triple(404, edgeError("TRACK_UNAVAILABLE"), DomainError.SourceUnavailable()),
                 Triple(429, edgeError("RATE_LIMITED"), DomainError.RateLimited()),
                 Triple(500, edgeError("INTERNAL_ERROR"), DomainError.Server),
                 Triple(502, edgeError("PROVIDER_ERROR"), DomainError.Server),
@@ -134,7 +135,7 @@ class RemotePlaybackSourceResolverTest {
         )
         val resolver = resolver { Response.success(dto) }
         assertEquals(
-            DomainResult.Success(PlaybackSource.InApp(id, URI("https://cdn.example.test/audio"))),
+            DomainResult.Success(PlaybackSource.InApp(id, URI("https://cdn.example.test/audio"), provider = "AUDIUS")),
             resolver.resolve(id),
         )
     }
@@ -183,6 +184,7 @@ class RemotePlaybackSourceResolverTest {
         val api = object : ResolveTrackApi {
             override suspend fun resolve(
                 request: ResolveTrackRequestDto,
+                credential: SessionCredential?,
             ): Response<ResolvedSourceDto> = response(request)
         }
         return RemotePlaybackSourceResolver(Lazy { api }, remoteCall())

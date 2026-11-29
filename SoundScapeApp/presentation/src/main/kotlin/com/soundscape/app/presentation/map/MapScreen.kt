@@ -48,10 +48,18 @@ import com.soundscape.app.core.designsystem.ui.components.SoundScapeButton
 import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTheme
 import com.soundscape.app.core.domain.model.MapPlaceKind
 import com.soundscape.app.presentation.R
+import java.util.UUID
 import kotlinx.coroutines.delay
 
 @Composable
-fun MapScreen(apiKey: String, model: MapViewModel?, offline: Boolean, onSearch: () -> Unit, onProfile: () -> Unit) {
+fun MapScreen(
+    apiKey: String,
+    model: MapViewModel?,
+    offline: Boolean,
+    onSearch: () -> Unit,
+    onProfile: () -> Unit,
+    placeId: UUID? = null,
+) {
     val colors = SoundScapeTheme.colors
     Column(Modifier.fillMaxSize()) {
         MapHeader(onSearch, onProfile)
@@ -64,7 +72,7 @@ fun MapScreen(apiKey: String, model: MapViewModel?, offline: Boolean, onSearch: 
                     MapMessage(stringResource(R.string.map_config_missing))
                 }
             } else {
-                ConfiguredMap(apiKey.trim(), model, offline)
+                ConfiguredMap(apiKey.trim(), model, offline, placeId)
             }
         }
     }
@@ -105,7 +113,7 @@ private fun MapHeader(onSearch: () -> Unit, onProfile: () -> Unit) {
 }
 
 @Composable
-private fun ConfiguredMap(apiKey: String, model: MapViewModel, offline: Boolean) {
+private fun ConfiguredMap(apiKey: String, model: MapViewModel, offline: Boolean, placeId: UUID?) {
     val places by model.state.collectAsStateWithLifecycle()
     val random by model.randomPlace.collectAsStateWithLifecycle()
     val primary = SoundScapeTheme.colors.primary.toArgb()
@@ -121,12 +129,7 @@ private fun ConfiguredMap(apiKey: String, model: MapViewModel, offline: Boolean)
         places.places.filter { it.id != focus?.id && (!citiesOnly || it.kind == MapPlaceKind.CITY) }
     }
     RandomPlaceEffects(model, random, zoom, snackbar)
-    LaunchedEffect(status, offline) {
-        if (status == BaseMapStatus.Loading && offline) {
-            delay(OFFLINE_TILE_GRACE_MS)
-            status = BaseMapStatus.Failed
-        }
-    }
+    MapLoadingEffects(status, placeId, model, offline) { status = BaseMapStatus.Failed }
     Column {
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             key(attempt, primary) {
@@ -164,6 +167,21 @@ private fun ConfiguredMap(apiKey: String, model: MapViewModel, offline: Boolean)
         panel = null
     }
     places.selected?.let { place -> MapPlaceCard(place) { model.select(null) } }
+}
+
+@Composable
+private fun MapLoadingEffects(
+    status: BaseMapStatus, placeId: UUID?, model: MapViewModel, offline: Boolean, onTilesUnavailable: () -> Unit,
+) {
+    LaunchedEffect(status, placeId) {
+        if (status == BaseMapStatus.Ready && placeId != null) model.openCity(placeId)
+    }
+    LaunchedEffect(status, offline) {
+        if (status == BaseMapStatus.Loading && offline) {
+            delay(OFFLINE_TILE_GRACE_MS)
+            onTilesUnavailable()
+        }
+    }
 }
 
 @Composable

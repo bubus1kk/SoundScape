@@ -4,25 +4,22 @@ import com.soundscape.app.core.domain.model.DomainError
 import com.soundscape.app.core.domain.model.DomainResult
 import com.soundscape.app.core.domain.model.GeneratedItem
 import com.soundscape.app.core.domain.model.GeneratedPlaylistDraft
+import com.soundscape.app.core.domain.model.GenerationResultIssue
 import com.soundscape.app.core.domain.model.GenerationRequest
-import com.soundscape.app.core.domain.model.Playlist
 import com.soundscape.app.core.domain.model.PlaylistInput
 import com.soundscape.app.core.domain.model.TrackAvailability
 import com.soundscape.app.core.domain.repository.PlaylistGenerator
-import com.soundscape.app.core.domain.repository.PlaylistRepository
 import com.soundscape.app.core.domain.repository.TrackMetadata
 import com.soundscape.app.core.domain.repository.TrackMetadataReader
 import com.soundscape.app.core.network.GeneratedPlaylistDto
 import com.soundscape.app.core.network.GenerationDto
 import com.soundscape.app.core.network.GenerationStopDto
-import com.soundscape.app.core.network.GetPlaylistRequestDto
 import com.soundscape.app.core.network.PlaylistGenerationApi
 import com.soundscape.app.core.network.SavePlaylistDto
 import dagger.Lazy
 import java.util.UUID
 import javax.inject.Inject
 
-private const val INVALID_INPUT = 422
 private const val MAX_METADATA_IDS = 100
 private const val MAX_TITLE_LENGTH = 150
 private const val MAX_DESCRIPTION_LENGTH = 2000
@@ -32,44 +29,27 @@ class RemotePlaylistGeneration @Inject constructor(
     private val api: Lazy<PlaylistGenerationApi>,
     private val remote: RemoteCall,
     private val session: SupabaseProfileSession,
-) : PlaylistGenerator, PlaylistRepository, TrackMetadataReader {
+) : PlaylistGenerator, TrackMetadataReader {
     override suspend fun generate(request: GenerationRequest): DomainResult<GeneratedPlaylistDraft> {
         val dto = request.toDto()
-        return session.authorizedOnce { credential ->
-            remote.execute({ api.get().generate(dto, credential) }, ::profileSessionError) { it.toDraft() }
-        }
-    }
-
-    override suspend fun get(id: UUID): DomainResult<Playlist> = session.authorizedOnce { credential ->
-        remote.execute(
-            { api.get().getOwned(GetPlaylistRequestDto(id.toString()), credential) },
-            ::profileSessionError,
-        ) {
-            it.toDomain().also { playlist -> require(playlist.id == id) }
-        }
-    }
-
-    override suspend fun create(id: UUID, input: PlaylistInput) = save(id, input, null)
-
-    override suspend fun update(id: UUID, expectedRevision: Long, input: PlaylistInput) =
-        save(id, input, expectedRevision)
-
-    private suspend fun save(id: UUID, input: PlaylistInput, revision: Long?): DomainResult<Playlist> {
-        val dto = input.toSaveDto(id, revision)
-        return session.authorizedOnce { credential ->
-            remote.execute({ api.get().save(dto, credential) }, ::playlistSaveError) {
-                it.toDomain().also { playlist -> require(playlist.id == id) }
+        return session.authorized { credential ->
+            remote.execute({ api.get().generate(dto, credential) }) { it.toDraft() }.flatMap { draft ->
+                val requested = draft.items.map { it.trackId }
+                read(requested).flatMap { records ->
+                    if (records.map { it.id }.toSet() == requested.toSet()) DomainResult.Success(draft)
+                    else DomainResult.Failure(DomainError.InvalidGeneration(GenerationResultIssue.SERVER_REJECTED))
+                }
             }
         }
     }
 
-    override suspend fun read(ids: List<UUID>): DomainResult<List<TrackMetadata>> {
-        if (ids.isEmpty()) return DomainResult.Success(emptyList())
-        require(ids.size <= MAX_METADATA_IDS)
-        return remote.execute({ api.get().metadata("in.(${ids.distinct().joinToString(",")})") }) { rows ->
+    override suspend fun read(ids: List<UUID>): DomainResult<List<TrackMetadata>> = when {
+        ids.isEmpty() -> DomainResult.Success(emptyList())
+        ids.size > MAX_METADATA_IDS -> DomainResult.Failure(DomainError.Validation("trackIds", "too_many"))
+        else -> remote.execute({ api.get().metadata("in.(${ids.distinct().joinToString(",")})") }) { rows ->
             rows.map { row ->
                 val id = parseGeneratedId(row.id)
-                require(id in ids && row.durationMs >= 0 && row.title.isNotBlank())
+                require(id in ids && row.durationMs > 0 && row.title.isNotBlank())
                 val artists = row.credits.sortedBy { it.order }.mapNotNull { it.artists?.name }
                     .distinct().joinToString(", ").ifBlank { null }
                 TrackMetadata(id, row.title, artists, row.durationMs)
@@ -77,9 +57,6 @@ class RemotePlaylistGeneration @Inject constructor(
         }
     }
 }
-
-private fun playlistSaveError(status: Int): DomainError? =
-    if (status == INVALID_INPUT) DomainError.Validation("playlist", "invalid_request") else profileSessionError(status)
 
 internal fun GenerationRequest.toDto(): GenerationDto {
     val base = GenerationDto(mode = "", count = options.count, onlyInApp = options.onlyInApp,

@@ -8,6 +8,7 @@ import retrofit2.http.Header
 import retrofit2.http.Headers
 import retrofit2.http.POST
 import retrofit2.http.Streaming
+import retrofit2.http.Tag
 
 @Serializable
 data class MediaRequestDto(
@@ -23,5 +24,6 @@ interface MediaApi {
     fun image(
         @Body request: MediaRequestDto,
         @Header("X-SoundScape-Share-Token") shareToken: String? = null,
+        @Tag credential: SessionCredential? = null,
     ): Call<ResponseBody>
 }

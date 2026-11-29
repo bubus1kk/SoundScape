@@ -12,7 +12,8 @@ import com.soundscape.app.core.network.ConnectivityChecker
 import com.soundscape.app.core.network.ProfileApi
 import com.soundscape.app.core.network.ProfileDto
 import com.soundscape.app.core.network.ProfileMaterialDto
-import com.soundscape.app.core.network.ProfileRenameDto
+import com.soundscape.app.core.network.ProfileLookupDto
+import com.soundscape.app.core.domain.model.ProfileEdit
 import dagger.Lazy
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.UUID
@@ -50,7 +51,8 @@ class RemoteProfileRepository @Inject constructor(
         session.restore()
         return session.readUser(id).also { result ->
             if (result is DomainResult.Success && session.accountId.value == id) {
-                save("own:$id", ProfileDto(id.toString(), result.value.displayName), emptyList(), emptyList())
+                val profile = ProfileDto(id.toString(), result.value.displayName, result.value.hasAvatar)
+                save("own:$id", profile, emptyList(), emptyList())
             }
         }
     }
@@ -62,17 +64,16 @@ class RemoteProfileRepository @Inject constructor(
 
     @Suppress("ReturnCount")
     override suspend fun public(id: UUID): DomainResult<PublicProfile> {
-        val result = remote.execute({ api.get().publicProfile("eq.$id") }) { it.singleOrNull() }
+        val result = remote.execute({ api.get().publicProfile(ProfileLookupDto(id.toString())) }) {
+            require(it.id.toUuid() == id && it.username.isNotBlank())
+            ProfileDto(it.id, it.username, it.hasAvatar)
+        }
         if (result is DomainResult.Failure) {
             if (result.error == DomainError.Forbidden || result.error == DomainError.NotFound) remove("public:$id")
             return result
         }
         val dto = (result as DomainResult.Success).value
-        val user = dto?.toDomain(id)
-        if (user == null) {
-            remove("public:$id")
-            return DomainResult.Failure(DomainError.NotFound)
-        }
+        val user = requireNotNull(dto.toDomain(id))
         return coroutineScope {
             val playlists = async { materials(id, playlist = true) }
             val pins = async { materials(id, playlist = false) }
@@ -99,20 +100,11 @@ class RemoteProfileRepository @Inject constructor(
         profileNameError(name)?.let { return DomainResult.Failure(it) }
         session.restore()
         return session.authorized(id) { credential ->
-            remote.execute(
-                { api.get().rename("eq.$id", ProfileRenameDto(name.trim()), credential) }, ::profileSessionError,
-            ) {
-                it.singleOrNull()?.toDomain(id)
-            }.let { result ->
-                when (result) {
-                    is DomainResult.Success -> result.value?.let { DomainResult.Success(it) }
-                        ?: DomainResult.Failure(DomainError.NotFound)
-                    is DomainResult.Failure -> result
-                }
-            }
+            val dto = ProfileEdit(name.trim()).toProfileDto()
+            remote.execute({ api.get().update(dto, credential) }) { it.toProfile(id) }
         }.also { result ->
             if (result is DomainResult.Success && session.accountId.value == id) {
-                val updated = ProfileDto(id.toString(), result.value.displayName)
+                val updated = ProfileDto(id.toString(), result.value.displayName, result.value.hasAvatar)
                 snapshot("public:$id")?.let { save("public:$id", updated, it.playlists, it.pins) }
                 save("own:$id", updated, emptyList(), emptyList())
             }
@@ -196,7 +188,7 @@ private data class ProfileSnapshot(
 )
 
 private fun ProfileDto.toDomain(id: UUID): UserProfile? =
-    if (this.id == id.toString() && username.isNotBlank()) UserProfile(id, username) else null
+    if (this.id == id.toString() && username.isNotBlank()) UserProfile(id, username, hasAvatar = hasAvatar) else null
 
 internal fun publicMaterials(owner: UUID, rows: List<ProfileMaterialDto>, playlist: Boolean): List<ProfileMaterial> =
     rows.mapNotNull { item ->

@@ -2,7 +2,10 @@ package com.soundscape.app.core.network
 
 import kotlinx.serialization.Serializable
 import retrofit2.Response
+import kotlinx.serialization.SerialName
 import retrofit2.http.Body
+import retrofit2.http.GET
+import retrofit2.http.Query
 import retrofit2.http.POST
 import retrofit2.http.Headers
 
@@ -39,4 +42,55 @@ interface TracksApi {
     @Headers("X-Soundscape-Auth: Public")
     @POST("functions/v1/v1-search-tracks")
     suspend fun search(@Body request: SearchTracksRequestDto): Response<CatalogPageDto>
+}
+
+
+/** Server-side radius and page request using a point in decimal degrees. */
+@Serializable
+data class NearbyPlacesDto(
+    val latitude: Double, val longitude: Double, val radiusM: Int, val limit: Int, val offset: Int,
+)
+
+/** Projection of a published place queried by its primary key. */
+@Serializable
+data class PlaceFeatureCollectionDto(val type: String, val features: List<PlaceFeatureDto>)
+
+/** PostgREST GeoJSON feature; coordinates are in longitude, latitude order. */
+@Serializable
+data class PlaceFeatureDto(val geometry: PlaceGeometryDto, val properties: PlacePropertiesDto)
+
+/** Point geometry in the WGS84 projection. */
+@Serializable
+data class PlaceGeometryDto(val type: String, val coordinates: List<Double>)
+
+/** Public place properties returned alongside their geometry. */
+@Serializable
+data class PlacePropertiesDto(
+    val id: String,
+    val title: String,
+    val description: String? = null,
+    @SerialName("cover_path") val coverPath: String? = null,
+)
+
+/** Published editorial playlist references for the place card. */
+@Serializable
+data class OfficialPlaylistDto(val id: String, @SerialName("cover_path") val coverPath: String?)
+
+/** Reads map content that the anonymous RLS policy exposes. */
+interface MapContentApi {
+    /** Returns a public page around a point. */
+    @Headers("X-Soundscape-Auth: Public")
+    @POST("rest/v1/rpc/get_nearby_places")
+    suspend fun nearby(@Body request: NearbyPlacesDto): Response<PlacePageDto>
+
+    /** Reads a single published place by primary key in GeoJSON form. */
+    @Headers("X-Soundscape-Auth: Public", "Accept: application/geo+json")
+    @GET("rest/v1/places?select=id,title,description,cover_path,geom&is_published=eq.true&limit=1")
+    suspend fun place(@Query("id") id: String): Response<PlaceFeatureCollectionDto>
+
+    /** Returns the official public playlist in the same order as the viewport RPC. */
+    @Headers("X-Soundscape-Auth: Public")
+    @GET("rest/v1/playlists?select=id,cover_path&is_editorial=eq.true&visibility=eq.PUBLIC" +
+        "&published_at=not.is.null&order=published_at.desc,id&limit=1")
+    suspend fun officialPlaylist(@Query("place_id") placeId: String): Response<List<OfficialPlaylistDto>>
 }
