@@ -4,6 +4,7 @@ import com.soundscape.app.core.domain.model.DomainResult
 import com.soundscape.app.core.domain.model.PlaybackQueue
 import com.soundscape.app.core.domain.model.PlaybackSource
 import com.soundscape.app.core.domain.model.PlaybackState
+import com.soundscape.app.core.domain.model.PlaybackTrack
 import com.soundscape.app.core.domain.model.QueueEntry
 import com.soundscape.app.core.domain.model.RepeatMode
 import java.util.UUID
@@ -19,6 +20,12 @@ fun interface PlaybackStarter {
 /** Single shared playback controller and queue for all application entry points. */
 interface PlaybackController : PlaybackStarter, PlaybackQueueControls {
     val state: StateFlow<PlaybackState>
+
+    /** Replaces the queue and starts the selected occurrence. Duplicate track IDs are allowed. */
+    suspend fun play(tracks: List<PlaybackTrack>, startIndex: Int = 0): DomainResult<Unit>
+
+    /** Starts the given queue occurrence by its own ID. */
+    suspend fun select(id: UUID): DomainResult<Unit>
 
     /** Resumes the active track, resolving a fresh source as needed. */
     suspend fun resume(): DomainResult<Unit>
@@ -39,11 +46,11 @@ interface PlaybackController : PlaybackStarter, PlaybackQueueControls {
 
 /** Queue editing capabilities provided by the global playback controller. */
 interface PlaybackQueueControls {
-    /** Inserts a track next in playback order. Unplayable tracks cause a typed outcome. */
-    suspend fun insertNext(entry: QueueEntry): DomainResult<Unit>
+    /** Inserts a track next in playback order. Its source is checked when selected for playback. */
+    suspend fun insertNext(entry: QueueEntry, track: PlaybackTrack? = null): DomainResult<Unit>
 
-    /** Appends a track to playback order. */
-    suspend fun append(entry: QueueEntry): DomainResult<Unit>
+    /** Appends a track to playback order. Its source is checked when selected for playback. */
+    suspend fun append(entry: QueueEntry, track: PlaybackTrack? = null): DomainResult<Unit>
 
     /** Removes a queue occurrence. */
     suspend fun remove(id: UUID): DomainResult<Unit>

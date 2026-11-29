@@ -7,6 +7,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
@@ -42,6 +43,7 @@ class GlobalSearchScreenTest {
     @Test fun showsTrackActionsAppendsResultsAndRetriesAfterAFilterError() {
         val catalog = Fixture()
         val opened = mutableListOf<UUID>()
+        val enqueued = mutableListOf<Pair<UUID, Boolean>>()
         val store = ViewModelStore()
         lateinit var model: GlobalSearchViewModel
         compose.runOnUiThread {
@@ -53,7 +55,8 @@ class GlobalSearchScreenTest {
                 val state by model.state.collectAsState()
                 SoundScapeTheme {
                     GlobalSearchScreen(state, model, offline = false, back = {}, openResult = {},
-                        onTrack = { opened += it.id }) { _, _ -> }
+                        onTrack = { opened += it.id },
+                        onQueueTrack = { hit, next -> enqueued += hit.id to next }) { _, _ -> }
                 }
             }
             compose.onNodeWithText(text(PresentationR.string.search_hint)).performTextReplacement("Ambient")
@@ -61,6 +64,12 @@ class GlobalSearchScreenTest {
             waitForTrack(model, catalog.first.id)
             scrollTo(text(PresentationR.string.search_play_track)).performClick()
             compose.runOnIdle { assertEquals(listOf(catalog.first.id), opened) }
+            val queueAdd = text(PresentationR.string.search_queue_add)
+            compose.onNodeWithContentDescription(queueAdd).performClick()
+            compose.onNodeWithText(text(PresentationR.string.search_queue_next)).performClick()
+            compose.onNodeWithContentDescription(queueAdd).performClick()
+            compose.onNodeWithText(text(PresentationR.string.search_queue_last)).performClick()
+            compose.runOnIdle { assertEquals(listOf(catalog.first.id to true, catalog.first.id to false), enqueued) }
             scrollTo(text(PresentationR.string.search_more)).performClick()
             waitForTrack(model, catalog.second.id)
             scrollTo(catalog.first.title)

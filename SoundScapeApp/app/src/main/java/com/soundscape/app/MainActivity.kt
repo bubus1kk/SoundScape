@@ -18,6 +18,8 @@ import coil3.ImageLoader
 import com.soundscape.app.core.domain.repository.ProfileSession
 import com.soundscape.app.core.network.ConnectivityChecker
 import com.soundscape.app.media.EditorialMediaImages
+import com.soundscape.app.playback.PlaybackConnection
+import com.soundscape.app.playback.PlaybackCoordinator
 import com.soundscape.app.presentation.settings.SettingsViewModel
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
@@ -30,6 +32,14 @@ class MainActivity : ComponentActivity() {
     @Inject @EditorialMediaImages lateinit var imageLoader: ImageLoader
     @Inject lateinit var profileSession: ProfileSession
     @Inject lateinit var connectivity: ConnectivityChecker
+    @Inject internal lateinit var playbackConnection: PlaybackConnection
+    @Inject internal lateinit var playbackCoordinator: PlaybackCoordinator
+
+    override fun onStop() {
+        playbackCoordinator.checkpoint()
+        playbackConnection.disconnect()
+        super.onStop()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val splash = installSplashScreen()

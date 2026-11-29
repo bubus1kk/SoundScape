@@ -10,6 +10,7 @@ import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.composable
+import com.soundscape.app.core.domain.model.PlaybackTrack
 import com.soundscape.app.presentation.generation.PlaylistGeneratorScreen
 import com.soundscape.app.presentation.generation.PlaylistResultScreen
 import com.soundscape.app.presentation.generation.PlaylistWorkshopViewModel
@@ -24,6 +25,7 @@ internal fun NavGraphBuilder.installWorkshopRoutes(
     modelFor: @Composable (NavBackStackEntry) -> PlaylistWorkshopViewModel = { hiltViewModel(it) },
     signIn: () -> Unit = { controller.openProfileRoute(ProfileNavigation.SignIn) },
     generatorChrome: (Boolean) -> Unit = {},
+    playTracks: ((List<PlaybackTrack>, Int) -> Unit)? = null,
 ) {
     composable(GENERATOR_ROUTE) { entry ->
         val model = modelFor(entry)
@@ -43,6 +45,15 @@ internal fun NavGraphBuilder.installWorkshopRoutes(
         val model = modelFor(parent)
         val state by model.state.collectAsStateWithLifecycle()
         val disconnected = offline?.collectAsStateWithLifecycle(initialValue = false)?.value ?: false
-        PlaylistResultScreen(state, model, disconnected, { controller.popBackStack() }, signIn)
+        val preview = playTracks?.let { play ->
+            { index: Int ->
+                val tracks = state.draft?.tracks.orEmpty().map { item ->
+                    val metadata = state.metadata[item.id]
+                    PlaybackTrack(item.id, metadata?.title, metadata?.artists)
+                }
+                play(tracks, index)
+            }
+        }
+        PlaylistResultScreen(state, model, disconnected, { controller.popBackStack() }, signIn, preview)
     }
 }

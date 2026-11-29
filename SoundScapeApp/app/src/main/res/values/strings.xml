@@ -1,3 +1,33 @@
 <resources>
     <string name="app_name">SoundScapeApp</string>
+    <string name="playback_track">Композиция</string>
+    <string name="playback_queue">Очередь</string>
+    <string name="playback_play">Слушать</string>
+    <string name="playback_pause">Пауза</string>
+    <string name="playback_previous">Предыдущая</string>
+    <string name="playback_next">Следующая</string>
+    <string name="playback_external">Открыть у провайдера</string>
+    <string name="playback_loading">Загрузка…</string>
+    <string name="playback_finished">Воспроизведение завершено</string>
+    <string name="playback_unavailable">Композиция недоступна</string>
+    <string name="playback_playlist_unavailable">Плейлист недоступен для воспроизведения</string>
+    <string name="playback_network">Не удалось загрузить аудио. Проверьте соединение</string>
+    <string name="playback_focus">Аудио сейчас занято другим приложением</string>
+    <string name="playback_decoder">Устройство не может воспроизвести это аудио</string>
+    <string name="playback_service">Откройте приложение, чтобы продолжить воспроизведение</string>
+    <string name="playback_rate_limit">Слишком много запросов. Попробуйте позже</string>
+    <string name="playback_shuffle_on">Перемешивание включено</string>
+    <string name="playback_shuffle_off">Перемешивание выключено</string>
+    <string name="playback_repeat_off">Без повтора</string>
+    <string name="playback_repeat_one">Повтор одной</string>
+    <string name="playback_repeat_all">Повтор всех</string>
+    <string name="playback_move_up">Поднять</string>
+    <string name="playback_move_down">Опустить</string>
+    <string name="playback_remove">Убрать</string>
+    <plurals name="playback_external_skipped">
+        <item quantity="one">Пропущена %d внешняя запись</item>
+        <item quantity="few">Пропущены %d внешние записи</item>
+        <item quantity="many">Пропущено %d внешних записей</item>
+        <item quantity="other">Пропущено внешних записей — %d</item>
+    </plurals>
 </resources>

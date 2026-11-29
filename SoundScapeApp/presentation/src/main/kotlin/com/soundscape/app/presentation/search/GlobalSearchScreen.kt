@@ -66,6 +66,7 @@ fun GlobalSearchScreen(
     openResult: (SearchHit) -> Unit,
     playback: Pair<UUID, SearchPlayback>? = null,
     onTrack: (SearchHit) -> Unit = {},
+    onQueueTrack: ((SearchHit, Boolean) -> Unit)? = null,
     image: @Composable (SearchHit, Modifier) -> Unit,
 ) {
     var filtersOpen by rememberSaveable { mutableStateOf(false) }
@@ -86,7 +87,8 @@ fun GlobalSearchScreen(
                     filtersOpen = !filtersOpen
                     if (filtersOpen) model.loadOptions()
                 }
-                searchResults(state, model, offline, openResult, playback, onTrack, image)
+                val actions = SearchTrackActions(onTrack, onQueueTrack)
+                searchResults(state, model, offline, openResult, playback, actions, image)
             }
         }
     }

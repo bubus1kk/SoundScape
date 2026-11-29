@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="search_queue_add">Добавить в очередь</string>
+    <string name="search_queue_next">Следующей</string>
+    <string name="search_queue_last">В конец</string>
     <string name="search_play_track">Слушать</string>
     <string name="search_pause_track">Пауза</string>
     <string name="search_resume_track">Продолжить</string>
