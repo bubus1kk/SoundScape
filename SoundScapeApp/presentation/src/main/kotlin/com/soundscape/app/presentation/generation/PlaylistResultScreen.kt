@@ -42,6 +42,7 @@ import java.util.UUID
 
 private enum class ResultSheet { Catalog, Save, Leave }
 
+/** Displays and edits the result. [playFrom] starts the current draft order at the tapped track index. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PlaylistResultScreen(
@@ -50,6 +51,7 @@ fun PlaylistResultScreen(
     offline: Boolean,
     back: () -> Unit,
     signIn: () -> Unit,
+    playFrom: ((Int) -> Unit)? = null,
 ) {
     val draft = state.draft
     var sheet by rememberSaveable { mutableStateOf<ResultSheet?>(null) }
@@ -78,6 +80,7 @@ fun PlaylistResultScreen(
                 },
                 toggleReordering = { reordering = !reordering },
                 openCatalog = { sheet = ResultSheet.Catalog },
+                playFrom = playFrom,
             )
             if (!draft.confirmed) WorkshopSaveFooter(state, draft, offline) {
                 if (draft.uncertain || state.account != draft.owner) model.save() else sheet = ResultSheet.Save

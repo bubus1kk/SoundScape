@@ -114,7 +114,7 @@ internal fun LazyListScope.searchResults(
     offline: Boolean,
     openResult: (SearchHit) -> Unit,
     playback: Pair<UUID, SearchPlayback>?,
-    onTrack: (SearchHit) -> Unit,
+    actions: SearchTrackActions,
     image: @Composable (SearchHit, Modifier) -> Unit,
 ) {
     val results = state.results?.items.orEmpty()
@@ -132,7 +132,7 @@ internal fun LazyListScope.searchResults(
                     { model.filters(SearchFilters()) },
                 )
             }
-        results.isNotEmpty() -> searchPopulatedResults(state, model, offline, openResult, playback, onTrack, image)
+        results.isNotEmpty() -> searchPopulatedResults(state, model, offline, openResult, playback, actions, image)
     }
     if (!state.loading && state.error == null && state.results?.hasMore == true)
         item {
@@ -151,13 +151,13 @@ private fun LazyListScope.searchPopulatedResults(
     offline: Boolean,
     openResult: (SearchHit) -> Unit,
     playback: Pair<UUID, SearchPlayback>?,
-    onTrack: (SearchHit) -> Unit,
+    actions: SearchTrackActions,
     image: @Composable (SearchHit, Modifier) -> Unit,
 ) {
     val results = state.results?.items.orEmpty()
     if (state.loading || state.error != null || offline)
         item { SearchStatus(state, offline, model::retry) }
-    searchGroups(results, state.category, model::category, openResult, playback, onTrack, image)
+    searchGroups(results, state.category, model::category, openResult, playback, actions, image)
 }
 
 private fun LazyListScope.searchGroups(
@@ -166,7 +166,7 @@ private fun LazyListScope.searchGroups(
     select: (SearchCategory) -> Unit,
     openResult: (SearchHit) -> Unit,
     playback: Pair<UUID, SearchPlayback>?,
-    onTrack: (SearchHit) -> Unit,
+    actions: SearchTrackActions,
     image: @Composable (SearchHit, Modifier) -> Unit,
 ) {
     SearchCategory.entries.forEach { category ->
@@ -185,7 +185,7 @@ private fun LazyListScope.searchGroups(
             }
             items(group, key = { "${it.category}:${it.id}" }) { hit ->
                 SearchResult(hit, openResult, playback?.takeIf { it.first == hit.id }?.second,
-                    onTrack, image)
+                    actions, image)
             }
         }
     }
@@ -228,7 +228,7 @@ private fun SearchResult(
     hit: SearchHit,
     openResult: (SearchHit) -> Unit,
     playback: SearchPlayback?,
-    onTrack: (SearchHit) -> Unit,
+    actions: SearchTrackActions,
     image: @Composable (SearchHit, Modifier) -> Unit,
 ) {
     val spacing = SoundScapeTheme.spacing
@@ -272,7 +272,10 @@ private fun SearchResult(
                     else -> Unit
                 }
             }
-            SearchPlaybackAction(hit, playback, onTrack)
+            SearchPlaybackAction(hit, playback, actions)
+            if (hit.category == SearchCategory.PLAYLIST) {
+                TextButton({ openResult(hit) }) { Text(stringResource(R.string.search_play_track)) }
+            }
             if (opens) SearchIcon(R.drawable.ic_chevron_right)
         }
     }

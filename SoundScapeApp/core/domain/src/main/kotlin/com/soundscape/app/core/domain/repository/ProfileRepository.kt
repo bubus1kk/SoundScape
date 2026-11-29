@@ -11,6 +11,8 @@ import kotlinx.coroutines.flow.StateFlow
 /** Exposes the session state required by the current profile flow. */
 interface ProfileSession : AuthRepository {
     val accountId: StateFlow<UUID?>
+    /** Changes when credentials are replaced by a separate sign-in, including for the same account. */
+    val signInIdentity: StateFlow<UUID?> get() = accountId
     /** Restores the session from the configured account storage. */
     suspend fun restore()
     /** Ends the current local profile session. */

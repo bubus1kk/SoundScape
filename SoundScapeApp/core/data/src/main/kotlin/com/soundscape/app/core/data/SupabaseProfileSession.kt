@@ -71,6 +71,7 @@ class SupabaseProfileSession @Inject constructor(
     private val authorization: SessionAuthorization,
 ) : ProfileSession, AccessTokenProvider {
     override val accountId = storage.accountId
+    override val signInIdentity = storage.signInIdentity
 
     override suspend fun restore() = storage.restore()
 
@@ -126,7 +127,7 @@ class SupabaseProfileSession @Inject constructor(
 
 internal data class BoundSession(
     val tokens: StoredSession,
-    val identity: Any = Any(),
+    val identity: UUID = UUID.randomUUID(),
     val role: AccountRole = AccountRole.USER,
 )
 
@@ -138,6 +139,8 @@ class SessionState internal constructor(private val store: SessionStorage) {
     private val mutex = Mutex()
     private val account = MutableStateFlow<UUID?>(null)
     internal val accountId = account.asStateFlow()
+    private val signIn = MutableStateFlow<UUID?>(null)
+    internal val signInIdentity = signIn.asStateFlow()
     private val state = MutableStateFlow<AccountSession>(AccountSession.Guest)
     internal val accountSession = state.asStateFlow()
     @Volatile internal var current: BoundSession? = null
@@ -223,6 +226,7 @@ class SessionState internal constructor(private val store: SessionStorage) {
         current = session
         state.value = session?.let { AccountSession.Active(it.tokens.id, it.role) } ?: signedOut
         account.value = session?.tokens?.id
+        signIn.value = session?.identity
     }
 }
 

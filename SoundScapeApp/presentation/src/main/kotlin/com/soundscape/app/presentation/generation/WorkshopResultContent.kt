@@ -69,6 +69,7 @@ internal fun ColumnScope.WorkshopResultEditor(
     editConfirmed: () -> Unit,
     toggleReordering: () -> Unit,
     openCatalog: () -> Unit,
+    playFrom: ((Int) -> Unit)?,
 ) {
     val spacing = SoundScapeTheme.spacing
     val canEdit = !draft.confirmed && !state.saving && !draft.uncertain
@@ -82,7 +83,7 @@ internal fun ColumnScope.WorkshopResultEditor(
                 Text(if (reordering) "Готово" else "Изменить порядок")
             }
         }
-        WorkshopTracks(draft, state, canEdit, reordering, model::edit)
+        WorkshopTracks(draft, state, canEdit, reordering, model::edit, playFrom)
         if (canEdit)
             SoundScapeButton(
                 "Добавить из каталога",
@@ -232,6 +233,7 @@ private fun WorkshopTracks(
     canEdit: Boolean,
     reordering: Boolean,
     edit: ((WorkshopDraft) -> WorkshopDraft) -> Unit,
+    playFrom: ((Int) -> Unit)?,
 ) {
     if (draft.tracks.isEmpty()) {
         WorkshopMessage("Список пуст", "Добавь треки для сохранения.", R.drawable.ic_music)
@@ -250,7 +252,8 @@ private fun WorkshopTracks(
             { to -> edit { it.copy(tracks = it.tracks.reordered(index, to)) } }
         } else null
         key(track.id) {
-            OrderedWorkshopRow(index, draft.tracks.size, title, subtitle, canEdit, move) {
+            OrderedWorkshopRow(index, draft.tracks.size, title, subtitle, canEdit, move,
+                play = playFrom?.let { play -> { play(index) } }) {
                 edit { it.copy(tracks = it.tracks.filterNot { row -> row.id == track.id }) }
             }
         }

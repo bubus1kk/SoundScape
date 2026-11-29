@@ -27,7 +27,7 @@ private const val CHEVRON_REVERSE_DEGREES = 180f
 
 @Composable
 internal fun OrderedWorkshopRow(index: Int, count: Int, title: String, subtitle: String?, editable: Boolean,
-    move: ((Int) -> Unit)?, remove: () -> Unit) {
+    move: ((Int) -> Unit)?, play: (() -> Unit)? = null, remove: () -> Unit) {
     val colors = SoundScapeTheme.colors
     val currentIndex by rememberUpdatedState(index)
     val currentCount by rememberUpdatedState(count)
@@ -60,6 +60,9 @@ internal fun OrderedWorkshopRow(index: Int, count: Int, title: String, subtitle:
                         color = colors.textMuted,
                         style = MaterialTheme.typography.bodySmall,
                     )
+            }
+            if (play != null) androidx.compose.material3.TextButton(play) {
+                Text(androidx.compose.ui.res.stringResource(R.string.search_play_track))
             }
             if (editable && move != null) {
                 IconButton({ move(index - 1) }, enabled = index > 0) {
