@@ -32,7 +32,10 @@ private const val HTTP_SERVER_ERROR_MAX = 599
 private const val HTTP_TOO_MANY_REQUESTS = 429
 
 @UnstableApi
-internal class Media3PlaybackEngine(private val player: ExoPlayer) : PlaybackEngine, Player.Listener {
+internal class Media3PlaybackEngine(
+    private val player: ExoPlayer,
+    private val cacheKey: (PlaybackSource.InApp) -> String? = { null },
+) : PlaybackEngine, Player.Listener {
     private var focusLost = false
     override val occurrence get() = player.currentMediaItem?.mediaId?.let(UUID::fromString)
     override val positionMs get() = player.currentPosition.coerceAtLeast(0)
@@ -52,7 +55,7 @@ internal class Media3PlaybackEngine(private val player: ExoPlayer) : PlaybackEng
         val metadata = MediaMetadata.Builder().setTitle(track.title).setArtist(track.artist)
             .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC).build()
         val item = MediaItem.Builder().setMediaId(id.toString()).setUri(source.streamUri.toString())
-            .setMediaMetadata(metadata).build()
+            .setCustomCacheKey(cacheKey(source)).setMediaMetadata(metadata).build()
         player.setMediaItem(item, positionMs)
         player.prepare()
         player.play()

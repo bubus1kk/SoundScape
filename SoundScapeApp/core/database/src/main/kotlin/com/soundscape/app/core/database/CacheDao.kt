@@ -12,6 +12,16 @@ import kotlinx.coroutines.flow.Flow
 @Suppress("TooManyFunctions")
 @Dao
 abstract class CacheDao {
+    /** Reads catalog metadata with the newest successful public search timestamp. */
+    @Query(
+        """SELECT track.*, page.fetchedAt AS refreshedAt FROM cached_tracks track
+            JOIN track_page_items item ON item.scope = track.scope AND item.id = track.id
+            JOIN cache_pages page ON page.scope = item.scope AND page.queryKey = item.queryKey
+                AND page.offset = item.offset AND page.`limit` = item.`limit`
+            WHERE track.scope = 'guest' AND track.id = :id ORDER BY page.fetchedAt DESC LIMIT 1""",
+    )
+    abstract suspend fun publicTrack(id: String): PublicTrackSnapshot?
+
     @Query("SELECT * FROM cache_pages WHERE scope=:scope AND queryKey=:key AND `offset`=:offset AND `limit`=:limit")
     abstract suspend fun page(scope: String, key: String, offset: Int, limit: Int): CachedQueryPageEntity?
 

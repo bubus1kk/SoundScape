@@ -60,7 +60,7 @@ class RoomDiaryDraftRepository @Inject constructor(
                 val entity = DiaryDraftEntity(key, id.toString(), input.title, input.eventDate?.toString(),
                     input.locationName, input.coordinates?.latitude, input.coordinates?.longitude, input.body,
                     input.musicPinId?.toString(), input.visibility.name, current?.createdAt ?: now, now,
-                    Math.addExact(expectedRevision ?: 0, 1))
+                    Math.addExact(expectedRevision ?: 0, 1), current?.serverRevision)
                 val attachments = photos.attachments(key, id.toString(), input.photos.map { it.id })
                 val tracks = input.trackIds.mapIndexed { position, track ->
                     DiaryDraftTrackEntity(key, id.toString(), position, track.toString())
@@ -70,7 +70,7 @@ class RoomDiaryDraftRepository @Inject constructor(
                     throw error
                 } catch (_: Exception) { Unit }
                 DiaryDraft(id, scope, input, Instant.ofEpochMilli(entity.createdAt),
-                    Instant.ofEpochMilli(now), entity.revision)
+                    Instant.ofEpochMilli(now), entity.revision, entity.serverRevision)
             }
         }
     }

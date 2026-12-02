@@ -13,18 +13,21 @@ import java.time.LocalDate
 import java.util.UUID
 
 internal fun DiaryDraftSnapshot.toDomain(): DiaryDraft {
-    require(draft.scope == "device_local")
+    val scope = if (draft.scope == "device_local") DiaryDraftScope.DeviceLocal
+    else DiaryDraftScope.Account(UUID.fromString(draft.scope))
     val coordinates = draft.latitude?.let { latitude ->
         (GeoPoint.create(latitude, requireNotNull(draft.longitude)) as DomainResult.Success).value
     }
-    return DiaryDraft(UUID.fromString(draft.id), DiaryDraftScope.DeviceLocal,
+    return DiaryDraft(UUID.fromString(draft.id), scope,
         DiaryDraftInput(draft.title, draft.eventDate?.let(LocalDate::parse), draft.locationName,
             coordinates, draft.body, tracks.map { UUID.fromString(it.trackId) },
             photos.map { DiaryDraftPhoto(UUID.fromString(it.photoId)) },
             draft.musicPinId?.let(UUID::fromString), Visibility.valueOf(draft.visibility)),
-        Instant.ofEpochMilli(draft.createdAt), Instant.ofEpochMilli(draft.updatedAt), draft.revision)
+        Instant.ofEpochMilli(draft.createdAt), Instant.ofEpochMilli(draft.updatedAt), draft.revision,
+        draft.serverRevision, draft.syncKey?.let(UUID::fromString))
 }
 
 internal fun DiaryDraftScope.storageKey(): String = when (this) {
     DiaryDraftScope.DeviceLocal -> "device_local"
+    is DiaryDraftScope.Account -> id.toString()
 }

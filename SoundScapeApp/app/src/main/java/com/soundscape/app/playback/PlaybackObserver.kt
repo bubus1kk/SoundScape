@@ -74,7 +74,8 @@ internal class PlaybackObserver(private val runtime: PlaybackRuntime, private va
         runtime.reportedOccurrence = entry.id
         val owner = runtime.account.id?.let { LocalAccountScope.Account(it) } ?: LocalAccountScope.Guest
         val event = ListeningEvent(UUID.randomUUID(), entry.trackId, runtime.clock.instant())
-        starts.tryEmit(PlaybackStarted(owner, event))
+        val started = PlaybackStarted(owner, event)
+        if (!starts.tryEmit(started)) runtime.scope.launch { starts.emit(started) }
     }
 
     internal fun onForegroundDenied() {

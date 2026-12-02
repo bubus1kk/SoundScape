@@ -60,6 +60,34 @@ class RemoteMediaWriter internal constructor(
         }
     }
 
+    /** Resumes an immutable upload under the original owner and attachment identity. */
+    suspend fun uploadQueued(owner: UUID, attachment: UUID, bytes: ByteArray): DomainResult<String> {
+        val image = bytes.takeIf { it.size.toLong() <= MAX_IMAGE_BYTES }?.let(::imageType) ?: return invalidImage()
+        val filename = "$attachment.${image.second}"
+        val path = "users/$owner/$filename"
+        return state.withSession(owner) { session ->
+            authorization.request(session, retryAuth = true) { credential ->
+                val result = remote.execute({
+                    val body = bytes.toRequestBody(image.first.toMediaType())
+                    api.get().upload(owner.toString(), filename, body, credential)
+                }) { require(it.key == "soundscape-media/$path"); path }
+                if (result is DomainResult.Failure && canConfirmUpload(result.error)) {
+                    val verified = remote.execute({
+                        api.get().readOwned(owner.toString(), filename, credential)
+                    }) { body ->
+                        body.use { stored ->
+                            val source = stored.source()
+                            val prefix = source.readByteArray(bytes.size.toLong())
+                            require(prefix.contentEquals(bytes) && source.exhausted())
+                        }
+                        path
+                    }
+                    if (verified is DomainResult.Success) verified else result
+                } else result
+            }
+        }
+    }
+
     /** Deletes a known unattached upload. Storage refuses deletion of referenced content. */
     suspend fun deleteUnattached(path: String): DomainResult<Unit> = state.withSession { session ->
         val owner = session.tokens.id.toString()
@@ -74,7 +102,7 @@ class RemoteMediaWriter internal constructor(
     }
 
     /** Processes a single server-sized batch; the result indicates remaining work. */
-    suspend fun cleanup(): DomainResult<Int> = state.withSession { session ->
+    suspend fun cleanup(expectedOwner: UUID? = null): DomainResult<Int> = state.withSession(expectedOwner) { session ->
         authorization.request(session, retryAuth = true) { credential ->
             remote.execute({ api.get().cleanup(CleanupMediaDto(MediaCleanupAction.CLEANUP), credential) }) {
                 require(it.processed in 0..MAX_CLEANUP_BATCH)
@@ -127,6 +155,9 @@ private fun Buffer.toPreparedImage(): DomainResult<PreparedImage> {
 private class PreparedImage(val body: RequestBody, val extension: String)
 
 private fun invalidImage() = DomainResult.Failure(DomainError.Validation("media", "invalid_image"))
+
+private fun canConfirmUpload(error: DomainError): Boolean =
+    error is DomainError.Validation || error == DomainError.AlreadyExists || error is DomainError.IdempotencyConflict
 
 private val jpegSignature = byteArrayOf(0xff.toByte(), 0xd8.toByte(), 0xff.toByte())
 private val pngSignature = byteArrayOf(0x89.toByte(), 0x50, 0x4e, 0x47, 13, 10, 26, 10)

@@ -1,5 +1,13 @@
 package com.soundscape.app.core.data
 
+import com.soundscape.app.core.data.offline.OfflineMetadata
+import com.soundscape.app.core.data.offline.invalidateOnSuccess
+import com.soundscape.app.core.data.offline.retainedRead
+import com.soundscape.app.core.data.offline.safeMediaPath
+import com.soundscape.app.core.network.OffsetPageDto
+import com.soundscape.app.core.network.PlaylistSummaryDto
+import com.soundscape.app.core.network.TrackViewDto
+
 import com.soundscape.app.core.domain.model.CopiedPlaylist
 import com.soundscape.app.core.domain.model.CreatedShare
 import com.soundscape.app.core.domain.model.DomainResult
@@ -95,6 +103,7 @@ private fun ShareTarget.routePath() = "/share/${kind.name}/$id"
 /** Server-authoritative interactions, independent copies and collection pagination. */
 class RemoteSocial @Inject constructor(
     private val api: Lazy<SocialApi>, private val session: SupabaseProfileSession, private val remote: RemoteCall,
+    private val metadata: OfflineMetadata? = null,
 ) : SocialRepository {
     override suspend fun read(target: SocialTarget) = session.optional { credential ->
         remote.execute({ api.get().state(target.toDto(), credential) }, SocialStateDto::toDomain)
@@ -102,25 +111,33 @@ class RemoteSocial @Inject constructor(
 
     override suspend fun set(target: SocialTarget, active: Boolean) = session.authorized { credential ->
         remote.execute({ api.get().state(target.toDto(active), credential) }, SocialStateDto::toDomain)
-    }
+    }.invalidateOnSuccess(metadata, "COLLECTION")
 
-    override suspend fun favorites(page: PageRequest) = session.authorized { credential ->
-        val dto = CollectionRequestDto("FAVORITE", page.limit, page.offset)
-        remote.execute({ api.get().favorites(dto, credential) }) {
-            it.toDomain(page) { item -> item.toDomain() }
-        }
-    }
-
-    override suspend fun savedPlaylists(page: PageRequest) = session.authorized { credential ->
-        val dto = CollectionRequestDto("SAVED_PLAYLIST", page.limit, page.offset)
-        remote.execute({ api.get().savedPlaylists(dto, credential) }) {
-            it.toDomain(page) { item ->
-                val playlist = item.toDomain()
-                require(playlist.visibility == Visibility.PUBLIC)
-                SavedPlaylistLink(playlist)
+    override suspend fun favorites(page: PageRequest) = metadata.retainedRead("COLLECTION", "favorites/$page",
+        OffsetPageDto.serializer(TrackViewDto.serializer()), { result, owner -> result.takeIf { owner != null } }) {
+        session.authorized { credential ->
+            val dto = CollectionRequestDto("FAVORITE", page.limit, page.offset)
+            remote.execute({ api.get().favorites(dto, credential) }) {
+                it.toDomain(page) { item -> item.toDomain() }
+                it
             }
         }
-    }
+    }.map { it.toDomain(page) { item -> item.toDomain() } }
+
+    override suspend fun savedPlaylists(page: PageRequest) = metadata.retainedRead("COLLECTION", "saved/$page",
+        OffsetPageDto.serializer(PlaylistSummaryDto.serializer()), { result, owner ->
+            result.takeIf { owner != null }?.copy(items = result.items.map {
+                it.copy(coverPath = safeMediaPath(it.coverPath))
+            })
+        }) {
+        session.authorized { credential ->
+            val dto = CollectionRequestDto("SAVED_PLAYLIST", page.limit, page.offset)
+            remote.execute({ api.get().savedPlaylists(dto, credential) }) {
+                it.toDomain(page) { item -> item.toSaved() }
+                it
+            }
+        }
+    }.map { it.toDomain(page) { item -> item.toSaved() } }
 
     override suspend fun copyPlaylist(
         sourceId: UUID, copyId: UUID, idempotencyKey: UUID,
@@ -137,6 +154,12 @@ class RemoteSocial @Inject constructor(
                 }
             }
         }
+
+private fun PlaylistSummaryDto.toSaved(): SavedPlaylistLink {
+    val playlist = toDomain()
+    require(playlist.visibility == Visibility.PUBLIC)
+    return SavedPlaylistLink(playlist)
+}
 
     override suspend fun publicCollection(profileId: UUID, kind: ShareKind, page: PageRequest) =
         remote.execute({

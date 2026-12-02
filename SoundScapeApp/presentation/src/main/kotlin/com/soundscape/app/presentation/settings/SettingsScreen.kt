@@ -69,6 +69,8 @@ data class SettingsActions(
     val preset: (ThemePreset) -> Unit,
     val dynamic: (Boolean) -> Unit,
     val downloads: () -> Unit,
+    val offlineData: (() -> Unit)? = null,
+    val history: (() -> Unit)? = null,
 )
 
 @Composable
@@ -102,7 +104,7 @@ fun SettingsScreen(
                         SettingsNotice(R.string.settings_write_error, error = true)
                     }
                     when (page) {
-                        SettingsPage.Overview -> SettingsOverview(settings, actions.open)
+                        SettingsPage.Overview -> SettingsOverview(settings, actions)
                         SettingsPage.Appearance -> SettingsAppearance(
                             settings, actions, dynamicColorSupported, !state.saving && !state.readFailed,
                         )
@@ -116,7 +118,7 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun SettingsOverview(settings: UserSettings, open: (SettingsPage) -> Unit) {
+private fun SettingsOverview(settings: UserSettings, actions: SettingsActions) {
     SettingsSection(R.string.settings_app) {
         SettingsCard {
             SettingsRow(
@@ -124,29 +126,26 @@ private fun SettingsOverview(settings: UserSettings, open: (SettingsPage) -> Uni
                 stringResource(
                     R.string.settings_appearance_summary, presetName(settings.preset), modeName(settings.mode),
                 ),
-                click = { open(SettingsPage.Appearance) },
+                click = { actions.open(SettingsPage.Appearance) },
             )
             SettingsDivider(insetAfterIcon = true)
             SettingsRow(
-                SettingsPage.Cache.title, R.drawable.ic_hard_drive, stringResource(R.string.settings_cache_unavailable),
-                click = { open(SettingsPage.Cache) },
+                SettingsPage.Cache.title, R.drawable.ic_hard_drive,
+                click = { actions.open(SettingsPage.Cache) },
             )
             SettingsDivider(insetAfterIcon = true)
             SettingsRow(
                 SettingsPage.Device.title, R.drawable.ic_smartphone, stringResource(R.string.settings_device_hint),
-                click = { open(SettingsPage.Device) },
+                click = { actions.open(SettingsPage.Device) },
             )
             SettingsDivider(insetAfterIcon = true)
-            SettingsRow(R.string.settings_sync, R.drawable.ic_refresh_cw, stringResource(R.string.settings_unavailable))
+            SettingsRow(R.string.settings_sync, R.drawable.ic_refresh_cw, click = actions.offlineData)
         }
     }
     SettingsSection(R.string.settings_listening) {
         SettingsCard {
-            SettingsToggle(R.string.settings_history, R.string.settings_history_hint)
-            SettingsDivider()
-            SettingsRow(R.string.settings_clear_history, R.drawable.ic_trash_2, danger = true)
+            SettingsRow(R.string.settings_history, R.drawable.ic_history, click = actions.history)
         }
-        SettingsCaption(R.string.settings_history_unavailable)
     }
 }
 

@@ -31,6 +31,8 @@ import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsSelected
@@ -43,6 +45,9 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTheme
 import com.soundscape.app.core.domain.model.UserProfile
+import com.soundscape.app.core.domain.model.LocalAccountScope
+import com.soundscape.app.core.domain.model.LocalContentInput
+import com.soundscape.app.debug.OfflineAcceptanceResources
 import com.soundscape.app.navigation.SoundScapeNavHost
 import com.soundscape.app.presentation.home.HomeAction
 import com.soundscape.app.presentation.home.HomeScreen
@@ -57,6 +62,10 @@ import com.soundscape.app.presentation.settings.SettingsUiState
 import com.soundscape.app.core.domain.model.UserSettings
 import com.soundscape.app.presentation.R as PresentationR
 import java.util.UUID
+import dagger.hilt.android.EntryPointAccessors
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNotSame
 import org.junit.Assume.assumeTrue
@@ -84,13 +93,70 @@ class NavigationTest {
             compose.onNodeWithText(text(PresentationR.string.settings_palette)).assertIsDisplayed()
             pressBack()
             compose.onNodeWithText(text(PresentationR.string.settings_cache)).performClick()
-            compose.onNodeWithText(text(PresentationR.string.settings_clear_cache)).assertIsNotEnabled()
+            compose.onNodeWithText(text(R.string.offline_cache_clear)).assertIsEnabled()
             pressBack()
             compose.onNodeWithText(text(PresentationR.string.settings_device)).performClick()
             compose.onNodeWithContentDescription(text(PresentationR.string.settings_notify_places)).assertIsNotEnabled()
             pressBack()
             pressBack()
             compose.onNodeWithText(text(PresentationR.string.profile_mine)).assertIsDisplayed()
+        }
+    }
+
+    @Test fun localPlaylistEditorRetainsInputAfterValidationFailureAndReopen() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            val context = InstrumentationRegistry.getInstrumentation().targetContext
+            val app = context.applicationContext as SoundScapeApplication
+            val repo = EntryPointAccessors.fromApplication(app, OfflineAcceptanceResources::class.java).drafts()
+            val scope = runBlocking {
+                app.profile.restore()
+                app.profile.accountId.value?.let { LocalAccountScope.Account(it) } ?: LocalAccountScope.Guest
+            }
+            val previous = runBlocking { repo.observe(scope).first().map { draft -> draft.id }.toSet() }
+            compose.onNodeWithContentDescription(text(PresentationR.string.home_profile)).performClick()
+            compose.onNodeWithContentDescription(text(PresentationR.string.profile_settings)).performClick()
+            val sync = compose.onNodeWithText(text(PresentationR.string.settings_sync))
+            sync.performScrollTo().performClick()
+            compose.onNodeWithText(text(R.string.offline_draft_playlist)).performClick()
+            val id = runBlocking {
+                withTimeout(10_000) {
+                    repo.observe(scope).first { current -> current.any { it.id !in previous } }
+                        .single { it.id !in previous }.id
+                }
+            }
+            val title = "Offline editor ${UUID.randomUUID()}"
+            val list = compose.onNodeWithTag("offline-drafts-list")
+            val tag = "offline-draft-$id"
+            val titleField = compose.onNodeWithTag("$tag-title")
+            val tracks = compose.onNodeWithTag("$tag-fields")
+            val save = compose.onNodeWithTag("$tag-save")
+            try {
+                list.performScrollToNode(hasTestTag("$tag-title"))
+                titleField.performTextReplacement(title)
+                tracks.performScrollTo().performTextReplacement("invalid track id")
+                save.performScrollTo().performClick()
+                compose.onNodeWithText(text(R.string.offline_invalid_fields)).assertExists()
+                titleField.assertTextContains(title)
+                tracks.assertTextContains("invalid track id")
+                tracks.performTextReplacement(UUID.randomUUID().toString())
+                save.performScrollTo().performClick()
+                runBlocking {
+                    withTimeout(10_000) {
+                        repo.observe(scope).first { drafts ->
+                            drafts.any { it.id == id && (it.input as? LocalContentInput.Playlist)?.input?.title == title }
+                        }
+                    }
+                }
+                compose.onNodeWithTag("offline-drafts-list").performScrollToNode(hasText(text(R.string.offline_back)))
+                compose.onNodeWithText(text(R.string.offline_back)).performClick()
+                sync.performScrollTo().performClick()
+                list.performScrollToNode(hasTestTag("$tag-title"))
+                titleField.assertTextContains(title)
+            } finally {
+                runBlocking {
+                    repo.observe(scope).first().find { it.id == id }?.let { repo.delete(scope, id, it.revision) }
+                }
+            }
         }
     }
 

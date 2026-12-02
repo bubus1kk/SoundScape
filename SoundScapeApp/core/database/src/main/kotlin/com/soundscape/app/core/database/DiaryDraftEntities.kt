@@ -11,6 +11,8 @@ data class DiaryDraftEntity(
     val locationName: String?, val latitude: Double?, val longitude: Double?, val body: String,
     val musicPinId: String?, val visibility: String, val createdAt: Long, val updatedAt: Long,
     val revision: Long,
+    val serverRevision: Long? = null,
+    val syncKey: String? = null,
 )
 
 @Entity(tableName = "diary_draft_tracks", primaryKeys = ["scope", "draftId", "position"],

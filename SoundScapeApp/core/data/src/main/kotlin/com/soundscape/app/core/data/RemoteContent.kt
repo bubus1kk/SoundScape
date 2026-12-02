@@ -1,24 +1,22 @@
 package com.soundscape.app.core.data
 
+import com.soundscape.app.core.data.offline.OfflineMetadata
+import com.soundscape.app.core.data.offline.canRetain
+import com.soundscape.app.core.data.offline.invalidateOnSuccess
+import com.soundscape.app.core.data.offline.retainedRead
+import com.soundscape.app.core.data.offline.safeLocalPath
 import com.soundscape.app.core.domain.model.DiaryEntry
 import com.soundscape.app.core.domain.model.DiaryInput
 import com.soundscape.app.core.domain.model.DiaryQuery
 import com.soundscape.app.core.domain.model.DomainError
 import com.soundscape.app.core.domain.model.DomainResult
-import com.soundscape.app.core.domain.model.GeoPoint
 import com.soundscape.app.core.domain.model.JourneyInput
-import com.soundscape.app.core.domain.model.JourneyRoute
-import com.soundscape.app.core.domain.model.JourneyRouteStatus
-import com.soundscape.app.core.domain.model.JourneyStop
-import com.soundscape.app.core.domain.model.JourneyStopKind
-import com.soundscape.app.core.domain.model.MediaReference
 import com.soundscape.app.core.domain.model.MusicJourney
 import com.soundscape.app.core.domain.model.MusicPin
 import com.soundscape.app.core.domain.model.MusicPinInput
 import com.soundscape.app.core.domain.model.MutationIdentity
 import com.soundscape.app.core.domain.model.Page
 import com.soundscape.app.core.domain.model.PageRequest
-import com.soundscape.app.core.domain.model.Visibility
 import com.soundscape.app.core.domain.repository.ContentScope
 import com.soundscape.app.core.domain.repository.MusicDiary
 import com.soundscape.app.core.domain.repository.MusicJourneys
@@ -30,19 +28,15 @@ import com.soundscape.app.core.network.PinApi
 import com.soundscape.app.core.network.DeleteContentDto
 import com.soundscape.app.core.network.DiaryDto
 import com.soundscape.app.core.network.JourneyDto
-import com.soundscape.app.core.network.JourneyStopDto
 import com.soundscape.app.core.network.ListDiaryDto
 import com.soundscape.app.core.network.MusicPinDto
 import com.soundscape.app.core.network.ObjectIdDto
 import com.soundscape.app.core.network.OffsetDto
 import com.soundscape.app.core.network.OffsetPageDto
-import com.soundscape.app.core.network.SaveDiaryDto
-import com.soundscape.app.core.network.SaveJourneyDto
-import com.soundscape.app.core.network.SavePinDto
 import com.soundscape.app.core.network.ScopedOffsetDto
+import com.soundscape.app.core.network.SaveDiaryDto
 import com.soundscape.app.core.network.SessionCredential
 import dagger.Lazy
-import java.time.LocalDate
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -54,16 +48,26 @@ class RemoteMusicPins @Inject constructor(
     private val api: Lazy<PinApi>,
     private val session: SupabaseProfileSession,
     private val remote: RemoteCall,
+    private val metadata: OfflineMetadata? = null,
 ) : MusicPins {
-    override suspend fun get(id: UUID) = session.optional { credential ->
-        remote.execute({ api.get().pin(ObjectIdDto(id.toString()), credential) }) { it.toDomain(id) }
-    }
-
-    override suspend fun listMine(page: PageRequest) = session.authorized { credential ->
-        remote.execute({ api.get().pins(OffsetDto(page.limit, page.offset), credential) }) {
-            it.toDomain(page) { item -> item.toDomain() }
+    override suspend fun get(id: UUID) = metadata.retainedRead("MUSIC_PIN", "id/$id", MusicPinDto.serializer(),
+        { record, owner -> record.retained(owner) }) {
+        session.optional { credential ->
+            remote.execute({ api.get().pin(ObjectIdDto(id.toString()), credential) }) { it.toDomain(id); it }
         }
-    }
+    }.map { it.toDomain(id) }
+
+    override suspend fun listMine(page: PageRequest) = metadata.retainedRead("MUSIC_PIN", "mine/$page",
+        OffsetPageDto.serializer(MusicPinDto.serializer()), { value, owner ->
+            value.retained { it.retained(owner) }
+        }) {
+        session.authorized { credential ->
+            remote.execute({ api.get().pins(OffsetDto(page.limit, page.offset), credential) }) {
+                it.toDomain(page) { item -> item.toDomain() }
+                it
+            }
+        }
+    }.map { it.toDomain(page) { item -> item.toDomain() } }
 
     override suspend fun create(id: UUID, input: MusicPinInput) = save(id, input, null)
 
@@ -71,26 +75,15 @@ class RemoteMusicPins @Inject constructor(
         save(mutation.objectId, input, mutation)
 
     private suspend fun save(id: UUID, input: MusicPinInput, mutation: MutationIdentity?): DomainResult<MusicPin> {
-        val dto = SavePinDto(
-            id = id.toString(),
-            title = input.title,
-            latitude = input.coordinates.latitude,
-            longitude = input.coordinates.longitude,
-            visibility = input.visibility.name,
-            trackIds = input.trackIds.map(UUID::toString),
-            photoPaths = input.photos.map(MediaReference::value),
-            description = input.description,
-            visitDate = input.visitDate?.toString(),
-            idempotencyKey = mutation?.idempotencyKey?.toString(),
-            expectedRevision = mutation?.expectedRevision,
-        )
+        val dto = input.toDto(id, mutation)
         return session.writeContent(mutation) { credential ->
             remote.execute({ api.get().savePin(dto, credential) }) { it.toDomain(id) }
-        }
+        }.invalidateOnSuccess(metadata, "MUSIC_PIN")
     }
 
     override suspend fun delete(mutation: MutationIdentity) =
         session.delete(remote, mutation) { dto, credential -> api.get().deletePin(dto, credential) }
+            .invalidateOnSuccess(metadata, "MUSIC_PIN")
 }
 
 /** Diary reads, server-backed map filters and revisioned writes. */
@@ -99,8 +92,14 @@ class RemoteMusicDiary @Inject constructor(
     private val api: Lazy<DiaryApi>,
     private val session: SupabaseProfileSession,
     private val remote: RemoteCall,
+    private val metadata: OfflineMetadata? = null,
 ) : MusicDiary {
-    override suspend fun get(id: UUID) = session.optional { credential -> read(id, credential) }
+    override suspend fun get(id: UUID) = metadata.retainedRead("TRAVEL_EVENT", "id/$id", DiaryDto.serializer(),
+        { record, owner -> record.retained(owner) }) {
+        session.optional { credential ->
+            remote.execute({ api.get().diaryEntry(ObjectIdDto(id.toString()), credential) }) { it.toDomain(id); it }
+        }
+    }.map { it.toDomain(id) }
 
     private suspend fun read(id: UUID, credential: SessionCredential) =
         remote.execute({ api.get().diaryEntry(ObjectIdDto(id.toString()), credential) }) { it.toDomain(id) }
@@ -110,11 +109,15 @@ class RemoteMusicDiary @Inject constructor(
             query.page.limit, query.page.offset, query.from?.toString(), query.until?.toString(),
             query.locationQuery, query.mapOnly,
         )
-        return session.authorized { credential ->
-            remote.execute({ api.get().diary(dto, credential) }) {
-                it.toDomain(query.page) { item -> item.toDomain(useMapPoint = true) }
+        return metadata.retainedRead("TRAVEL_EVENT", "mine/$dto", OffsetPageDto.serializer(DiaryDto.serializer()),
+            { value, owner -> value.retained { it.retained(owner) } }) {
+            session.authorized { credential ->
+                remote.execute({ api.get().diary(dto, credential) }) {
+                    it.toDomain(query.page) { item -> item.toDomain(useMapPoint = true) }
+                    it
+                }
             }
-        }
+        }.map { it.toDomain(query.page) { item -> item.toDomain(useMapPoint = true) } }
     }
 
     override suspend fun create(id: UUID, input: DiaryInput) = save(id, input, null, null)
@@ -139,11 +142,12 @@ class RemoteMusicDiary @Inject constructor(
                 val dto = wire ?: input.toDto(id, selected, revision, mutation).also { wire = it }
                 remote.execute({ api.get().saveDiary(dto, credential) }) { it.toDomain(id) }
             }
-        }
+        }.invalidateOnSuccess(metadata, "TRAVEL_EVENT")
     }
 
     override suspend fun delete(mutation: MutationIdentity) =
         session.delete(remote, mutation) { dto, credential -> api.get().deleteDiary(dto, credential) }
+            .invalidateOnSuccess(metadata, "TRAVEL_EVENT")
 }
 
 /** Journeys with server-resolved stop order, status and playback durations. */
@@ -152,19 +156,27 @@ class RemoteMusicJourneys @Inject constructor(
     private val api: Lazy<JourneyApi>,
     private val session: SupabaseProfileSession,
     private val remote: RemoteCall,
+    private val metadata: OfflineMetadata? = null,
 ) : MusicJourneys {
-    override suspend fun get(id: UUID) = session.optional { credential ->
-        remote.execute({ api.get().journey(ObjectIdDto(id.toString()), credential) }) { it.toDomain(id) }
-    }
+    override suspend fun get(id: UUID) = metadata.retainedRead("JOURNEY", "id/$id", JourneyDto.serializer(),
+        { record, owner -> record.takeIf { canRetain(it.ownerId, it.visibility, owner) } }) {
+        session.optional { credential ->
+            remote.execute({ api.get().journey(ObjectIdDto(id.toString()), credential) }) { it.toDomain(id); it }
+        }
+    }.map { it.toDomain(id) }
 
     override suspend fun list(scope: ContentScope, page: PageRequest): DomainResult<Page<MusicJourney>> {
         val dto = ScopedOffsetDto(scope.name, page.limit, page.offset)
-        val request: suspend (SessionCredential) -> DomainResult<Page<MusicJourney>> = { credential ->
+        val request: suspend (SessionCredential) -> DomainResult<OffsetPageDto<JourneyDto>> = { credential ->
             remote.execute({ api.get().journeys(dto, credential) }) {
                 it.toDomain(page) { item -> item.toDomain() }
+                it
             }
         }
-        return if (scope == ContentScope.MINE) session.authorized(request = request) else session.optional(request)
+        return metadata.retainedRead("JOURNEY", "list/$scope/$page", OffsetPageDto.serializer(JourneyDto.serializer()),
+            { value, owner -> value.retained { it.takeIf { row -> canRetain(row.ownerId, row.visibility, owner) } } }) {
+            if (scope == ContentScope.MINE) session.authorized(request = request) else session.optional(request)
+        }.map { it.toDomain(page) { item -> item.toDomain() } }
     }
 
     override suspend fun create(id: UUID, input: JourneyInput) = save(id, input, null)
@@ -175,18 +187,26 @@ class RemoteMusicJourneys @Inject constructor(
     private suspend fun save(
         id: UUID, input: JourneyInput, mutation: MutationIdentity?,
     ): DomainResult<MusicJourney> {
-        val dto = SaveJourneyDto(
-            id.toString(), input.title, input.visibility.name,
-            input.stops.mapIndexed { index, stop -> JourneyStopDto(stop.kind.name, stop.id.toString(), index + 1) },
-            input.playlistId?.toString(), mutation?.idempotencyKey?.toString(), mutation?.expectedRevision,
-        )
+        val dto = input.toDto(id, mutation)
         return session.writeContent(mutation) { credential ->
             remote.execute({ api.get().saveJourney(dto, credential) }) { it.toDomain(id) }
-        }
+        }.invalidateOnSuccess(metadata, "JOURNEY")
     }
 
     override suspend fun delete(mutation: MutationIdentity) =
         session.delete(remote, mutation) { dto, credential -> api.get().deleteJourney(dto, credential) }
+            .invalidateOnSuccess(metadata, "JOURNEY")
+}
+
+private fun MusicPinDto.retained(owner: UUID?) = takeIf { canRetain(ownerId, visibility, owner) }
+    ?.copy(photoPaths = photoPaths.filter(::safeLocalPath))
+
+private fun DiaryDto.retained(owner: UUID?) = takeIf { canRetain(ownerId, visibility, owner) }
+    ?.copy(photoPaths = photoPaths.filter(::safeLocalPath))
+
+private inline fun <T : Any> OffsetPageDto<T>.retained(select: (T) -> T?): OffsetPageDto<T>? {
+    val accepted = items.mapNotNull(select)
+    return copy(items = accepted).takeIf { accepted.size == items.size }
 }
 
 internal suspend fun <T> SupabaseProfileSession.writeContent(
@@ -214,55 +234,3 @@ internal suspend fun SupabaseProfileSession.delete(
         remote.execute({ request(dto, credential) }) { require(it.success && it.id.toUuid() == mutation.objectId) }
     }
 }
-
-internal fun <T, R> OffsetPageDto<T>.toDomain(page: PageRequest, item: (T) -> R): Page<R> {
-    require(limit == page.limit && offset == page.offset && items.size <= limit)
-    return Page(items.map(item), hasMore)
-}
-
-internal fun String.toUuid(expected: UUID? = null): UUID =
-    UUID.fromString(this).also { require(it.toString().equals(this, true) && (expected == null || it == expected)) }
-
-private fun DiaryInput.toDto(id: UUID, visibility: String?, revision: Long?, mutation: MutationIdentity?) =
-    SaveDiaryDto(
-        id.toString(), title, date.toString(), trackIds.map(UUID::toString), photos.map(MediaReference::value),
-        visibility, coordinates?.latitude, coordinates?.longitude, locationName, musicPinId?.toString(), body,
-        mutation?.idempotencyKey?.toString(), revision,
-    )
-
-internal fun MusicPinDto.toDomain(expected: UUID? = null) = MusicPin(
-    id.toUuid(expected), ownerId.toUuid(), title, requiredPoint(latitude, longitude), trackIds.map { it.toUuid() },
-    photoPaths.map(::MediaReference), Visibility.valueOf(visibility), revision, description,
-    visitDate?.let(LocalDate::parse),
-).also { require(it.validate() is DomainResult.Success) }
-
-internal fun DiaryDto.toDomain(expected: UUID? = null, useMapPoint: Boolean = false): DiaryEntry {
-    val original = point(latitude, longitude)
-    val coordinates = if (useMapPoint) point(mapLatitude, mapLongitude) ?: original else original
-    return DiaryEntry(
-        id.toUuid(expected), ownerId.toUuid(), title, LocalDate.parse(eventDate), trackIds.map { it.toUuid() },
-        photoPaths.map(::MediaReference), revision, Visibility.valueOf(visibility), locationName,
-        coordinates, musicPinId?.toUuid(), body,
-    ).also { require(it.validate() is DomainResult.Success) }
-}
-
-private fun point(lat: Double?, lon: Double?): GeoPoint? {
-    require((lat == null) == (lon == null))
-    return lat?.let { requiredPoint(it, requireNotNull(lon)) }
-}
-
-internal fun JourneyDto.toDomain(expected: UUID? = null): MusicJourney {
-    val ordered = stops.sortedBy { it.position }
-    require(ordered.map { it.position } == (1..ordered.size).toList())
-    val status = JourneyRouteStatus.valueOf(routeStatus)
-    require(!canGenerate || status == JourneyRouteStatus.READY)
-    return MusicJourney(
-        id.toUuid(expected), ownerId.toUuid(), title, Visibility.valueOf(visibility),
-        ordered.map { JourneyStop(it.id.toUuid(), JourneyStopKind.valueOf(it.kind)) },
-        revision, playlistId?.toUuid(),
-        JourneyRoute.fromMilliseconds(durationMs, inAppDurationMs, status, canGenerate),
-    ).also { require(it.validate() is DomainResult.Success) }
-}
-
-internal fun requiredPoint(lat: Double, lon: Double): GeoPoint =
-    requireNotNull((GeoPoint.create(lat, lon) as? DomainResult.Success)?.value)

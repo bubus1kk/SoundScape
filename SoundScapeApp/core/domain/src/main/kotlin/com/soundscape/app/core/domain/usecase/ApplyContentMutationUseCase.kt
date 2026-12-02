@@ -34,25 +34,22 @@ class ApplyContentMutationUseCase(
     private val journeys: MusicJourneys,
 ) {
     /** Dispatches the original typed payload, stable object ID and idempotency key together. */
-    suspend operator fun invoke(operation: SyncOperation): DomainResult<Unit> {
+    suspend operator fun invoke(operation: SyncOperation): DomainResult<Unit> =
+        operation.edit.validateForSync().flatMap {
         val identity = operation.identity
-        return when (val edit = operation.edit) {
-            is OfflineEdit.Playlist -> validatePlaylist(edit.input).flatMap {
-                playlists.save(identity, edit.input).discardValue()
-            }
-            is OfflineEdit.Pin -> validatePin(edit.input).flatMap { pins.save(identity, edit.input).discardValue() }
-            is OfflineEdit.Diary -> validateDiary(edit.input).flatMap {
+        when (val edit = operation.edit) {
+            is OfflineEdit.Playlist -> playlists.save(identity, edit.input).discardValue()
+            is OfflineEdit.Pin -> pins.save(identity, edit.input).discardValue()
+            is OfflineEdit.Diary -> {
                 val input = if (identity.expectedRevision == null && edit.input.visibility == null) {
                     edit.input.copy(visibility = Visibility.PRIVATE)
                 } else edit.input
                 diary.save(identity, input).discardValue()
             }
-            is OfflineEdit.Journey -> validateJourney(edit.input).flatMap {
-                journeys.save(identity, edit.input).discardValue()
-            }
+            is OfflineEdit.Journey -> journeys.save(identity, edit.input).discardValue()
             is OfflineEdit.Delete -> delete(edit.kind, identity)
         }
-    }
+        }
 
     private suspend fun delete(kind: ShareKind, identity: MutationIdentity): DomainResult<Unit> = when (kind) {
         ShareKind.PLAYLIST -> playlists.delete(identity)
@@ -61,6 +58,16 @@ class ApplyContentMutationUseCase(
         ShareKind.JOURNEY -> journeys.delete(identity)
         ShareKind.PROFILE -> invalid("kind", "unsupported_mutation")
     }
+}
+
+/** Validates the queued content before preparing the immutable request. */
+fun OfflineEdit.validateForSync(): DomainResult<Unit> = when (this) {
+    is OfflineEdit.Playlist -> validatePlaylist(input)
+    is OfflineEdit.Pin -> validatePin(input)
+    is OfflineEdit.Diary -> validateDiary(input)
+    is OfflineEdit.Journey -> validateJourney(input)
+    is OfflineEdit.Delete ->
+        if (kind == ShareKind.PROFILE) invalid("kind", "unsupported_mutation") else DomainResult.Success(Unit)
 }
 
 private fun DomainResult<*>.discardValue(): DomainResult<Unit> = when (this) {

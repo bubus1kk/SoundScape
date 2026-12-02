@@ -35,6 +35,10 @@ abstract class DiaryDraftDao {
     @Query("SELECT * FROM diary_draft_photos")
     abstract suspend fun allPhotos(): List<DiaryDraftPhotoEntity>
 
+    /** Includes files used by the generic draft store in physical file retention. */
+    @Query("SELECT fileName FROM content_draft_photos")
+    abstract suspend fun genericPhotoFiles(): List<String>
+
     @Transaction
     open suspend fun snapshot(scope: String, id: String): DiaryDraftSnapshot? =
         header(scope, id)?.let { DiaryDraftSnapshot(it, tracks(scope, id), photos(scope, id)) }
@@ -47,7 +51,7 @@ abstract class DiaryDraftDao {
     open suspend fun save(draft: DiaryDraftEntity, tracks: List<DiaryDraftTrackEntity>,
         photos: List<DiaryDraftPhotoEntity>, expectedRevision: Long?) {
         val current = header(draft.scope, draft.id)
-        if (current?.revision != expectedRevision) throw DraftRevisionConflict()
+        if (current?.revision != expectedRevision || current?.syncKey != null) throw DraftRevisionConflict()
         require(draft.revision == (expectedRevision ?: 0L) + 1)
         require(tracks.size <= MAX_TRACKS && photos.size <= MAX_PHOTOS)
         require(tracks.map { it.position } == tracks.indices.toList())
@@ -63,7 +67,10 @@ abstract class DiaryDraftDao {
 
     @Transaction
     open suspend fun delete(scope: String, id: String, expectedRevision: Long) {
-        if (header(scope, id)?.revision != expectedRevision) throw DraftRevisionConflict()
+        val current = header(scope, id)
+        if (current == null || current.revision != expectedRevision || current.syncKey != null) {
+            throw DraftRevisionConflict()
+        }
         deleteHeader(scope, id)
     }
 
@@ -77,6 +84,26 @@ abstract class DiaryDraftDao {
     protected abstract suspend fun deletePhotos(scope: String, id: String)
     @Query("DELETE FROM diary_drafts WHERE scope=:scope AND id=:id")
     protected abstract suspend fun deleteHeader(scope: String, id: String)
+
+    /** Freezes the submitted draft and its durable attachment references. */
+    @Query("""UPDATE diary_drafts SET syncKey = :key
+        WHERE scope = :scope AND id = :id AND revision = :revision AND syncKey IS NULL""")
+    abstract suspend fun markQueued(scope: String, id: String, revision: Long, key: String): Int
+
+    /** Releases or replaces the active link after delivery or an explicit conflict choice. */
+    @Query("""UPDATE diary_drafts SET syncKey = :replacementKey, serverRevision = :revision
+        WHERE scope = :scope AND id = :id AND syncKey = :key""")
+    abstract suspend fun updateQueueLink(
+        scope: String, id: String, key: String, replacementKey: String?, revision: Long?,
+    )
+
+    /** Adopts the server version by removing the submitted local snapshot. */
+    @Query("DELETE FROM diary_drafts WHERE scope = :scope AND id = :id AND syncKey = :key")
+    abstract suspend fun discardSubmitted(scope: String, id: String, key: String)
+
+    /** Removes the account partition after completed deletion on the server. */
+    @Query("DELETE FROM diary_drafts WHERE scope = :scope")
+    abstract suspend fun deleteScope(scope: String)
 }
 
 private const val MAX_TRACKS = 100

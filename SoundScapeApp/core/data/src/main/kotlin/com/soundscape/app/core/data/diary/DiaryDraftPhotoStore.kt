@@ -26,12 +26,12 @@ class DiaryDraftPhotoStore @Inject constructor(
     private val dao: DiaryDraftDao,
 ) {
     internal val mutex = Mutex()
-    private val directory = File(context.noBackupFilesDir, "diary-photos")
+    internal val directory = File(context.noBackupFilesDir, "diary-photos")
     private val pending = mutableMapOf<UUID, DiaryDraftPhotoEntity>()
     private var initialized = false
 
     internal suspend fun reconcile() {
-        val referenced = dao.allPhotos().map { it.fileName }.toSet()
+        val referenced = (dao.allPhotos().map { it.fileName } + dao.genericPhotoFiles()).toSet()
         check(directory.isDirectory || directory.mkdirs())
         directory.listFiles()?.filter { it.name !in referenced && it.name !in pending.values.map { p -> p.fileName } }
             ?.forEach { check(it.delete() || !it.exists()) }
@@ -113,6 +113,8 @@ class DiaryDraftPhotoStore @Inject constructor(
         ids.forEach { pending.remove(it) }
         reconcile()
     }
+
+    internal fun reservedFileName(id: UUID): String? = pending[id]?.fileName
 
     suspend fun release(ids: List<UUID>) = withContext(Dispatchers.IO) {
         mutex.withLock {
