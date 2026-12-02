@@ -17,6 +17,7 @@ sealed interface PlaybackSource {
         val cacheAllowed: Boolean = false,
         val downloadAllowed: Boolean = false,
         override val provider: String? = null,
+        val downloadUri: URI? = null,
     ) : PlaybackSource {
         /** Resolves expiry in the same clock context as its consumer. */
         fun isExpired(now: Instant): Boolean = expiresAt?.let { !now.isBefore(it) } ?: false

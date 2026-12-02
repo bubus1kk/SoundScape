@@ -1,5 +1,9 @@
 package com.soundscape.app.core.data
 
+import com.soundscape.app.core.data.offline.OfflineAccountData
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+
 import com.soundscape.app.core.domain.model.AccountDeletionStatus
 import com.soundscape.app.core.domain.model.AccountSession
 import com.soundscape.app.core.domain.model.DomainResult
@@ -27,6 +31,7 @@ class RemoteAccountRepository @Inject constructor(
     private val profileSession: SupabaseProfileSession,
     private val json: Json,
     private val authorization: SessionAuthorization,
+    private val offlineData: OfflineAccountData? = null,
 ) : AccountRepository {
     override val session = profileSession.storage.accountSession
 
@@ -91,7 +96,10 @@ class RemoteAccountRepository @Inject constructor(
                     status
                 }
             }.also {
-                if (it is DomainResult.Success) profileSession.storage.clear(session)
+                if (it is DomainResult.Success) withContext(NonCancellable) {
+                    profileSession.storage.clear(session)
+                    if (it.value == AccountDeletionStatus.DELETED) offlineData?.purge(session.tokens.id)
+                }
             }
         }
 }

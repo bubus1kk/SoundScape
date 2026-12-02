@@ -31,4 +31,6 @@ data class LocalContentDraft(
     val updatedAt: Instant,
     val revision: Long,
     val basedOnServerRevision: Long? = null,
+    val queuedOperation: UUID? = null,
+    val syncedLocalRevision: Long? = null,
 )

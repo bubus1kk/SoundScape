@@ -24,6 +24,7 @@ import kotlinx.coroutines.cancel
 @OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
     @Inject internal lateinit var coordinator: PlaybackCoordinator
+    @Inject internal lateinit var audioCache: PlaybackAudioCache
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var player: ExoPlayer
     private lateinit var engine: Media3PlaybackEngine
@@ -31,14 +32,15 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
-        val sourceFactory = DefaultMediaSourceFactory(this).setLoadErrorHandlingPolicy(PlaybackLoadPolicy())
+        val sourceFactory = DefaultMediaSourceFactory(audioCache.factory())
+            .setLoadErrorHandlingPolicy(PlaybackLoadPolicy())
         player = ExoPlayer.Builder(this).setMediaSourceFactory(sourceFactory).build().apply {
             val audio = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
                 .build()
             setAudioAttributes(audio, true)
             setHandleAudioBecomingNoisy(true)
         }
-        engine = Media3PlaybackEngine(player)
+        engine = Media3PlaybackEngine(player) { audioCache.key(it) }
         coordinator.attach(engine)
         player.addListener(engine)
         player.addListener(object : Player.Listener {

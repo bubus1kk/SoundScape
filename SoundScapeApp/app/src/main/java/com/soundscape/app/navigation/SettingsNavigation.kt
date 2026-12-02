@@ -25,7 +25,7 @@ internal const val SETTINGS_ROUTE_PREFIX = "settings/"
 internal val SettingsPage.route: String get() = SETTINGS_ROUTE_PREFIX + name
 
 internal fun NavGraphBuilder.installSettingsRoutes(controller: NavHostController, offline: Flow<Boolean>?) {
-    SettingsPage.entries.forEach { page ->
+    SettingsPage.entries.filterNot { it == SettingsPage.Cache }.forEach { page ->
         composable(page.route) {
             val model: SettingsViewModel = hiltViewModel()
             val state by model.state.collectAsStateWithLifecycle()
@@ -42,6 +42,8 @@ internal fun NavGraphBuilder.installSettingsRoutes(controller: NavHostController
                     mode = model::setMode,
                     preset = model::setPreset,
                     dynamic = model::setDynamicColor,
+                    offlineData = { controller.navigate("settings/offline-data") { launchSingleTop = true } },
+                    history = { controller.navigate("settings/listening-history") { launchSingleTop = true } },
                     downloads = {
                         downloadsFailed = try {
                             context.startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS))
@@ -59,4 +61,14 @@ internal fun NavGraphBuilder.installSettingsRoutes(controller: NavHostController
             )
         }
     }
+    composable(SettingsPage.Cache.route) { AudioStorageRoute { controller.popBackStack() } }
+    composable("settings/offline-data") {
+        OfflineDataRoute(
+            back = { controller.popBackStack() },
+            diary = { controller.navigate("settings/offline-diary") { launchSingleTop = true } },
+            offline = offline?.collectAsStateWithLifecycle(initialValue = false)?.value == true,
+        )
+    }
+    composable("settings/offline-diary") { OfflineDiaryRoute { controller.popBackStack() } }
+    composable("settings/listening-history") { ListeningHistoryRoute { controller.popBackStack() } }
 }

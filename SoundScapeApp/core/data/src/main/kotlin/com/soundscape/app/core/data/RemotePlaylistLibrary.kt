@@ -10,6 +10,12 @@ import com.soundscape.app.core.domain.model.PlaylistSummary
 import com.soundscape.app.core.domain.model.Visibility
 import com.soundscape.app.core.domain.repository.ContentScope
 import com.soundscape.app.core.domain.repository.PlaylistLibrary
+import com.soundscape.app.core.data.offline.OfflineMetadata
+import com.soundscape.app.core.data.offline.canRetain
+import com.soundscape.app.core.data.offline.invalidateOnSuccess
+import com.soundscape.app.core.data.offline.retainedRead
+import com.soundscape.app.core.data.offline.safeMediaPath
+import com.soundscape.app.core.network.OffsetPageDto
 import com.soundscape.app.core.network.PlaylistGenerationApi
 import com.soundscape.app.core.network.PlaylistLibraryApi
 import com.soundscape.app.core.network.PlaylistSummaryDto
@@ -28,17 +34,25 @@ class RemotePlaylistLibrary @Inject constructor(
     private val reader: RemotePlaylistReader,
     private val remote: RemoteCall,
     private val session: SupabaseProfileSession,
+    private val metadata: OfflineMetadata? = null,
 ) : PlaylistLibrary {
     override suspend fun get(id: UUID) = reader.get(id)
 
     override suspend fun list(scope: ContentScope, page: PageRequest): DomainResult<Page<PlaylistSummary>> {
         val dto = ScopedOffsetDto(scope.name, page.limit, page.offset)
-        val request: suspend (SessionCredential) -> DomainResult<Page<PlaylistSummary>> = { credential ->
+        val request: suspend (SessionCredential) -> DomainResult<OffsetPageDto<PlaylistSummaryDto>> = { credential ->
             remote.execute({ api.get().list(dto, credential) }) {
                 it.toDomain(page) { item -> item.toDomain() }
+                it
             }
         }
-        return if (scope == ContentScope.MINE) session.authorized(request = request) else session.optional(request)
+        return metadata.retainedRead("PLAYLIST", "list/$scope/${page.limit}/${page.offset}",
+            OffsetPageDto.serializer(PlaylistSummaryDto.serializer()), { items, account ->
+                items.takeIf { list -> list.items.all { canRetain(it.ownerId, it.visibility, account) } }
+                    ?.copy(items = items.items.map { it.copy(coverPath = safeMediaPath(it.coverPath)) })
+            }) {
+            if (scope == ContentScope.MINE) session.authorized(request = request) else session.optional(request)
+        }.map { it.toDomain(page) { item -> item.toDomain() } }
     }
 
     override suspend fun create(id: UUID, input: PlaylistInput) = save(id, input, null, null)
@@ -57,11 +71,12 @@ class RemotePlaylistLibrary @Inject constructor(
             remote.execute({ writer.get().save(dto, credential) }) {
                 it.toDomain().also { playlist -> require(playlist.id == id) }
             }
-        }
+        }.invalidateOnSuccess(metadata, "PLAYLIST")
     }
 
     override suspend fun delete(mutation: MutationIdentity) =
         session.delete(remote, mutation) { dto, credential -> api.get().delete(dto, credential) }
+            .invalidateOnSuccess(metadata, "PLAYLIST")
 }
 
 internal fun PlaylistSummaryDto.toDomain(): PlaylistSummary {

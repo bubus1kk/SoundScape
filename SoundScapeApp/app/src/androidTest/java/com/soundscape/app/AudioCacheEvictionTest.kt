@@ -1,0 +1,159 @@
+package com.soundscape.app
+
+import android.content.ContextWrapper
+import androidx.annotation.OptIn
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.database.StandaloneDatabaseProvider
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.cache.SimpleCache
+import androidx.test.platform.app.InstrumentationRegistry
+import com.soundscape.app.core.domain.model.AudioCacheLimit
+import com.soundscape.app.core.domain.model.PlaybackQueue
+import com.soundscape.app.core.domain.model.PlaybackSource
+import com.soundscape.app.playback.AudioCacheEvictor
+import com.soundscape.app.playback.PlaybackResources
+import com.soundscape.app.playback.PlaybackSnapshot
+import com.soundscape.app.playback.PlaybackStore
+import dagger.hilt.android.EntryPointAccessors
+import java.io.File
+import java.nio.file.Files
+import java.util.UUID
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Uses real Media3 spans with the production evictor and a small test budget. */
+@OptIn(UnstableApi::class)
+class AudioCacheEvictionTest {
+    @Test
+    fun accountDeletionClearsItsPlaybackSnapshotAndFencesLateWrites() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val home = Files.createTempDirectory(context.cacheDir.toPath(), "offline-playback").toFile()
+        val privateContext = object : ContextWrapper(context) {
+            override fun getNoBackupFilesDir(): File = home
+        }
+        val store = PlaybackStore(privateContext)
+        val a = PlaybackSnapshot(UUID.randomUUID(), PlaybackQueue(), 250, emptyMap())
+        val b = a.copy(account = UUID.randomUUID())
+        val guest = a.copy(account = null)
+        try {
+            val owner = checkNotNull(a.account)
+            store.write(a)
+            store.purge(owner)
+            assertNull(store.read())
+            store.write(b)
+            store.purge(owner)
+            store.write(a)
+            assertEquals(b, store.read())
+            store.write(guest)
+            store.purge(owner)
+            assertEquals(guest, store.read())
+        } finally {
+            store.write(null)
+            home.delete()
+        }
+    }
+
+    @Test
+    fun accountDeletionDefersPinnedSpanRemovalAndPreservesOtherScopes() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val cache = EntryPointAccessors.fromApplication(context, PlaybackResources::class.java).audioCache()
+        val account = UUID.randomUUID()
+        val other = UUID.randomUUID()
+        val track = UUID.randomUUID()
+        val file = File.createTempFile("offline-scopes-", ".wav", context.cacheDir)
+        val source = PlaybackSource.InApp(track, file.toURI(), cacheAllowed = true, provider = "fixture")
+        val denied = source.copy(cacheAllowed = false)
+        val data = ByteArray(9_000)
+        try {
+            file.writeBytes(data)
+            for (owner in listOf(account, other, null)) {
+                val spec = DataSpec.Builder().setUri(android.net.Uri.fromFile(file))
+                    .setKey(checkNotNull(cache.key(source, owner))).build()
+                cache.factory().createDataSource().useLoad(spec) {
+                    val buffer = ByteArray(4096)
+                    while (it.read(buffer, 0, buffer.size) >= 0) Unit
+                }
+                assertNotNull(cache.offlineSource(track, owner))
+            }
+            val before = cache.bytes()
+            val local = checkNotNull(cache.offlineSource(track, account))
+            val spec = DataSpec.Builder().setUri(android.net.Uri.parse(local.streamUri.toString()))
+                .setKey(checkNotNull(cache.key(local, account))).build()
+            cache.factory().createDataSource().useLoad(spec) {
+                cache.purgeAccount(account)
+                assertNull(cache.offlineSource(track, account))
+                assertEquals(before, cache.bytes())
+                assertTrue(it.read(ByteArray(64), 0, 64) > 0)
+            }
+            assertEquals(before - data.size, cache.bytes())
+            assertNotNull(cache.offlineSource(track, other))
+            assertNotNull(cache.offlineSource(track, null))
+        } finally {
+            cache.reviewSource(denied, other)
+            cache.reviewSource(denied, null)
+            cache.purgeAccount(account)
+            file.delete()
+        }
+        Unit
+    }
+
+    @Test
+    fun shrinkingBudgetEvictsOldestButPreservesActiveReader() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val directory = Files.createTempDirectory(context.cacheDir.toPath(), "offline-lru").toFile()
+        val database = StandaloneDatabaseProvider(context)
+        val pinned = mutableSetOf<String>()
+        val evictor = AudioCacheEvictor(48, pinned::contains)
+        val cache = SimpleCache(directory, evictor, database)
+        try {
+            assertEquals(500_000_000L, AudioCacheLimit.MB_500.bytes)
+            cache.writeSpan("pinned")
+            Thread.sleep(20)
+            cache.writeSpan("old")
+            Thread.sleep(20)
+            cache.writeSpan("recent")
+            pinned.add("pinned")
+
+            evictor.limit = 32
+            evictor.trim(cache)
+            assertEquals(setOf("pinned", "recent"), cache.keys)
+            assertEquals(32L, cache.cacheSpace)
+
+            evictor.limit = 0
+            evictor.trim(cache)
+            assertEquals(setOf("pinned"), cache.keys)
+            pinned.clear()
+            evictor.trim(cache)
+            assertTrue(cache.keys.isEmpty())
+            assertEquals(0L, cache.cacheSpace)
+        } finally {
+            cache.release()
+            SimpleCache.delete(directory, database)
+            database.close()
+        }
+    }
+
+    private fun SimpleCache.writeSpan(key: String) {
+        val size = 16L
+        val hole = startReadWrite(key, 0, size)
+        try {
+            val file = startFile(key, 0, size)
+            file.writeBytes(ByteArray(size.toInt()))
+            commitFile(file, size)
+        } finally {
+            releaseHoleSpan(hole)
+        }
+    }
+
+    private suspend fun DataSource.useLoad(spec: DataSpec, block: suspend (DataSource) -> Unit) {
+        try {
+            open(spec)
+            block(this)
+        } finally { close() }
+    }
+}

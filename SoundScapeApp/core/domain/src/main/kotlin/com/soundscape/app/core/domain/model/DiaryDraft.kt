@@ -5,7 +5,12 @@ import java.time.LocalDate
 import java.util.UUID
 
 /** Local ownership scope of a diary draft. */
-enum class DiaryDraftScope { DeviceLocal }
+sealed interface DiaryDraftScope {
+    /** Legacy device-local drafts, also used while the editor has no account. */
+    data object DeviceLocal : DiaryDraftScope
+    /** A draft owned locally by one authenticated account. */
+    data class Account(val id: UUID) : DiaryDraftScope
+}
 
 /** A photo selected while editing a diary draft. */
 data class DiaryDraftPhoto(val id: UUID)
@@ -42,4 +47,6 @@ data class DiaryDraft(
     val createdAt: Instant,
     val updatedAt: Instant,
     val revision: Long,
+    val basedOnServerRevision: Long? = null,
+    val queuedOperation: UUID? = null,
 )

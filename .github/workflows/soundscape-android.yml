@@ -62,7 +62,9 @@ jobs:
       - name: Verify exported Room schema
         run: |
           test -f core/database/schemas/com.soundscape.app.core.database.SoundScapeDatabase/2.json
+          test -f core/database/schemas/com.soundscape.app.core.database.SoundScapeDatabase/3.json
           test "$(git hash-object core/database/schemas/com.soundscape.app.core.database.SoundScapeDatabase/1.json)" = "b046a41ea9ec536b99fce5134800a1a969fcbd52"
+          test "$(git hash-object core/database/schemas/com.soundscape.app.core.database.SoundScapeDatabase/2.json)" = "a9907245a95ac2ef1aa8f6935f8abb53688a21ab"
           git diff --exit-code -- core/database/schemas
       - name: Unit tests
         run: |

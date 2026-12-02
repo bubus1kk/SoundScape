@@ -3,30 +3,41 @@ package com.soundscape.app
 import android.app.ActivityManager
 import android.app.KeyguardManager
 import android.content.ComponentName
+import android.content.ContentResolver
 import android.content.Intent
 import android.hardware.display.DisplayManager
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
+import android.os.Build
+import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.os.PowerManager
 import android.os.SystemClock
+import android.provider.MediaStore
 import android.util.Log
 import android.view.Display
+import androidx.annotation.OptIn
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSpec
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.test.core.app.ActivityScenario
+import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.common.util.concurrent.ListenableFuture
 import com.soundscape.app.core.data.NetworkErrorMapper
 import com.soundscape.app.core.data.RemoteCall
 import com.soundscape.app.core.data.RemotePlaybackSourceResolver
 import com.soundscape.app.core.domain.model.DomainResult
+import com.soundscape.app.core.domain.model.AuthorizedDownload
 import com.soundscape.app.core.domain.model.PlaybackQueue
 import com.soundscape.app.core.domain.model.PlaybackSource
+import com.soundscape.app.core.domain.model.LocalAccountScope
+import com.soundscape.app.core.domain.model.PageRequest
 import com.soundscape.app.core.domain.model.PlaybackStatus
 import com.soundscape.app.core.domain.model.PlaybackIssue
 import com.soundscape.app.core.network.ConnectivityChecker
@@ -37,17 +48,24 @@ import com.soundscape.app.core.network.ResolveTrackApi
 import com.soundscape.app.playback.PlaybackCoordinator
 import com.soundscape.app.playback.PlaybackService
 import com.soundscape.app.playback.PlaybackStore
+import com.soundscape.app.playback.DownloadProgress
+import com.soundscape.app.playback.PlaybackResources
+import dagger.hilt.android.EntryPointAccessors
 import dagger.Lazy
 import java.io.File
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
@@ -230,6 +248,187 @@ class AudiusPlaybackTest {
             val controller = fixture.connect()
             runBlocking { fixture.activity.playbackCoordinator.play(source) }
             waitFor("recreated session decodes audio") { controller.isPlaying && controller.currentPosition > 200 }
+        }
+    }
+
+    @Test
+    @OptIn(UnstableApi::class)
+    fun authorizedCompleteAudioDecodesAfterTheOriginalFileIsRemoved() {
+        val cache = audioFixture().audioCache()
+        val file = File.createTempFile("allowed-audio-", ".wav", test.targetContext.cacheDir)
+        try {
+            writePcmFixture(file)
+            val source = PlaybackSource.InApp(UUID.randomUUID(), file.toURI(), cacheAllowed = true, provider = "fixture")
+            val spec = DataSpec.Builder().setUri(android.net.Uri.fromFile(file)).build()
+            val factory = cache.factory()
+            fillAudio(factory.createDataSource(), spec)
+            assertEquals(null, runBlocking { cache.read(source.trackId) })
+            val keyed = spec.buildUpon().setKey(checkNotNull(cache.key(source))).build()
+            fillAudio(factory.createDataSource(), keyed.buildUpon().setLength(128).build())
+            assertFalse(runBlocking { cache.read(source.trackId)?.complete == true })
+            assertEquals(null, runBlocking { cache.offlineSource(source.trackId, null) })
+            fillAudio(factory.createDataSource(), keyed)
+            assertTrue(runBlocking { cache.read(source.trackId)?.complete == true })
+            assertTrue(file.delete())
+            val cached = checkNotNull(runBlocking { cache.offlineSource(source.trackId, null) })
+            withPlaybackActivity { _, fixture ->
+                val controller = fixture.connect()
+                runBlocking { fixture.activity.playbackCoordinator.play(cached) }
+                waitFor("cache-only Media3 renderer advances") { controller.isPlaying && controller.currentPosition > 500 }
+            }
+            runBlocking { cache.reviewSource(source.copy(cacheAllowed = false), null) }
+            assertEquals(null, runBlocking { cache.offlineSource(source.trackId, null) })
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    @OptIn(UnstableApi::class)
+    fun authorizedMp3IsPublishedAndCacheClearLeavesItInDownloads() {
+        val downloads = audioFixture().audioDownloads()
+        val file = File.createTempFile("soundscape-export-", ".mp3", test.targetContext.cacheDir)
+        try {
+            val frame = ByteArray(417).apply {
+                byteArrayOf(0xff.toByte(), 0xfb.toByte(), 0x90.toByte(), 0xc4.toByte()).copyInto(this)
+            }
+            file.outputStream().use { output -> repeat(80) { output.write(frame) } }
+            val source = PlaybackSource.InApp(UUID.randomUUID(), file.toURI(),
+                downloadAllowed = true, downloadUri = file.toURI())
+            val time = Instant.now()
+            assertTrue(AuthorizedDownload.from(source.copy(cacheAllowed = true, downloadAllowed = false), time)
+                is DomainResult.Failure)
+            val grant = (AuthorizedDownload.from(source, time) as DomainResult.Success).value
+            assertTrue(runBlocking { downloads.download(grant) } is DomainResult.Success)
+            val completed = downloads.progress.value as DownloadProgress.Complete
+            try {
+                assertTrue(runBlocking { audioFixture().audioCache().clear() } is DomainResult.Success)
+                val content = test.targetContext.contentResolver
+                assertEquals("audio/mpeg", content.getType(completed.uri))
+                content.openInputStream(completed.uri)!!.use { assertEquals(file.readBytes().size, it.readBytes().size) }
+            } finally {
+                test.targetContext.contentResolver.delete(completed.uri, null, null)
+            }
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    @SdkSuppress(minSdkVersion = 30)
+    fun invalidAudioLeavesNoPendingDownload() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        val context = test.targetContext
+        val file = File.createTempFile("soundscape-wrong-audio-", ".wav", context.cacheDir)
+        try {
+            writePcmFixture(file)
+            val id = UUID.randomUUID()
+            val source = PlaybackSource.InApp(id, file.toURI(), downloadAllowed = true, downloadUri = file.toURI())
+            val grant = (AuthorizedDownload.from(source, Instant.now()) as DomainResult.Success).value
+            val downloads = audioFixture().audioDownloads()
+            assertTrue(runBlocking { downloads.download(grant) } is DomainResult.Failure)
+            assertEquals(DownloadProgress.Unavailable, downloads.progress.value)
+            val name = MediaStore.MediaColumns.DISPLAY_NAME
+            val query = Bundle().apply {
+                putString(ContentResolver.QUERY_ARG_SQL_SELECTION, "$name = ?")
+                putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, arrayOf("SoundScape-$id.mp3"))
+                putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_INCLUDE)
+            }
+            context.contentResolver.query(MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                arrayOf(name), query, null)!!.use { assertEquals(0, it.count) }
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    fun historyRecordsRendererStartsButNotResumeOrOptOut() = withLocalAudio { source ->
+        val history = audioFixture().history()
+        val guest = LocalAccountScope.Guest
+        val prior = runBlocking { history.enabled(guest).first() }
+        val playbackIds = listOf(source.trackId, UUID.randomUUID())
+        fun events() = runBlocking {
+            (history.list(guest, PageRequest(limit = 100)) as DomainResult.Success).value.items
+                .filter { it.trackId in playbackIds }
+        }
+        try {
+            runBlocking { history.setEnabled(guest, true) }
+            withPlaybackActivity { _, fixture ->
+                val coordinator = fixture.activity.playbackCoordinator
+                val controller = fixture.connect()
+                runBlocking { coordinator.play(source) }
+                waitFor("history fixture decodes") { controller.isPlaying && controller.currentPosition > 150 }
+                runBlocking { withTimeout(5_000) { while (events().isEmpty()) delay(25) } }
+                runBlocking { coordinator.pause() }
+                waitFor("history fixture pauses") { !controller.isPlaying }
+                runBlocking { coordinator.resume() }
+                waitFor("history fixture resumes decoding") { controller.isPlaying }
+                assertEquals(1, events().size)
+                runBlocking {
+                    history.setEnabled(guest, false)
+                    coordinator.play(source.copy(trackId = playbackIds.last()))
+                }
+                waitFor("opt-out fixture decodes the new occurrence") {
+                    coordinator.state.value.queue.current?.trackId == playbackIds.last() &&
+                        controller.isPlaying && controller.currentPosition > 150
+                }
+                assertEquals(listOf(source.trackId), events().map { it.trackId })
+            }
+        } finally {
+            events().forEach { runBlocking { history.delete(guest, it.id) } }
+            runBlocking { history.setEnabled(guest, prior) }
+        }
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun fillAudio(data: androidx.media3.datasource.DataSource, spec: DataSpec) {
+        try {
+            data.open(spec)
+            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+            while (data.read(buffer, 0, buffer.size) >= 0) Unit
+        } finally {
+            data.close()
+        }
+    }
+
+    private fun audioFixture(): PlaybackResources =
+        EntryPointAccessors.fromApplication(test.targetContext, PlaybackResources::class.java)
+
+    /** Runs in two instrumentation processes with a force-stop between phases. */
+    @Test
+    @OptIn(UnstableApi::class)
+    fun authorizedAudioRemainsPlayableAfterForceStop() {
+        val phase = InstrumentationRegistry.getArguments().getString("offlineAudioPhase")
+        assumeTrue(phase == "save" || phase == "restore")
+        val id = UUID.fromString("caa98f2d-36c0-4f69-b43e-b7aaefdabb30")
+        val cache = audioFixture().audioCache()
+        val file = File(test.targetContext.cacheDir, "offline-audio-process.wav")
+        val source = PlaybackSource.InApp(id, file.toURI(), cacheAllowed = true, provider = "fixture")
+        if (phase == "save") {
+            try {
+                runBlocking { cache.reviewSource(source.copy(cacheAllowed = false), null) }
+                writePcmFixture(file)
+                val spec = DataSpec.Builder().setUri(android.net.Uri.fromFile(file))
+                    .setKey(checkNotNull(cache.key(source))).build()
+                fillAudio(cache.factory().createDataSource(), spec)
+                assertTrue(runBlocking { cache.read(id)?.complete == true })
+            } finally {
+                file.delete()
+            }
+        } else {
+            try {
+                assertFalse(file.exists())
+                val cached = checkNotNull(runBlocking { cache.offlineSource(id, null) })
+                withPlaybackActivity { _, fixture ->
+                    val controller = fixture.connect()
+                    runBlocking { fixture.activity.playbackCoordinator.play(cached) }
+                    waitFor("cache-only rendering after force-stop") {
+                        controller.isPlaying && controller.currentPosition > 500
+                    }
+                }
+            } finally {
+                runBlocking { cache.reviewSource(source.copy(cacheAllowed = false), null) }
+            }
         }
     }
 

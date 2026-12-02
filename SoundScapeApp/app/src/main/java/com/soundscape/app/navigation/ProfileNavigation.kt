@@ -106,7 +106,8 @@ internal fun NavGraphBuilder.installProfileRoutes(
     composable(ProfileNavigation.Section) { entry ->
         val name = entry.arguments?.getString("section")
         val section = ProfileSection.entries.firstOrNull { it.name == name }
-        PendingScreen(stringResource(section?.title ?: R.string.profile_settings), back)
+        if (section == ProfileSection.History) ListeningHistoryRoute(back)
+        else PendingScreen(stringResource(section?.title ?: R.string.profile_settings), back)
     }
 }
 
