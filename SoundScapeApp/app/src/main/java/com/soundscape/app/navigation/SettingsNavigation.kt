@@ -14,6 +14,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.composable
+import com.soundscape.app.device.DeviceSettingsContent
 import com.soundscape.app.presentation.settings.SettingsActions
 import com.soundscape.app.presentation.settings.SettingsPage
 import com.soundscape.app.presentation.settings.SettingsScreen
@@ -58,6 +59,7 @@ internal fun NavGraphBuilder.installSettingsRoutes(controller: NavHostController
                 dynamicColorSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
                 downloadsFailed = downloadsFailed,
                 offline = offline?.collectAsStateWithLifecycle(initialValue = false)?.value == true,
+                deviceContent = if (page == SettingsPage.Device) ({ DeviceSettingsContent() }) else null,
             )
         }
     }

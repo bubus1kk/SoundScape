@@ -38,6 +38,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.espresso.Espresso.pressBack
@@ -96,7 +97,7 @@ class NavigationTest {
             compose.onNodeWithText(text(R.string.offline_cache_clear)).assertIsEnabled()
             pressBack()
             compose.onNodeWithText(text(PresentationR.string.settings_device)).performClick()
-            compose.onNodeWithContentDescription(text(PresentationR.string.settings_notify_places)).assertIsNotEnabled()
+            compose.onNodeWithContentDescription(text(R.string.device_geofences)).assertIsEnabled().assertIsOff()
             pressBack()
             pressBack()
             compose.onNodeWithText(text(PresentationR.string.profile_mine)).assertIsDisplayed()

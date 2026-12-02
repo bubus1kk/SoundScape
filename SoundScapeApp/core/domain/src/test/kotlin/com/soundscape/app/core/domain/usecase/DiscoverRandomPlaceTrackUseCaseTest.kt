@@ -34,6 +34,20 @@ class DiscoverRandomPlaceTrackUseCaseTest {
         assertEquals(1, places.calls)
         assertEquals(1, places.linkedCalls)
     }
+    @Test fun `no suitable tracks advances to another public candidate`() = runTest {
+        val next = mapPlace.copy(id = otherId)
+        places.result = DomainResult.Success(Page(listOf(mapPlace, next), false))
+        places.linked = DomainResult.Success(emptyList())
+        val random = object : com.soundscape.app.core.domain.repository.RandomSource {
+            override fun nextIndex(upperBoundExclusive: Int): DomainResult<Int> {
+                if (upperBoundExclusive == 1) places.linked = DomainResult.Success(listOf(track()))
+                return DomainResult.Success(0)
+            }
+        }
+        assertEquals(DomainResult.Success(Discovery(next, track())), DiscoverRandomPlaceTrackUseCase(places, random)())
+        assertEquals(2, places.linkedCalls)
+    }
+
     @Test fun `invalid metadata is not selected`() = runTest {
         places.linked = DomainResult.Success(listOf(track().copy(title = "")))
         assertEquals(DomainResult.Success<Discovery?>(null), DiscoverRandomPlaceTrackUseCase(places, FakeRandom())())

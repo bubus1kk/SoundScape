@@ -81,6 +81,7 @@ fun SettingsScreen(
     dynamicColorSupported: Boolean,
     downloadsFailed: Boolean = false,
     offline: Boolean = false,
+    deviceContent: @Composable (() -> Unit)? = null,
 ) {
     val spacing = SoundScapeTheme.spacing
     Column(Modifier.fillMaxSize()) {
@@ -109,7 +110,7 @@ fun SettingsScreen(
                             settings, actions, dynamicColorSupported, !state.saving && !state.readFailed,
                         )
                         SettingsPage.Cache -> SettingsCache(actions.downloads, downloadsFailed)
-                        SettingsPage.Device -> SettingsDevice()
+                        SettingsPage.Device -> deviceContent?.invoke()
                     }
                 }
             }
@@ -254,33 +255,6 @@ private fun SettingsCache(downloads: () -> Unit, downloadsFailed: Boolean) {
             SettingsCaption(R.string.settings_downloads_protection, Modifier.padding(SoundScapeTheme.spacing.space12))
         }
         if (downloadsFailed) SettingsNotice(R.string.settings_downloads_error, error = true)
-    }
-}
-
-@Composable
-private fun SettingsDevice() {
-    SettingsNotice(R.string.settings_device_unavailable, icon = R.drawable.ic_smartphone)
-    SettingsSection(R.string.settings_gestures) {
-        SettingsCard {
-            SettingsToggle(R.string.settings_shake, R.string.settings_shake_hint, R.drawable.ic_smartphone)
-            SettingsDivider(insetAfterIcon = true)
-            SettingsToggle(R.string.settings_haptic, R.string.settings_haptic_hint, R.drawable.ic_vibrate)
-        }
-        SettingsCaption(R.string.settings_shake_scope)
-    }
-    SettingsSection(R.string.settings_nearby) {
-        SettingsCard {
-            SettingsToggle(R.string.settings_notify_places, R.string.settings_unavailable, R.drawable.ic_map_pinned)
-            SettingsCaption(R.string.settings_nearby_hint, Modifier.padding(SoundScapeTheme.spacing.space16))
-        }
-    }
-    SettingsSection(R.string.settings_playback) {
-        SettingsCard {
-            SettingsRow(
-                R.string.settings_headset, R.drawable.ic_headphones, stringResource(R.string.settings_headset_hint),
-            )
-        }
-        SettingsCaption(R.string.settings_device_note)
     }
 }
 

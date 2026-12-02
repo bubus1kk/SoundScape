@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.preferencesDataStore
+import com.soundscape.app.core.domain.repository.DiscoverySettings
 import com.soundscape.app.core.domain.repository.SettingsRepository
 import dagger.Module
 import dagger.Provides
@@ -22,4 +23,8 @@ object SettingsModule {
 
     @Provides @Singleton
     fun repository(implementation: DataStoreSettingsRepository): SettingsRepository = implementation
+
+    /** Shares the existing DataStore for device preferences. */
+    @Provides
+    fun discoverySettings(implementation: DataStoreSettingsRepository): DiscoverySettings = implementation
 }
