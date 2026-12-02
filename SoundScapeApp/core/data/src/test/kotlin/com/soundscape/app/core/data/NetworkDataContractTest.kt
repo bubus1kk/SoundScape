@@ -6,6 +6,10 @@ import com.soundscape.app.core.domain.model.DiaryEntry
 import com.soundscape.app.core.domain.model.DiaryInput
 import com.soundscape.app.core.domain.model.DomainError
 import com.soundscape.app.core.domain.model.DomainResult
+import com.soundscape.app.core.domain.model.TrackAvailability
+import com.soundscape.app.core.domain.model.PageRequest
+import com.soundscape.app.core.domain.model.MapPlaceKind
+import com.soundscape.app.core.domain.model.GeoPoint
 import com.soundscape.app.core.domain.model.EmailVerificationProof
 import com.soundscape.app.core.domain.model.EmailVerificationPurpose
 import com.soundscape.app.core.domain.model.GenerationOptions
@@ -21,6 +25,12 @@ import com.soundscape.app.core.domain.model.ShareTarget
 import com.soundscape.app.core.domain.model.Visibility
 import com.soundscape.app.core.network.ApiCredentialsInterceptor
 import com.soundscape.app.core.network.ConnectivityChecker
+import com.soundscape.app.core.network.ResolveTrackApi
+import com.soundscape.app.core.network.TracksApi
+import com.soundscape.app.core.network.PinApi
+import com.soundscape.app.core.network.PlaylistsApi
+import com.soundscape.app.core.network.PlacesApi
+import com.soundscape.app.core.network.MapContentApi
 import com.soundscape.app.core.network.DiaryApi
 import com.soundscape.app.core.network.GlobalSearchApi
 import com.soundscape.app.core.network.GlobalSearchRequestDto
@@ -336,6 +346,77 @@ class NetworkDataContractTest {
         }
     }
 
+    @Test fun `nearby sends only the bounded public RPC request and preserves distance order`() = runTest {
+        Fixture().use { fixture ->
+            val nearby = fixture.mapPlaces()
+            val coordinates = (GeoPoint.create(52.52, 13.41) as DomainResult.Success).value
+            fixture.server.enqueue(json("""{"items":[
+                {"id":"$OTHER","kind":"PIN","title":"Near","latitude":52.521,"longitude":13.411},
+                {"id":"$ITEM","kind":"CITY","title":"Far","latitude":52.530,"longitude":13.420}],
+                "limit":2,"offset":0,"hasMore":true}"""))
+            val result = nearby.getNearby(coordinates, 5_000, PageRequest(2, 0)) as DomainResult.Success
+            assertEquals(listOf(OTHER, ITEM), result.value.items.map { it.id })
+            assertEquals(listOf(MapPlaceKind.PIN, MapPlaceKind.CITY), result.value.items.map { it.kind })
+            assertTrue(result.value.hasMore)
+            val request = fixture.request()
+            assertEquals("/rest/v1/rpc/get_nearby_places", request.path)
+            assertEquals("POST", request.method)
+            assertNull(request.getHeader("Authorization"))
+            val expected = """{"latitude":52.52,"longitude":13.41,"radiusM":5000,"limit":2,"offset":0}"""
+            val actual = jsonParser.parseToJsonElement(request.body.readUtf8())
+            assertEquals(jsonParser.parseToJsonElement(expected), actual)
+        }
+    }
+
+    @Test fun `place cards use the exact published city and official playlist`() = runTest {
+        Fixture(guest = true).use { fixture ->
+            fixture.server.enqueue(json("""{"type":"FeatureCollection","features":[{
+                "geometry":{"type":"Point","coordinates":[13.41,52.52]},
+                "properties":{"id":"$ITEM","title":"Fixture city"}}]}"""))
+            fixture.server.enqueue(json("""[{"id":"$KEY","cover_path":null}]"""))
+            val result = fixture.mapPlaces().getPlace(ITEM) as DomainResult.Success
+            assertEquals(ITEM, result.value.id)
+            assertEquals(KEY, result.value.playlistId)
+            val city = fixture.request().requestUrl
+            assertEquals("eq.$ITEM", city?.queryParameter("id"))
+            assertEquals("eq.true", city?.queryParameter("is_published"))
+            val playlist = fixture.request().requestUrl
+            assertEquals("eq.$ITEM", playlist?.queryParameter("place_id"))
+            assertEquals("eq.PUBLIC", playlist?.queryParameter("visibility"))
+            assertEquals("not.is.null", playlist?.queryParameter("published_at"))
+        }
+    }
+
+    @Test fun `hidden pin links are discarded before querying the catalog`() = runTest {
+        Fixture().use { fixture ->
+            for (visibility in listOf("PRIVATE", "UNLISTED")) {
+                fixture.server.enqueue(json(pin(visibility)))
+                val result = fixture.mapPlaces().getDiscoveryTracks(ITEM, MapPlaceKind.PIN) as DomainResult.Success
+                assertTrue(result.value.isEmpty())
+                assertEquals("/rest/v1/rpc/get_music_pin", fixture.request().path)
+            }
+            assertEquals(2, fixture.server.requestCount)
+        }
+    }
+
+    @Test fun `public pin resolves only its linked recording and accepts the exact external source`() = runTest {
+        Fixture(guest = true).use { fixture ->
+            fixture.server.enqueue(json(pin("PUBLIC")))
+            fixture.server.enqueue(json("""[{"id":"$TRACK","title":"Fixture track","duration_ms":30000}]"""))
+            fixture.server.enqueue(json("""{"trackId":"$TRACK","availability":"EXTERNAL_ONLY","provider":"FIXTURE",
+                "cacheAllowed":false,"downloadAllowed":false,"externalUrl":"https://recording.invalid/exact"}"""))
+            val result = fixture.mapPlaces().getDiscoveryTracks(ITEM, MapPlaceKind.PIN) as DomainResult.Success
+            assertEquals(TRACK, result.value.single().id)
+            assertEquals(TrackAvailability.EXTERNAL_ONLY, result.value.single().availability)
+            assertEquals("/rest/v1/rpc/get_music_pin", fixture.request().path)
+            assertEquals("in.($TRACK)", fixture.request().requestUrl?.queryParameter("id"))
+            val resolver = fixture.request()
+            assertEquals("/functions/v1/v1-resolve-track", resolver.path)
+            assertEquals("""{"trackId":"$TRACK"}""", resolver.body.readUtf8())
+            assertEquals(3, fixture.server.requestCount)
+        }
+    }
+
     private class Fixture(expired: Boolean = false, guest: Boolean = false) : AutoCloseable {
         val server = MockWebServer()
         val messages = CopyOnWriteArrayList<String>()
@@ -362,6 +443,17 @@ class NetworkDataContractTest {
         val account = RemoteAccountRepository(authApi, remote, session, jsonParser, authorization)
         val diary = RemoteMusicDiary(api(DiaryApi::class.java), session, remote)
         val shares = RemoteShares(api(ShareApi::class.java), session, remote)
+
+        fun mapPlaces() = RemoteMusicPlaces(
+            api(MapContentApi::class.java), remote, RemoteVisiblePlacesReader(api(PlacesApi::class.java), remote),
+            RemotePlaylistReader(api(PlaylistsApi::class.java), remote, session),
+            RemoteMusicPins(api(PinApi::class.java), session, remote),
+            RemoteTrackCatalog(
+                RemoteTrackSearcher(api(TracksApi::class.java), remote),
+                RemotePlaylistGeneration(api(PlaylistGenerationApi::class.java), remote, session),
+                RemotePlaybackSourceResolver(api(ResolveTrackApi::class.java), remote, session),
+            ),
+        )
 
         fun <T : Any> api(type: Class<T>): Lazy<T> = Lazy { retrofit.create(type) }
 
@@ -396,6 +488,10 @@ class NetworkDataContractTest {
         val MUTATION = MutationIdentity(OWNER, ITEM, KEY, 2)
         const val SAVE_DIARY = "/rest/v1/rpc/save_travel_event"
         const val REFRESH_ROUTE = "/auth/v1/token?grant_type=refresh_token"
+
+        fun pin(visibility: String) = """{"id":"$ITEM","ownerId":"$OWNER","title":"Fixture pin",
+            "latitude":52.52,"longitude":13.41,"visibility":"$visibility","trackIds":["$TRACK"],
+            "photoPaths":[],"revision":1}"""
 
         fun json(body: String, status: Int = 200) = MockResponse().setResponseCode(status)
             .setHeader("Content-Type", "application/json").setBody(body)

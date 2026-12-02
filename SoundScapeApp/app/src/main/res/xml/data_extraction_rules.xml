@@ -2,6 +2,8 @@
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="sharedpref" path="profile_snapshots.xml" />
+        <exclude domain="sharedpref" path="device_geofences.xml" />
+        <exclude domain="sharedpref" path="device_permissions.xml" />
         <exclude domain="database" path="soundscape-cache.db" />
         <exclude domain="database" path="soundscape-cache.db-wal" />
         <exclude domain="database" path="soundscape-cache.db-shm" />
@@ -11,6 +13,8 @@
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="profile_snapshots.xml" />
+        <exclude domain="sharedpref" path="device_geofences.xml" />
+        <exclude domain="sharedpref" path="device_permissions.xml" />
         <exclude domain="database" path="soundscape-cache.db" />
         <exclude domain="database" path="soundscape-cache.db-wal" />
         <exclude domain="database" path="soundscape-cache.db-shm" />

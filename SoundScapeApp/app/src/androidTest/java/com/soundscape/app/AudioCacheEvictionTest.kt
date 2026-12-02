@@ -6,6 +6,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.cache.CacheDataSink
 import androidx.media3.datasource.cache.SimpleCache
 import androidx.test.platform.app.InstrumentationRegistry
 import com.soundscape.app.core.domain.model.AudioCacheLimit
@@ -17,10 +18,13 @@ import com.soundscape.app.playback.PlaybackSnapshot
 import com.soundscape.app.playback.PlaybackStore
 import dagger.hilt.android.EntryPointAccessors
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 import java.util.UUID
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -135,6 +139,57 @@ class AudioCacheEvictionTest {
             cache.release()
             SimpleCache.delete(directory, database)
             database.close()
+        }
+    }
+
+    @Test
+    fun realCacheWriteFailureDoesNotPublishASpanAndRecoversAfterRestoringItsDirectory() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val root = Files.createTempDirectory(context.cacheDir.toPath(), "offline-cache-write").toFile()
+        val directory = File(root, "cache")
+        val backup = File(root, "preserved")
+        val database = StandaloneDatabaseProvider(context)
+        val cache = SimpleCache(directory, AudioCacheEvictor(1024, { false }), database)
+        try {
+            cache.writeSpan("before")
+            assertTrue(directory.renameTo(backup))
+            try {
+                directory.writeText("fixture blocks cache writes")
+                assertThrows(IOException::class.java) { cache.writeThroughMedia3("failed") }
+            } finally {
+                directory.delete()
+                check(backup.renameTo(directory))
+            }
+
+            assertFalse(cache.isCached("failed", 0, 16))
+            assertTrue(cache.isCached("before", 0, 16))
+            val saved = checkNotNull(cache.getCachedSpans("before").single().file)
+            assertTrue(saved.readBytes().contentEquals(ByteArray(16)))
+            cache.writeThroughMedia3("after-retry")
+            assertTrue(cache.isCached("after-retry", 0, 16))
+        } finally {
+            cache.release()
+            SimpleCache.delete(directory, database)
+            database.close()
+            root.delete()
+        }
+    }
+
+    private fun SimpleCache.writeThroughMedia3(key: String) {
+        val data = ByteArray(16)
+        val size = data.size.toLong()
+        val hole = startReadWrite(key, 0, size)
+        val sink = CacheDataSink(this, CacheDataSink.DEFAULT_FRAGMENT_SIZE)
+        try {
+            val spec = DataSpec.Builder().setUri("file:///cache-fixture").setKey(key).setLength(size).build()
+            sink.open(spec)
+            sink.write(data, 0, data.size)
+        } finally {
+            try {
+                sink.close()
+            } finally {
+                releaseHoleSpan(hole)
+            }
         }
     }
 

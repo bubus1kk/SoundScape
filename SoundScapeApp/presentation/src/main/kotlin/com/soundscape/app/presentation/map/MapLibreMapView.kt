@@ -36,6 +36,7 @@ import org.maplibre.android.log.Logger
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
+import org.maplibre.android.maps.Style
 import org.maplibre.android.module.http.HttpRequestUtil
 
 @Composable
@@ -65,7 +66,7 @@ internal fun MapLibreMapView(
             val view = MapView(context, options)
             val binding = MapViewLifecycle(view, owner, markerColor, selectedColor, zoom) { currentCallbacks.value }
             view.tag = binding
-            binding.attach(initialState, mapTilerStyle(apiKey))
+            binding.attach(initialState, mapStyle(apiKey))
             view
         },
         update = { view -> (view.tag as MapViewLifecycle).setPlaces(places, selected) },
@@ -179,10 +180,13 @@ internal data class NativeMapCallbacks(
 
 private val initialMapCamera = CameraPosition.Builder().target(LatLng(48.8566, 2.3522)).zoom(4.0).build()
 
-private fun mapTilerStyle(apiKey: String): String =
-    Uri.parse("https://api.maptiler.com/maps/streets-v4/style.json").buildUpon()
+private fun mapStyle(apiKey: String): Style.Builder {
+    if (apiKey.isBlank()) return Style.Builder().fromJson("""{"version":8,"sources":{},"layers":[]}""")
+    val uri = Uri.parse("https://api.maptiler.com/maps/streets-v4/style.json").buildUpon()
         .appendQueryParameter("key", apiKey)
         .build().toString()
+    return Style.Builder().fromUri(uri)
+}
 
 private object MapTilerRequests {
     private var initialized = false
@@ -240,7 +244,7 @@ private class MapViewLifecycle(
         current != null && markers?.click(current, coordinate, 8f * density, callbacks().select) == true
     }
 
-    fun attach(savedState: Bundle?, style: String) {
+    fun attach(savedState: Bundle?, style: Style.Builder) {
         view.onCreate(savedState)
         view.addOnDidFinishLoadingMapListener(mapLoaded)
         view.addOnDidFailLoadingMapListener(mapFailed)

@@ -11,4 +11,5 @@ data class MusicPlace(
     val description: String? = null,
     val playlistId: UUID? = null,
     val coverPath: String? = null,
+    val kind: MapPlaceKind = MapPlaceKind.CITY,
 )

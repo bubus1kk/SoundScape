@@ -36,6 +36,26 @@ class ContentActionsTest {
     }
     private val apply = ApplyContentMutationUseCase(playlists, pins, diary, journeys)
 
+    @Test fun `geofence accepts only a public pin with a supported recording`() = runTest {
+        val places = FakePlaces()
+        val useCase = GetPublicMusicPinUseCase(pins, places)
+        val public = MusicPin(id, profile.id, "Public pin", point, listOf(id), emptyList(), Visibility.PUBLIC, 1)
+        for (visibility in listOf(Visibility.PRIVATE, Visibility.UNLISTED)) {
+            pins.pinResult = DomainResult.Success(public.copy(visibility = visibility))
+            assertEquals(DomainResult.Failure(DomainError.NotFound), useCase(id))
+        }
+        assertEquals(0, places.linkedCalls)
+
+        pins.pinResult = DomainResult.Success(public)
+        places.linked = DomainResult.Success(emptyList())
+        assertEquals(DomainResult.Failure(DomainError.NotFound), useCase(id))
+        places.linked = DomainResult.Success(listOf(track()))
+        val accepted = useCase(id) as DomainResult.Success
+        assertEquals(MapPlaceKind.PIN, accepted.value.kind)
+        assertEquals(id to MapPlaceKind.PIN, places.linkedTarget)
+        assertEquals(point, accepted.value.coordinates)
+    }
+
     @Test fun `mutation routes keep account identity revision and track ordering`() = runTest {
         val playlist = PlaylistInput("Saved", Visibility.UNLISTED, listOf(id, otherId, id))
         val pin = MusicPinInput("Pin", point, listOf(id), Visibility.PUBLIC)

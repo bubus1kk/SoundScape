@@ -5,6 +5,9 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import com.soundscape.app.core.domain.model.DiscoveryPreferences
+import com.soundscape.app.core.domain.model.DomainResult
+import com.soundscape.app.core.domain.model.GeofenceRadius
 import com.soundscape.app.core.domain.model.ThemeMode
 import com.soundscape.app.core.domain.model.ThemePreset
 import com.soundscape.app.core.domain.model.UserSettings
@@ -52,6 +55,17 @@ class DataStoreSettingsRepositoryTest {
     @Test fun defaultsMatchExistingTheme() = runTest {
         assertEquals(UserSettings(), repository.settings.first())
     }
+    @Test fun hardwareDefaultsAndChangesSurviveReopen() = runTest {
+        assertEquals(DiscoveryPreferences(), repository.preferences.first())
+        val changed = DiscoveryPreferences(true, GeofenceRadius.M500, shakeEnabled = false, hapticsEnabled = false)
+        assertEquals(DomainResult.Success(Unit), repository.update(changed))
+        repository.setMode(ThemeMode.DARK)
+        job.cancelAndJoin()
+        open()
+        assertEquals(changed, repository.preferences.first())
+        assertEquals(ThemeMode.DARK, repository.settings.first().mode)
+    }
+
     @Test fun persistsEveryOptionAcrossReopen() = runTest {
         for (mode in ThemeMode.entries) {
             repository.setMode(mode)

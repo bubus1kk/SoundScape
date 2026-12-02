@@ -68,23 +68,37 @@ class RemoteMusicPlaces @Inject constructor(
 
     override suspend fun getDiscoveryTracks(
         placeId: UUID, kind: MapPlaceKind,
-    ): DomainResult<List<Track>> = when (kind) {
-        MapPlaceKind.CITY -> getPlace(placeId).flatMap { place ->
+    ): DomainResult<List<Track>> {
+        val result = when (kind) {
+            MapPlaceKind.CITY -> discoverCityTracks(placeId)
+            MapPlaceKind.PIN -> discoverPinTracks(placeId)
+        }
+        return if (result is DomainResult.Failure && result.error in UNAVAILABLE_DISCOVERY_PLACE) {
+            DomainResult.Success(emptyList())
+        } else result
+    }
+
+    private suspend fun discoverCityTracks(placeId: UUID): DomainResult<List<Track>> =
+        getPlace(placeId).flatMap { place ->
             val playlistId = place.playlistId
             if (playlistId == null) DomainResult.Success(emptyList())
-            else playlists.get(playlistId).map { it.items.map { item -> item.track } }
+            else playlists.get(playlistId).flatMap { playlist ->
+                if (playlist.visibility == Visibility.PUBLIC && playlist.placeId == placeId && playlist.isEditorial) {
+                    resolveTracks(playlist.items.map { it.track.id })
+                } else DomainResult.Success(emptyList())
+            }
         }
-        MapPlaceKind.PIN -> pins.get(placeId).flatMap { pin ->
-            if (pin.visibility != Visibility.PUBLIC) DomainResult.Failure(DomainError.NotFound)
-            else resolveTracks(pin.trackIds)
-        }
+
+    private suspend fun discoverPinTracks(placeId: UUID) = pins.get(placeId).flatMap { pin ->
+        if (pin.visibility != Visibility.PUBLIC) DomainResult.Success(emptyList())
+        else resolveTracks(pin.trackIds)
     }
 
     private suspend fun resolveTracks(ids: List<UUID>): DomainResult<List<Track>> {
         val result = mutableListOf<Track>()
-        for (id in ids) {
+        for (id in ids.distinct().take(MAX_DISCOVERY_TRACK_REVIEW)) {
             when (val track = tracks.getTrack(id)) {
-                is DomainResult.Failure -> return track
+                is DomainResult.Failure -> if (track.error !in UNPLAYABLE_DISCOVERY_TRACK) return track
                 is DomainResult.Success -> result += track.value
             }
         }
@@ -104,6 +118,10 @@ internal fun PlaceFeatureDto.toMusicPlace(id: UUID): MusicPlace {
 
 private fun PlacePageDto.toDomain() =
     Page(items.map(PlaceSummaryDto::toDomain), hasMore)
+
+private const val MAX_DISCOVERY_TRACK_REVIEW = 12
+private val UNAVAILABLE_DISCOVERY_PLACE = setOf(DomainError.NotFound, DomainError.Forbidden)
+private val UNPLAYABLE_DISCOVERY_TRACK = UNAVAILABLE_DISCOVERY_PLACE + DomainError.PlaybackUnavailable
 
 private val WORLD = worldBounds()
 

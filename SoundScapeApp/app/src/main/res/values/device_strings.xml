@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="device_permission_title">Разрешение устройства</string>
+    <string name="device_permission_nearby">Приблизительное местоположение нужно для поиска музыкальных мест рядом. Координаты используются для одного запроса.</string>
+    <string name="device_permission_precise">Для уведомлений о входе в музыкальную зону нужна точная геолокация.</string>
+    <string name="device_permission_background">Фоновый доступ к геолокации позволяет Android распознать вход в зону при закрытой карте.</string>
+    <string name="device_permission_background_option">Чтобы получать уведомления о зонах при закрытой карте, выберите «%1$s» в разрешениях местоположения.</string>
+    <string name="device_permission_notifications">Разрешите уведомления о входе в музыкальные зоны.</string>
+    <string name="device_permission_manually">%1$s Разрешение можно выдать в настройках Android.</string>
+    <string name="device_permission_settings">Открыть настройки</string>
+    <string name="device_continue">Продолжить</string>
+    <string name="device_cancel">Отмена</string>
+    <string name="device_title">Устройство</string>
+    <string name="device_back">Назад</string>
+    <string name="device_shake">Встряхивание для поиска</string>
+    <string name="device_sensor_missing">Датчик недоступен. На карте работает кнопка «Случайное место».</string>
+    <string name="device_haptics">Тактильный отклик</string>
+    <string name="device_geofences">Музыка поблизости</string>
+    <string name="device_radius">%1$d м</string>
+    <string name="device_geo_enable">Настроить разрешение</string>
+    <string name="device_geo_refresh">Обновить зоны рядом</string>
+    <string name="device_geo_active">Зарегистрировано зон: %1$d</string>
+    <string name="device_geo_inactive">Активных зон нет. Обновите список зон рядом.</string>
+    <string name="device_geo_unavailable">Геолокация или сервисы Google Play недоступны.</string>
+    <string name="device_geo_permissions_pending">Для геозон требуются разрешения Android.</string>
+    <string name="device_geo_notifications_off">Уведомления отключены в настройках Android.</string>
+    <string name="device_geo_failed">Не удалось обновить настройки или геозоны. Повторите попытку.</string>
+    <string name="device_geo_empty">Рядом нет доступных опубликованных музыкальных зон.</string>
+    <string name="device_notification_channel">Музыкальные места</string>
+    <string name="device_notification_title">Рядом музыкальное место</string>
+    <string name="device_notification_body">Открыть место на карте SoundScape</string>
+</resources>

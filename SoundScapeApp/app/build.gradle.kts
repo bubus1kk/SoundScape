@@ -88,6 +88,7 @@ dependencies {
     implementation(libs.coil.core)
     implementation(libs.coil.compose.core)
     implementation(libs.kotlinx.coroutines.core)
+    implementation(libs.play.services.location)
     androidTestImplementation(libs.mockwebserver)
     androidTestImplementation(libs.okhttp)
     androidTestImplementation(libs.okhttp.tls)

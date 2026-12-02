@@ -14,6 +14,7 @@ data class DiscoveryPreferences(
     val geofencingEnabled: Boolean = false,
     val geofenceRadius: GeofenceRadius = GeofenceRadius.M250,
     val shakeEnabled: Boolean = true,
+    val hapticsEnabled: Boolean = true,
 )
 
 /** Device capability and runtime permission outcomes. */

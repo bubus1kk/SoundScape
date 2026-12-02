@@ -2,14 +2,21 @@ package com.soundscape.app.presentation.map
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.soundscape.app.core.domain.model.Track
 import com.soundscape.app.core.domain.model.DomainError
 import com.soundscape.app.core.domain.model.DomainResult
 import com.soundscape.app.core.domain.model.GeoBounds
-import com.soundscape.app.core.domain.model.GeoPoint
+
 import com.soundscape.app.core.domain.model.MapPlace
 import com.soundscape.app.core.domain.model.MapPlaceKind
 import com.soundscape.app.core.domain.model.PageRequest
+import com.soundscape.app.core.domain.repository.DiscoveryDeviceAccess
+import com.soundscape.app.core.domain.repository.DiscoverySettings
+import com.soundscape.app.core.domain.repository.ShakeGestureSource
 import com.soundscape.app.core.domain.repository.PlaceCards
+import com.soundscape.app.core.domain.usecase.GetNearbyPlacesUseCase
+import com.soundscape.app.core.domain.usecase.GetPublicMusicPinUseCase
+import com.soundscape.app.core.domain.usecase.ShakeDiscoveryUseCase
 import com.soundscape.app.core.domain.usecase.GetVisiblePlacesUseCase
 import com.soundscape.app.core.domain.usecase.ObserveVisiblePlacesUseCase
 import com.soundscape.app.core.domain.usecase.RefreshVisiblePlacesUseCase
@@ -26,19 +33,10 @@ import kotlinx.coroutines.launch
 
 internal enum class MapPlacesLoad { Idle, Initial, Background, Retry }
 
-internal sealed interface RandomPlace {
-    val busy: Boolean get() = this == Loading || this is Flight
-
-    data object Idle : RandomPlace
-    data object Loading : RandomPlace
-    data object Empty : RandomPlace
-    data object Failed : RandomPlace
-    data class Flight(val place: MapPlace) : RandomPlace
-}
-
 internal data class MapPlacesState(
     val places: List<MapPlace> = emptyList(),
     val selected: MapPlace? = null,
+    val discoveryTrack: Track? = null,
     val load: MapPlacesLoad = MapPlacesLoad.Idle,
     val needsZoom: Boolean = false,
     val partial: Boolean = false,
@@ -48,21 +46,28 @@ internal data class MapPlacesState(
     val loading: Boolean get() = load != MapPlacesLoad.Idle
 }
 
+/** Coordinates the viewport, explicit nearby requests and discovery results on the map. */
 @HiltViewModel
 class MapViewModel @Inject constructor(
     private val getPlaces: GetVisiblePlacesUseCase,
     private val observePlaces: ObserveVisiblePlacesUseCase,
     private val refreshPlaces: RefreshVisiblePlacesUseCase,
     private val placeCards: PlaceCards? = null,
+    private val nearby: GetNearbyPlacesUseCase? = null,
+    private val shake: ShakeDiscoveryUseCase? = null,
+    private val settings: DiscoverySettings? = null,
+    private val motion: ShakeGestureSource? = null,
+    private val deviceAccess: DiscoveryDeviceAccess? = null,
+    private val publicMusicPin: GetPublicMusicPinUseCase? = null,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(MapPlacesState())
     internal val state = mutableState.asStateFlow()
-    private val random = MutableStateFlow<RandomPlace>(RandomPlace.Idle)
-    internal val randomPlace = random.asStateFlow()
-    private var fallback: List<MapPlace>? = null
-    private var recentCandidates: List<MapPlace> = emptyList()
-    private var lastRandomId: UUID? = null
-    private var randomJob: Job? = null
+    internal val discovery = MapDiscovery(
+        viewModelScope, nearby, shake, settings, motion, deviceAccess,
+        { mutableState.value.selected != null },
+    ) { place, track ->
+        mutableState.value = mutableState.value.copy(selected = place, discoveryTrack = track)
+    }
     private var bounds: GeoBounds? = null
     private var completed: GeoBounds? = null
     private var loadingJob: Job? = null
@@ -78,7 +83,9 @@ class MapViewModel @Inject constructor(
             onCameraMove()
             bounds = null
             completed = null
-            mutableState.value = MapPlacesState(needsZoom = true, loaded = mutableState.value.loaded)
+            mutableState.value = mutableState.value.copy(
+                places = emptyList(), needsZoom = true, load = MapPlacesLoad.Idle,
+            )
         } else if (area != bounds || (completed != area && loadingJob?.isActive != true)) {
             onCameraMove()
             if (area != bounds) completed = null
@@ -93,72 +100,37 @@ class MapViewModel @Inject constructor(
     }
 
     fun select(id: UUID?) {
-        if (id != null) cancelRandom()
+        if (id != null) discovery.cancelRandom()
         val current = mutableState.value
-        mutableState.value = current.copy(selected = current.places.firstOrNull { it.id == id })
+        val results = (discovery.nearbyPlaces.value as? NearbyPlaces.Results)?.places ?: current.places
+        mutableState.value = current.copy(selected = results.firstOrNull { it.id == id }, discoveryTrack = null)
     }
 
-    /** Opens an exact published place returned by search. */
-    internal suspend fun openCity(id: UUID) {
-        val cards = placeCards ?: return
-        when (val result = cards.getPlace(id)) {
+    /** Opens an exact public place from search or a music notification. */
+    internal suspend fun openCity(
+        id: UUID, requirePlaylist: Boolean = false, kind: MapPlaceKind = MapPlaceKind.CITY,
+    ) {
+        val result = if (kind == MapPlaceKind.PIN) publicMusicPin?.invoke(id) else placeCards?.getPlace(id)
+        when (result) {
             is DomainResult.Success -> {
                 val city = result.value
+                if (requirePlaylist && city.kind == MapPlaceKind.CITY && city.playlistId == null) {
+                    discovery.openFlight(RandomPlace.PlaceUnavailable)
+                    return
+                }
                 val place = MapPlace(
-                    city.id, MapPlaceKind.CITY, city.title, city.coordinates, city.description,
+                    city.id, city.kind, city.title, city.coordinates, city.description,
                     city.playlistId, city.coverPath,
                 )
-                mutableState.value = mutableState.value.copy(selected = place)
-                random.value = RandomPlace.Flight(place)
+                mutableState.value = mutableState.value.copy(selected = place, discoveryTrack = null)
+                discovery.openFlight(RandomPlace.Flight(place))
             }
-            is DomainResult.Failure -> random.value = RandomPlace.Failed
+            is DomainResult.Failure, null -> discovery.openFlight(RandomPlace.PlaceUnavailable)
         }
     }
 
-    internal fun chooseRandomPlace(citiesOnly: Boolean) {
-        if (random.value.busy) return
-        recentCandidates = (mutableState.value.places + recentCandidates)
-            .distinctBy(MapPlace::id).take(MAX_PAGES * PAGE_SIZE)
-        val available = recentCandidates.forLayer(citiesOnly).filterNot { it.id == lastRandomId }
-        if (available.isNotEmpty()) {
-            random.value = randomFlight(available, lastRandomId)
-        } else {
-            random.value = RandomPlace.Loading
-            randomJob = viewModelScope.launch {
-                val cached = fallback
-                if (cached != null) {
-                    random.value = randomFlight(cached.forLayer(citiesOnly), lastRandomId)
-                } else {
-                    when (val result = getPlaces(RANDOM_BOUNDS, PageRequest(PAGE_SIZE, 0))) {
-                        is DomainResult.Success -> {
-                            fallback = result.value.items
-                            random.value = randomFlight(result.value.items.forLayer(citiesOnly), lastRandomId)
-                        }
-                        is DomainResult.Failure -> random.value = RandomPlace.Failed
-                    }
-                }
-            }
-        }
-    }
-
-    internal fun cancelRandom() {
-        randomJob?.cancel()
-        randomJob = null
-        random.value = RandomPlace.Idle
-    }
-
-    internal fun finishRandomFlight(flight: RandomPlace.Flight, arrived: Boolean) {
-        if (random.value !== flight) return
-        if (arrived) {
-            lastRandomId = flight.place.id
-            mutableState.value = mutableState.value.copy(selected = flight.place)
-        }
-        random.value = RandomPlace.Idle
-    }
-
-    internal fun dismissRandomNotice() {
-        if (random.value == RandomPlace.Empty || random.value == RandomPlace.Failed) random.value = RandomPlace.Idle
-    }
+    /** Fetches the first server-sorted page after an explicit Nearby action. */
+    fun loadNearby() = discovery.loadNearby()
 
     private fun request(area: GeoBounds, load: MapPlacesLoad) {
         val previous = mutableState.value
@@ -217,16 +189,5 @@ class MapViewModel @Inject constructor(
         const val PAGE_SIZE = 100
         const val MAX_PAGES = 3
         const val DEBOUNCE_MS = 300L
-        val RANDOM_BOUNDS = (GeoBounds.create(
-            (GeoPoint.create(-90.0, -180.0) as DomainResult.Success).value,
-            (GeoPoint.create(90.0, 180.0) as DomainResult.Success).value,
-        ) as DomainResult.Success).value
     }
 }
-
-private fun List<MapPlace>.forLayer(citiesOnly: Boolean): List<MapPlace> =
-    if (citiesOnly) filter { it.kind == MapPlaceKind.CITY } else this
-
-
-private fun randomFlight(candidates: List<MapPlace>, previous: UUID?): RandomPlace =
-    candidates.filterNot { it.id == previous }.randomOrNull()?.let { RandomPlace.Flight(it) } ?: RandomPlace.Empty

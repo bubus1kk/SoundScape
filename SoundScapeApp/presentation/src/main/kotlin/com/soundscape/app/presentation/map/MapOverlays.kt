@@ -44,11 +44,14 @@ import com.soundscape.app.core.designsystem.ui.theme.SoundScapeRadii
 import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTheme
 import com.soundscape.app.core.domain.model.MapPlace
 import com.soundscape.app.core.domain.model.MapPlaceKind
+import com.soundscape.app.core.domain.model.Track
+import com.soundscape.app.core.domain.model.TrackAvailability
 import com.soundscape.app.presentation.R
+import kotlin.time.Duration.Companion.minutes
 
 @Composable
 internal fun BoxScope.MapControls(citiesOnly: Boolean, zoom: MapZoomControls,
-                                  onRandom: (() -> Unit)?, open: (MapPanel) -> Unit) {
+                                  onRandom: (() -> Unit)?, onNearby: (() -> Unit)?, open: (MapPanel) -> Unit) {
     val spacing = SoundScapeTheme.spacing
     val colors = SoundScapeTheme.colors
     Surface(
@@ -77,7 +80,7 @@ internal fun BoxScope.MapControls(citiesOnly: Boolean, zoom: MapZoomControls,
     ) {
         MapTool(R.drawable.ic_sliders_horizontal, R.string.map_filters) { open(MapPanel.Filters) }
         MapTool(R.drawable.ic_globe, R.string.map_globe_unavailable, enabled = false) {}
-        MapTool(R.drawable.ic_locate_fixed, R.string.map_nearby_unavailable, enabled = false) {}
+        MapTool(R.drawable.ic_locate_fixed, R.string.map_nearby, enabled = onNearby != null) { onNearby?.invoke() }
         MapTool(R.drawable.ic_dice_5, R.string.map_random, enabled = onRandom != null) { onRandom?.invoke() }
     }
     Column(
@@ -259,7 +262,7 @@ private fun MapSheetContent(title: String, close: () -> Unit, content: @Composab
 }
 
 @Composable
-internal fun MapPlaceCard(place: MapPlace, close: () -> Unit) {
+internal fun MapPlaceCard(place: MapPlace, track: Track?, play: ((Track) -> Unit)?, close: () -> Unit) {
     val spacing = SoundScapeTheme.spacing
     val colors = SoundScapeTheme.colors
     MapSheetContent(place.title, close) {
@@ -276,10 +279,23 @@ internal fun MapPlaceCard(place: MapPlace, close: () -> Unit) {
             }
             HorizontalDivider(color = colors.outline)
             Text(stringResource(R.string.map_card_music), style = MaterialTheme.typography.titleSmall)
-            val music = if (place.playlistId == null) R.string.map_card_no_playlist else R.string.map_card_playlist
-            Text(stringResource(music), style = MaterialTheme.typography.bodySmall, color = colors.textMuted)
+            if (track != null) {
+                Text(track.title, style = MaterialTheme.typography.bodyLarge)
+                Text(track.artist, style = MaterialTheme.typography.bodyMedium, color = colors.textMuted)
+                val minutes = track.duration.inWholeMinutes
+                val seconds = (track.duration - minutes.minutes).inWholeSeconds
+                Text(stringResource(R.string.map_track_duration, minutes, seconds),
+                    style = MaterialTheme.typography.bodySmall, color = colors.textMuted)
+            } else {
+                val music = if (place.playlistId == null) R.string.map_card_no_playlist else R.string.map_card_playlist
+                Text(stringResource(music), style = MaterialTheme.typography.bodySmall, color = colors.textMuted)
+            }
         }
-        SoundScapeButton(stringResource(R.string.map_card_open), {}, Modifier.fillMaxWidth(), enabled = false,
-            shape = MaterialTheme.shapes.small)
+        if (track != null && play != null) {
+            val label = if (track.availability == TrackAvailability.EXTERNAL_ONLY) R.string.map_external
+                else R.string.map_play
+            SoundScapeButton(stringResource(label), { play(track) }, Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.small)
+        }
     }
 }

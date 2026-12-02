@@ -45,22 +45,28 @@ import com.soundscape.app.presentation.R
 import com.soundscape.app.presentation.home.HomeScreen
 import com.soundscape.app.presentation.home.HomeAction
 import com.soundscape.app.presentation.home.HomeViewModel
-import com.soundscape.app.presentation.map.MapScreen
-import com.soundscape.app.presentation.map.MapViewModel
+import androidx.compose.runtime.State
+import com.soundscape.app.core.domain.model.MapPlaceKind
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
 
-private const val MAP_PLACE_ROUTE = "map/place/{placeId}"
 private const val SEARCH_ROUTE = "search/{origin}"
 
 @Composable
-fun SoundScapeNavHost(imageLoader: ImageLoader, offline: Flow<Boolean>? = null) {
+fun SoundScapeNavHost(
+    imageLoader: ImageLoader,
+    offline: Flow<Boolean>? = null,
+    placeRequest: State<Pair<UUID, MapPlaceKind>?>? = null,
+    consumePlace: () -> Unit = {},
+) {
     SoundScapeNavHost(
         homeContent = { HomeRoute(it, imageLoader) },
         imageLoader = imageLoader,
         offline = offline,
         mapTilerKey = BuildConfig.MAPTILER_API_KEY,
         playback = hiltViewModel(),
+        placeRequest = placeRequest,
+        consumePlace = consumePlace,
     )
 }
 
@@ -72,9 +78,12 @@ internal fun SoundScapeNavHost(
     offline: Flow<Boolean>? = null,
     mapTilerKey: String = "",
     playback: PlaybackViewModel? = null,
+    placeRequest: State<Pair<UUID, MapPlaceKind>?>? = null,
+    consumePlace: () -> Unit = {},
 ) {
     val controller = rememberNavController()
     val entry by controller.currentBackStackEntryAsState()
+    NavigateFromNotification(controller, placeRequest?.value, consumePlace)
     val snackbar = remember { SnackbarHostState() }
     val playlistFailure = stringResource(com.soundscape.app.R.string.playback_playlist_unavailable)
     LaunchedEffect(playback, playlistFailure) {
@@ -111,11 +120,7 @@ internal fun SoundScapeNavHost(
                     playPlaylist = playback?.let { it::playPlaylist },
                 )
             }
-            composable(AppDestination.Map.route) { MapRoute(controller, offline, mapTilerKey) }
-            composable(MAP_PLACE_ROUTE, arguments = listOf(navArgument("placeId") { type = NavType.StringType })) {
-                val placeId = it.arguments?.getString("placeId")?.let(UUID::fromString)
-                MapRoute(controller, offline, mapTilerKey, placeId)
-            }
+            installMapRoutes(controller, offline, mapTilerKey, playback)
             composable(AppDestination.Library.route) { PendingScreen(stringResource(R.string.nav_library)) {
                 controller.popBackStack(AppDestination.Music.route, false)
             } }
@@ -126,6 +131,21 @@ internal fun SoundScapeNavHost(
                 playTracks = playback?.let { it::play })
             installProfileRoutes(controller, imageLoader, personalContent)
             installSettingsRoutes(controller, offline)
+        }
+    }
+}
+
+@Composable
+private fun NavigateFromNotification(
+    controller: NavHostController,
+    notificationPlace: Pair<UUID, MapPlaceKind>?,
+    consume: () -> Unit,
+) {
+    LaunchedEffect(notificationPlace) {
+        if (notificationPlace != null) {
+            val (id, kind) = notificationPlace
+            controller.navigate("map/place/$id?musicOnly=true&targetKind=${kind.name}") { launchSingleTop = true }
+            consume()
         }
     }
 }
@@ -142,19 +162,6 @@ private fun NavHostController.goToTab(route: String) {
         launchSingleTop = true
         restoreState = true
     }
-}
-
-@Composable
-private fun MapRoute(
-    controller: NavHostController, offline: Flow<Boolean>?, mapTilerKey: String, placeId: UUID? = null,
-) {
-    val model = if (mapTilerKey.isBlank()) null else hiltViewModel<MapViewModel>()
-    val isOffline = offline?.collectAsStateWithLifecycle(initialValue = false)?.value ?: false
-    MapScreen(mapTilerKey, model, isOffline,
-        onSearch = { controller.navigate("search/map") { launchSingleTop = true } },
-        onProfile = { controller.openProfileRoute(ProfileNavigation.Own) },
-        placeId = placeId,
-    )
 }
 
 @Composable

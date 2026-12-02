@@ -1,6 +1,16 @@
 package com.soundscape.app
 
 import android.os.Bundle
+import android.content.Intent
+import androidx.compose.runtime.mutableStateOf
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import com.soundscape.app.device.DeviceZones
+import com.soundscape.app.device.PLACE_EVENT_ACTION
+import com.soundscape.app.device.PLACE_EVENT_ID
+import com.soundscape.app.device.PLACE_EVENT_KIND
+import com.soundscape.app.core.domain.model.MapPlaceKind
+import java.util.UUID
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.luminance
@@ -23,6 +33,7 @@ import com.soundscape.app.playback.PlaybackCoordinator
 import com.soundscape.app.presentation.settings.SettingsViewModel
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 private const val LIGHT_BACKGROUND_THRESHOLD = 0.5f
@@ -34,6 +45,24 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var connectivity: ConnectivityChecker
     @Inject internal lateinit var playbackConnection: PlaybackConnection
     @Inject internal lateinit var playbackCoordinator: PlaybackCoordinator
+    @Inject internal lateinit var deviceZones: DeviceZones
+    private val notificationPlace = mutableStateOf<Pair<UUID, MapPlaceKind>?>(null)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        receivePlace(intent)
+    }
+
+    private fun receivePlace(intent: Intent) {
+        if (intent.action != PLACE_EVENT_ACTION) return
+        notificationPlace.value = intent.getStringExtra(PLACE_EVENT_ID)?.let {
+            val kind = intent.getStringExtra(PLACE_EVENT_KIND) ?: MapPlaceKind.CITY.name
+            runCatching { UUID.fromString(it) to MapPlaceKind.valueOf(kind) }.getOrNull()
+        }
+        intent.removeExtra(PLACE_EVENT_ID)
+        intent.removeExtra(PLACE_EVENT_KIND)
+    }
 
     override fun onStop() {
         playbackCoordinator.checkpoint()
@@ -45,7 +74,13 @@ class MainActivity : ComponentActivity() {
         val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        lifecycleScope.launch { profileSession.restore() }
+        receivePlace(intent)
+        lifecycleScope.launch {
+            profileSession.restore()
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                profileSession.accountId.collectLatest { deviceZones.reconcile() }
+            }
+        }
         val settingsModel = ViewModelProvider(this)[SettingsViewModel::class.java]
         val offline = connectivity.observeOffline()
         var initialReadPending = true
@@ -65,7 +100,9 @@ class MainActivity : ComponentActivity() {
                             isAppearanceLightNavigationBars = lightBars
                         }
                     }
-                    SoundScapeNavHost(imageLoader = imageLoader, offline = offline)
+                    SoundScapeNavHost(imageLoader = imageLoader, offline = offline, placeRequest = notificationPlace) {
+                        notificationPlace.value = null
+                    }
                 }
             }
         }
