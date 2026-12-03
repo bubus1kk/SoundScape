@@ -8,10 +8,14 @@ import com.soundscape.app.core.domain.model.DomainResult
 import com.soundscape.app.core.domain.model.LocalAccountScope
 import com.soundscape.app.core.domain.model.LocalContentInput
 import com.soundscape.app.core.domain.model.PlaylistInput
+import com.soundscape.app.core.domain.model.PlaybackSource
+import com.soundscape.app.core.domain.model.PlaybackStatus
+import com.soundscape.app.core.domain.model.PageRequest
 import com.soundscape.app.core.domain.model.SyncOperationState
 import com.soundscape.app.core.domain.model.Visibility
 import com.soundscape.app.debug.OfflineAcceptanceResources
 import com.soundscape.app.offline.OfflineWorkerEntryPoint
+import com.soundscape.app.playback.PlaybackResources
 import dagger.hilt.android.EntryPointAccessors
 import java.io.File
 import java.util.UUID
@@ -77,7 +81,19 @@ class SystemOfflineWorkTest {
             LocalContentInput.Playlist(PlaylistInput("Offline worker race $objectId", Visibility.PRIVATE,
                 listOf(track))), null, null).value()
         val operation = worker.offlineSyncEngine().submit(draft).value()
+        val composeAudio = InstrumentationRegistry.getArguments().getString("closeAuthPlayback") == "true"
+        val audio = if (composeAudio) File.createTempFile("integration-close-race-", ".wav", context.cacheDir) else null
+        val playback = resources.playback()
+        val history = EntryPointAccessors.fromApplication(app, PlaybackResources::class.java).history()
+        var screen: ActivityScenario<MainActivity>? = null
         try {
+            if (audio != null) {
+                screen = ActivityScenario.launch(MainActivity::class.java)
+                writePcmFixture(audio)
+                playback.play(PlaybackSource.InApp(track, audio.toURI())).value()
+                waitFor { playback.state.value.status == PlaybackStatus.PLAYING }
+                waitFor { history.list(scope, PageRequest()).value().items.any { it.trackId == track } }
+            }
             worker.offlineWork().enqueue(account)
             waitFor { File(context.filesDir, "offline-system-reply-held").isFile }
             assertEquals(SyncOperationState.Running, resources.outbox().observe(account).first().single().state)
@@ -89,6 +105,13 @@ class SystemOfflineWorkTest {
             waitFor { resources.outbox().observe(account).first().single().state == SyncOperationState.Pending }
             assertTrue(resources.outbox().observe(other).first().isEmpty())
             assertTrue(resources.drafts().observe(LocalAccountScope.Account(other)).first().isEmpty())
+            if (audio != null) {
+                waitFor {
+                    val player = playback.state.value
+                    player.status != PlaybackStatus.PLAYING && player.queue.entries.none { it.trackId == track }
+                }
+                assertTrue(history.list(LocalAccountScope.Account(other), PageRequest()).value().items.isEmpty())
+            }
             File(context.filesDir, "offline-system-switched").writeText(operation.identity.idempotencyKey.toString())
             waitFor { File(context.filesDir, "offline-system-reply-released").isFile }
             assertEquals(other, app.profile.accountId.value)
@@ -96,8 +119,14 @@ class SystemOfflineWorkTest {
             assertEquals(account, app.profile.signIn(input.getString("email"), input.getString("password")).value().id)
             waitFor { resources.outbox().observe(account).first().isEmpty() }
             assertEquals(1L, resources.drafts().observe(scope).first().single().basedOnServerRevision)
+            if (audio != null) {
+                assertTrue(history.list(scope, PageRequest()).value().items.any { it.trackId == track })
+                assertTrue(playback.state.value.status != PlaybackStatus.PLAYING)
+            }
         } finally {
             app.profile.signOut()
+            screen?.close()
+            audio?.delete()
         }
     }
 
