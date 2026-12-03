@@ -59,9 +59,16 @@ internal class ListeningHistoryViewModel @Inject constructor(
     private val offset = MutableStateFlow(0)
     private val errorScope = MutableStateFlow<LocalAccountScope?>(null)
     val account = profile.accountId
+    private val signIn = profile.signInIdentity
+    private var pageOwner = account.value to signIn.value
     val actionError = errorScope
-    val state = account.flatMapLatest { accountId ->
-        val scope = accountId?.let { LocalAccountScope.Account(it) } ?: LocalAccountScope.Guest
+    val state = combine(account, signIn, ::Pair).flatMapLatest { owner ->
+        if (pageOwner != owner) {
+            pageOwner = owner
+            offset.value = 0
+            errorScope.value = null
+        }
+        val scope = owner.first.localScope()
         combine(history.enabled(scope), refresh, offset) { enabled, _, start ->
             val page = when (val stored = history.list(scope, PageRequest(offset = start))) {
                 is DomainResult.Failure -> stored
@@ -83,15 +90,17 @@ internal class ListeningHistoryViewModel @Inject constructor(
 
     fun play(scope: LocalAccountScope, row: HistoryRow) = change(scope) { playback.play(listOf(row.track)) }
     fun delete(scope: LocalAccountScope, row: HistoryRow) = change(scope) { history.delete(scope, row.event.id) }
-    fun clear(scope: LocalAccountScope) = change(scope) {
-        history.clear(scope).also { offset.value = 0 }
-    }
+    fun clear(scope: LocalAccountScope) = change(scope, resetPage = true) { history.clear(scope) }
     fun setEnabled(scope: LocalAccountScope, enabled: Boolean) = change(scope) { history.setEnabled(scope, enabled) }
 
-    private fun change(scope: LocalAccountScope, action: suspend () -> DomainResult<Unit>) {
+    private fun change(scope: LocalAccountScope, resetPage: Boolean = false, action: suspend () -> DomainResult<Unit>) {
+        val origin = signIn.value
         viewModelScope.launch {
-            if (scope != account.value.localScope()) return@launch
-            errorScope.value = if (action() is DomainResult.Failure) scope else null
+            if (scope != account.value.localScope() || origin != signIn.value) return@launch
+            val result = action()
+            if (scope != account.value.localScope() || origin != signIn.value) return@launch
+            if (resetPage) offset.value = 0
+            errorScope.value = if (result is DomainResult.Failure) scope else null
             refresh.update { it + 1 }
         }
     }
