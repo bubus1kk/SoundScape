@@ -1,4 +1,7 @@
 <resources>
+    <string name="home_favorite">Добавить в избранное</string>
+    <string name="home_unfavorite">Убрать из избранного</string>
+    <string name="home_favorite_error">Не удалось обновить избранное. Попробуйте ещё раз.</string>
     <string name="app_name">SoundScapeApp</string>
     <string name="playback_track">Композиция</string>
     <string name="playback_queue">Очередь</string>

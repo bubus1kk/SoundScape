@@ -59,6 +59,9 @@ fun interface AudioDownloads {
 
 /** Device-local history scoped to a guest or account. */
 interface ListeningHistory {
+    /** Observes the newest distinct recordings in the selected device partition. */
+    fun recentTracks(scope: LocalAccountScope, limit: Int): Flow<DomainResult<List<UUID>>>
+
     /** Observes local history settings and entries within the supplied scope. */
     fun enabled(scope: LocalAccountScope): Flow<Boolean>
 

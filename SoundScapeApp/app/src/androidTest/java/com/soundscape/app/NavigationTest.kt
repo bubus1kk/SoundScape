@@ -24,7 +24,6 @@ import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.doubleClick
@@ -34,7 +33,6 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsEnabled
@@ -218,21 +216,12 @@ class NavigationTest {
         compose.onNodeWithTag("home-feed").assertExists()
     }
 
-    @Test fun repeatedUnavailableCityActionsShowOneNoticeAndKeepHomeVisible() {
+    @Test fun repeatedCityActionsOpenOneMapDestinationAndBackReturnsHome() {
         setContent()
         val city = UUID.randomUUID()
-        val playlist = UUID.randomUUID()
-        for ((action, message) in listOf(
-            HomeAction.City(city, null) to PresentationR.string.home_city_no_playlist,
-            HomeAction.City(city, playlist) to PresentationR.string.home_city_playlist_unavailable,
-        )) {
-            compose.runOnIdle { repeat(5) { requireNotNull(dispatch)(action) } }
-            compose.onNodeWithText(text(message)).assertIsDisplayed()
-            compose.onAllNodesWithText(text(message)).assertCountEquals(1)
-            compose.onNodeWithText("Музыка").assertIsSelected()
-            compose.onNodeWithTag("home-feed").assertExists()
-        }
-        compose.onNodeWithText("Карта").performClick()
+        compose.runOnIdle { repeat(5) { requireNotNull(dispatch)(HomeAction.City(city, null)) } }
+        compose.onNodeWithText(text(PresentationR.string.map_title)).assertIsDisplayed()
+        compose.onNodeWithText(text(PresentationR.string.nav_map)).assertIsSelected()
         pressBack()
         compose.onNodeWithTag("home-feed").assertExists()
     }
@@ -539,17 +528,16 @@ class NavigationTest {
         compose.onNodeWithText(text(PresentationR.string.profile_confirm_logout)).assertIsDisplayed()
     }
 
-    @Test fun cityWithoutPlaylistHasHonestNoticeAndDoesNotOpenPlaylistScreen() {
+    @Test fun cityWithPlaylistStillOpensTheMapAndReturnsToHome() {
         setContent()
-        val city = java.util.UUID.fromString("11111111-1111-4111-8111-111111111111")
-        compose.runOnIdle { repeat(5) { requireNotNull(dispatch)(HomeAction.City(city, null)) } }
-        compose.onNodeWithText(text(PresentationR.string.home_city_no_playlist)).assertIsDisplayed()
-        compose.onNodeWithText("Музыка").assertIsSelected()
-        compose.onNodeWithTag("home-feed").assertExists()
-        val playlist = java.util.UUID.fromString("22222222-2222-4222-8222-222222222222")
+        val city = UUID.fromString("11111111-1111-4111-8111-111111111111")
+        val playlist = UUID.fromString("22222222-2222-4222-8222-222222222222")
         compose.runOnIdle { requireNotNull(dispatch)(HomeAction.City(city, playlist)) }
-        compose.onNodeWithText(text(PresentationR.string.home_city_playlist_unavailable)).assertIsDisplayed()
-        compose.onNodeWithText(text(PresentationR.string.home_city_no_playlist)).assertDoesNotExist()
+        compose.onNodeWithText(text(PresentationR.string.map_title)).assertIsDisplayed()
+        compose.onNodeWithText(text(PresentationR.string.nav_map)).assertIsSelected()
+        pressBack()
+        compose.onNodeWithText(text(PresentationR.string.nav_music)).assertIsSelected()
+        compose.onNodeWithTag("home-feed").assertExists()
     }
 }
 

@@ -23,6 +23,7 @@ import java.time.Instant
 import java.util.UUID
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
@@ -30,6 +31,14 @@ private const val MAX_PAGE_SIZE = 100
 
 /** Maps the domain history port to the device-only Room database. */
 internal class RoomListeningHistory @Inject constructor(private val dao: ListeningHistoryDao) : ListeningHistory {
+    override fun recentTracks(scope: LocalAccountScope, limit: Int) =
+        dao.recentTracks(scope.storageKey(), limit.coerceIn(1, MAX_PAGE_SIZE))
+            .map<List<String>, DomainResult<List<UUID>>> { ids -> offlineStorage { ids.map(UUID::fromString) } }
+            .catch { failure ->
+                if (failure is CancellationException) throw failure
+                emit(DomainResult.Failure(DomainError.Unexpected))
+            }
+
     override fun enabled(scope: LocalAccountScope) =
         dao.enabled(scope.storageKey()).map { it ?: true }.distinctUntilChanged()
 

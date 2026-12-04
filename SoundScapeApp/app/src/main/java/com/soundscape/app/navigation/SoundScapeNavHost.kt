@@ -1,19 +1,32 @@
 package com.soundscape.app.navigation
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Surface
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
@@ -32,6 +45,7 @@ import androidx.navigation.NavType
 import androidx.navigation.navArgument
 import com.soundscape.app.core.domain.model.MediaImageRequest
 import com.soundscape.app.core.domain.model.MediaObjectType
+import com.soundscape.app.core.domain.model.TrackAvailability
 import com.soundscape.app.core.domain.repository.SearchCategory
 import com.soundscape.app.presentation.search.GlobalSearchScreen
 import com.soundscape.app.presentation.search.GlobalSearchViewModel
@@ -39,16 +53,22 @@ import com.soundscape.app.BuildConfig
 import com.soundscape.app.core.designsystem.ui.components.SoundScapeButton
 import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTheme
 import com.soundscape.app.media.CityPhoto
+import com.soundscape.app.device.DiscoveryPlayback
+import com.soundscape.app.playback.HomePlaybackBar
 import com.soundscape.app.playback.PlaybackBar
 import com.soundscape.app.playback.PlaybackViewModel
 import com.soundscape.app.presentation.R
 import com.soundscape.app.presentation.home.HomeScreen
 import com.soundscape.app.presentation.home.HomeAction
+import com.soundscape.app.presentation.home.HomeFeed
+import com.soundscape.app.presentation.home.HomeLayout
+import com.soundscape.app.presentation.home.HomeRecording
 import com.soundscape.app.presentation.home.HomeViewModel
 import androidx.compose.runtime.State
 import com.soundscape.app.core.domain.model.MapPlaceKind
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.launch
 
 private const val SEARCH_ROUTE = "search/{origin}"
 
@@ -60,7 +80,7 @@ fun SoundScapeNavHost(
     consumePlace: () -> Unit = {},
 ) {
     SoundScapeNavHost(
-        homeContent = { HomeRoute(it, imageLoader) },
+        homeContent = { HomeRoute(it, imageLoader, offline) },
         imageLoader = imageLoader,
         offline = offline,
         mapTilerKey = BuildConfig.MAPTILER_API_KEY,
@@ -85,19 +105,24 @@ internal fun SoundScapeNavHost(
     val entry by controller.currentBackStackEntryAsState()
     NavigateFromNotification(controller, placeRequest?.value, consumePlace)
     val snackbar = remember { SnackbarHostState() }
+    val layout = currentHomeLayout()
     val playlistFailure = stringResource(com.soundscape.app.R.string.playback_playlist_unavailable)
     LaunchedEffect(playback, playlistFailure) {
         playback?.playlistFailures?.collect { snackbar.showSnackbar(playlistFailure) }
     }
     var generatorChrome by remember { mutableStateOf(true) }
+    val onHome = entry?.destination?.route == AppDestination.Music.route
     Scaffold(
-        containerColor = SoundScapeTheme.colors.background,
+        containerColor = homeScaffoldColor(onHome, layout),
+        contentWindowInsets = if (onHome) {
+            WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+        } else ScaffoldDefaults.contentWindowInsets,
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
             Column {
-                if (playback != null) PlaybackBar(playback)
                 val route = entry?.destination?.route
-                if (showsBottomBar(route, generatorChrome)) {
+                if (route != AppDestination.Music.route && playback != null) PlaybackBar(playback)
+                if (route != AppDestination.Music.route && showsBottomBar(route, generatorChrome)) {
                     val selected = when (route) {
                         MAP_PLACE_ROUTE -> AppDestination.Map.route
                         SEARCH_ROUTE -> entry?.arguments?.getString("origin")
@@ -111,14 +136,12 @@ internal fun SoundScapeNavHost(
             }
         },
     ) { padding ->
-        NavHost(controller, startDestination = AppDestination.Music.route, modifier = Modifier.padding(padding)) {
+        val navigationModifier = Modifier.padding(padding).then(
+            if (onHome) Modifier.consumeWindowInsets(padding) else Modifier,
+        )
+        NavHost(controller, startDestination = AppDestination.Music.route, modifier = navigationModifier) {
             composable(AppDestination.Music.route) {
-                HomeWithNotices(snackbar, homeContent,
-                    openProfile = { controller.openProfileRoute(ProfileNavigation.Own) },
-                    openSearch = { controller.navigate("search/music") { launchSingleTop = true } },
-                    openGenerator = { controller.navigate(GENERATOR_ROUTE) { launchSingleTop = true } },
-                    playPlaylist = playback?.let { it::playPlaylist },
-                )
+                HomeDestination(controller, layout, playback, snackbar, homeContent)
             }
             installMapRoutes(controller, offline, mapTilerKey, playback)
             composable(AppDestination.Library.route) { PendingScreen(stringResource(R.string.nav_library)) {
@@ -208,48 +231,94 @@ internal fun PendingScreen(title: String, back: () -> Unit) {
 }
 
 @Composable
-private fun HomeRoute(onAction: (HomeAction) -> Unit, imageLoader: ImageLoader) {
+private fun HomeRoute(onAction: (HomeAction) -> Unit, imageLoader: ImageLoader, offline: Flow<Boolean>?) {
     val model: HomeViewModel = hiltViewModel()
     val state by model.state.collectAsStateWithLifecycle()
-    HomeScreen(state, model::retry, onAction) { cityId, modifier ->
-        CityPhoto(cityId, imageLoader, modifier)
+    val feedModel: HomeFeedViewModel = hiltViewModel()
+    val playlists by feedModel.playlists.collectAsStateWithLifecycle()
+    val account by feedModel.account.collectAsStateWithLifecycle()
+    val identity by feedModel.identity.collectAsStateWithLifecycle()
+    val recent by feedModel.recent.collectAsStateWithLifecycle()
+    val owner = account to identity
+    val isOffline = offline?.collectAsStateWithLifecycle(initialValue = false)?.value ?: false
+    val snackbar = remember { SnackbarHostState() }
+    val playRecording = rememberHomeRecordingAction(snackbar) { feedModel.owns(owner) }
+    val feed = HomeFeed(recent?.takeIf { it.first == owner }?.second, playlists, isOffline)
+    Box {
+        HomeScreen(state, { model.retry(); feedModel.retry() }, onAction,
+            feed = feed, layout = currentHomeLayout(),
+            playRecording = playRecording,
+            playlistCover = { playlistId, modifier ->
+                AsyncImage(MediaImageRequest(MediaObjectType.PLAYLIST, playlistId), null, imageLoader, modifier,
+                    contentScale = ContentScale.Crop)
+            },
+        ) { cityId, modifier ->
+            CityPhoto(cityId, imageLoader, modifier)
+        }
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
     }
 }
 
 @Composable
-private fun HomeWithNotices(
-    snackbar: SnackbarHostState,
-    homeContent: @Composable ((HomeAction) -> Unit) -> Unit,
-    openProfile: () -> Unit,
-    openSearch: () -> Unit,
-    openGenerator: () -> Unit,
-    playPlaylist: ((UUID) -> Unit)?,
-) {
-    var notice by remember { mutableStateOf<Int?>(null) }
-    homeContent { action ->
-        when (action) {
-            HomeAction.Profile -> openProfile()
-            HomeAction.Search -> openSearch()
-            HomeAction.CreatePlaylist -> openGenerator()
-            is HomeAction.City -> {
-                val id = action.playlistId
-                if (id != null && playPlaylist != null) playPlaylist(id) else notice = action.noticeResource()
+private fun rememberHomeRecordingAction(snackbar: SnackbarHostState, owns: () -> Boolean): (HomeRecording) -> Unit {
+    val player: DiscoveryPlayback = hiltViewModel()
+    val uriHandler = LocalUriHandler.current
+    val scope = rememberCoroutineScope()
+    val unavailable = stringResource(R.string.home_recording_unavailable)
+    val external = stringResource(R.string.home_recording_external_source)
+    val open = stringResource(R.string.home_open_external)
+    LaunchedEffect(player, unavailable) { player.failures.collect { snackbar.showSnackbar(unavailable) } }
+    return { recording ->
+        snackbar.currentSnackbarData?.dismiss()
+        scope.launch {
+            if (!owns()) return@launch
+            val track = recording.track
+            if (track == null) {
+                snackbar.showSnackbar(unavailable)
+            } else {
+                val confirmed = track.availability != TrackAvailability.EXTERNAL_ONLY ||
+                    snackbar.showSnackbar(external, actionLabel = open) == SnackbarResult.ActionPerformed
+                if (confirmed && owns()) player.play(track) { target ->
+                    if (owns()) runCatching { uriHandler.openUri(target.toString()) }
+                        .onFailure { scope.launch { snackbar.showSnackbar(unavailable) } }
+                }
             }
-        }
-    }
-    val message = notice?.let { stringResource(it) }
-    LaunchedEffect(message) {
-        if (message != null) {
-            snackbar.showSnackbar(message)
-            notice = null
         }
     }
 }
 
-internal fun HomeAction.noticeResource(): Int? = when (this) {
-    HomeAction.Profile -> null
-    HomeAction.Search -> R.string.home_search_unavailable
-    HomeAction.CreatePlaylist -> R.string.home_ai_unavailable
-    is HomeAction.City -> if (playlistId == null) R.string.home_city_no_playlist
-        else R.string.home_city_playlist_unavailable
+@Composable
+private fun HomeDestination(
+    controller: NavHostController,
+    layout: HomeLayout,
+    playback: PlaybackViewModel?,
+    snackbar: SnackbarHostState,
+    homeContent: @Composable ((HomeAction) -> Unit) -> Unit,
+) {
+    val favoriteError = stringResource(com.soundscape.app.R.string.home_favorite_error)
+    Surface(color = SoundScapeTheme.colors.surface) {
+        val padding = if (layout == HomeLayout.Portrait) Modifier else Modifier.navigationBarsPadding()
+        Row(padding.fillMaxSize()) {
+            if (layout != HomeLayout.Portrait) HomeNavigationRail(layout) { controller.goToTab(it.route) }
+            Column(Modifier.weight(1f)) {
+                Box(Modifier.weight(1f)) {
+                    homeContent { action -> controller.navigate(homeActionRoute(action)) { launchSingleTop = true } }
+                }
+                if (playback != null) HomePlaybackBar(playback, layout,
+                    signIn = { controller.openProfileRoute(ProfileNavigation.SignIn) },
+                    onError = { snackbar.showSnackbar(favoriteError) },
+                )
+                if (layout == HomeLayout.Portrait) {
+                    AppBottomBar(AppDestination.Music.route) { controller.goToTab(it.route) }
+                }
+            }
+        }
+    }
+}
+
+internal fun homeActionRoute(action: HomeAction): String = when (action) {
+    HomeAction.Profile -> ProfileNavigation.Own
+    HomeAction.Search -> "search/music"
+    HomeAction.CreatePlaylist -> GENERATOR_ROUTE
+    is HomeAction.City -> "map/place/${action.cityId}?targetKind=${MapPlaceKind.CITY.name}"
 }

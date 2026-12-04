@@ -10,10 +10,12 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.platform.app.InstrumentationRegistry
 import coil3.BitmapImage
 import coil3.ImageLoader
@@ -135,6 +137,7 @@ class EditorialMediaImagesTest {
                     }
                 }
             }
+            revealCities()
             val placeholder = photoPixel(noCover.id)
             assertEquals(0, server.requestCount)
             server.enqueue(MockResponse().setResponseCode(404))
@@ -178,6 +181,7 @@ class EditorialMediaImagesTest {
                     }
                 }
             }
+            revealCities()
             val row = compose.onNodeWithTag("home-city-list")
             row.performScrollToIndex(cities.lastIndex)
             row.performScrollToIndex(0)
@@ -188,6 +192,10 @@ class EditorialMediaImagesTest {
             compose.waitUntil(5_000) { photoPixel(first.id) == Color.RED }
             compose.onNodeWithText(first.title).assertIsDisplayed()
         }
+    }
+
+    private fun revealCities() {
+        compose.onNodeWithTag("home-feed").performScrollToNode(hasTestTag("home-city-list"))
     }
 
     private fun city(index: Int) = MapPlace(

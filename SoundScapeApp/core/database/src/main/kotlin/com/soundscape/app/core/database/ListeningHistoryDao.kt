@@ -31,6 +31,11 @@ interface ListeningHistoryDao {
         ORDER BY playedAt DESC, id DESC LIMIT :limit OFFSET :offset""")
     suspend fun list(scope: String, limit: Int, offset: Int): List<ListeningEventEntity>
 
+    /** Observes one entry per recording, ordered by that recording's latest playback start. */
+    @Query("""SELECT trackId FROM listening_events WHERE scope = :scope
+        GROUP BY trackId ORDER BY MAX(playedAt) DESC, trackId DESC LIMIT :limit""")
+    fun recentTracks(scope: String, limit: Int): Flow<List<String>>
+
     /** Checks opt-out in the same SQLite statement that writes the event. */
     @Query(
         """INSERT OR IGNORE INTO listening_events(scope, id, trackId, playedAt)

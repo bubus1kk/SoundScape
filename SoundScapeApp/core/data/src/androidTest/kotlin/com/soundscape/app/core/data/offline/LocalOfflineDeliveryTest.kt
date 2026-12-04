@@ -33,6 +33,7 @@ import com.soundscape.app.core.domain.model.GeoPoint
 import com.soundscape.app.core.domain.model.JourneyInput
 import com.soundscape.app.core.domain.model.JourneyStop
 import com.soundscape.app.core.domain.model.JourneyStopKind
+import com.soundscape.app.core.domain.model.ListeningEvent
 import com.soundscape.app.core.domain.model.LocalAccountScope
 import com.soundscape.app.core.domain.model.LocalContentInput
 import com.soundscape.app.core.domain.model.PlaylistInput
@@ -75,8 +76,12 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -99,6 +104,38 @@ private const val LOCAL_PORT = 56421
 
 /** Opt-in test against the isolated AVD gateway and its independent Supabase accounts. */
 class LocalOfflineDeliveryTest {
+    @Test
+    fun recentRecordingsAreDistinctReactiveAndScopedToTheCurrentPartition() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val database = Room.inMemoryDatabaseBuilder(context, SoundScapeDatabase::class.java).build()
+        try {
+            val repository = RoomListeningHistory(database.listeningHistoryDao())
+            val account = LocalAccountScope.Account(UUID.randomUUID())
+            val first = UUID.randomUUID()
+            val second = UUID.randomUUID()
+            val guest = UUID.randomUUID()
+            suspend fun record(scope: LocalAccountScope, track: UUID, time: Long) {
+                repository.record(scope, ListeningEvent(UUID.randomUUID(), track, Instant.ofEpochMilli(time)))
+            }
+            record(account, first, 1)
+            record(account, second, 2)
+            record(LocalAccountScope.Guest, guest, 4)
+            val initial = CompletableDeferred<DomainResult<List<UUID>>>()
+            val observed = async {
+                withTimeout(5_000) {
+                    repository.recentTracks(account, 2)
+                        .onEach { initial.complete(it) }.drop(1).first()
+                }
+            }
+            assertEquals(DomainResult.Success(listOf(second, first)), withTimeout(5_000) { initial.await() })
+            record(account, first, 3)
+            assertEquals(DomainResult.Success(listOf(first, second)), observed.await())
+            assertEquals(DomainResult.Success(listOf(guest)), repository.recentTracks(LocalAccountScope.Guest, 2).first())
+        } finally {
+            database.close()
+        }
+    }
+
     private val arguments = InstrumentationRegistry.getArguments()
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val name = "real-offline-${UUID.randomUUID()}.db"

@@ -79,7 +79,7 @@ private fun PlaybackAction(state: PlaybackState, model: PlaybackViewModel) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PlaybackQueueSheet(state: PlaybackState, model: PlaybackViewModel, close: () -> Unit) {
+internal fun PlaybackQueueSheet(state: PlaybackState, model: PlaybackViewModel, close: () -> Unit) {
     val queue = state.queue
     val entriesById = queue.entries.associateBy { it.id }
     val ordered = queue.shuffleOrder?.map(entriesById::getValue) ?: queue.entries
@@ -147,7 +147,7 @@ private fun QueueControls(state: PlaybackState, model: PlaybackViewModel) {
     }
 }
 
-private fun PlaybackState.message() = when (status) {
+internal fun PlaybackState.message() = when (status) {
     PlaybackStatus.BUFFERING -> R.string.playback_loading
     PlaybackStatus.ENDED -> R.string.playback_finished
     PlaybackStatus.FAILED -> when (issue) {

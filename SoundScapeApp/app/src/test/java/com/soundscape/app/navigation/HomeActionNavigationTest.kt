@@ -1,10 +1,8 @@
 package com.soundscape.app.navigation
 
-import com.soundscape.app.presentation.R
 import com.soundscape.app.presentation.home.HomeAction
 import java.util.UUID
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Test
 
 class HomeActionNavigationTest {
@@ -12,19 +10,16 @@ class HomeActionNavigationTest {
     private val playlistId = UUID.fromString("22222222-2222-4222-8222-222222222222")
 
     @Test
-    fun cityWithPlaylistGetsNoticeAboutViewingPlaylists() {
-        assertEquals(R.string.home_city_playlist_unavailable, HomeAction.City(cityId, playlistId).noticeResource())
+    fun cityUsesExactCityIdRegardlessOfItsPlaylist() {
+        val route = "map/place/$cityId?targetKind=CITY"
+        assertEquals(route, homeActionRoute(HomeAction.City(cityId, playlistId)))
+        assertEquals(route, homeActionRoute(HomeAction.City(cityId, null)))
     }
 
     @Test
-    fun cityWithoutPlaylistGetsNoticeAboutMissingPlaylist() {
-        assertEquals(R.string.home_city_no_playlist, HomeAction.City(cityId, null).noticeResource())
-    }
-
-    @Test
-    fun unavailableFeaturesHaveSpecificNotices() {
-        assertNull(HomeAction.Profile.noticeResource())
-        assertEquals(R.string.home_search_unavailable, HomeAction.Search.noticeResource())
-        assertEquals(R.string.home_ai_unavailable, HomeAction.CreatePlaylist.noticeResource())
+    fun homeActionsUseExistingDestinations() {
+        assertEquals(ProfileNavigation.Own, homeActionRoute(HomeAction.Profile))
+        assertEquals("search/music", homeActionRoute(HomeAction.Search))
+        assertEquals(GENERATOR_ROUTE, homeActionRoute(HomeAction.CreatePlaylist))
     }
 }
