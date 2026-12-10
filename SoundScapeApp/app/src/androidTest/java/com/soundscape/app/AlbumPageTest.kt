@@ -12,11 +12,16 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -32,6 +37,7 @@ import com.soundscape.app.navigation.AppBottomBar
 import com.soundscape.app.navigation.AppDestination
 import java.io.File
 import java.util.UUID
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -43,9 +49,17 @@ class AlbumPageTest {
     fun populatedAlbumKeepsTheGivenTrackOrderAndReturnsToOrigin() {
         show(album.copy(tracks = listOf(AlbumTrack("Начало", "Исполнитель", "3:18"),
             AlbumTrack("Финал", "Исполнитель", "4:02"))))
-        compose.onNodeWithText("Начало").assertIsDisplayed()
-        compose.onNodeWithText("Финал").assertIsDisplayed()
         capture("content")
+        val albumList = compose.onNode(hasScrollToIndexAction())
+        val firstTrack = compose.onNodeWithText("Начало")
+        val secondTrack = compose.onNodeWithText("Финал")
+        albumList.performScrollToNode(hasText("Финал"))
+        firstTrack.assertIsDisplayed()
+        secondTrack.assertIsDisplayed()
+        assertTrue(
+            "Начало должно быть выше Финала",
+            firstTrack.getUnclippedBoundsInRoot().top < secondTrack.getUnclippedBoundsInRoot().top,
+        )
         compose.onNodeWithContentDescription("Назад").performClick()
         compose.onNodeWithText("Тестовый каталог").assertIsDisplayed()
     }
@@ -53,10 +67,13 @@ class AlbumPageTest {
     @Test
     fun emptyAlbumShowsUnavailableTracksAndDisabledPlayback() {
         show(album.copy(releaseMetadata = "Альбом · 2025"))
-        compose.onNodeWithText("Композиции недоступны").assertIsDisplayed()
+        capture("empty")
+        val albumList = compose.onNode(hasScrollToIndexAction())
+        albumList.performScrollToNode(hasContentDescription("Воспроизвести альбом"))
         compose.onNodeWithContentDescription("Воспроизвести альбом").assertIsNotEnabled()
         compose.onNodeWithContentDescription("Сохранить альбом").assertIsNotEnabled()
-        capture("empty")
+        albumList.performScrollToNode(hasText("Композиции недоступны"))
+        compose.onNodeWithText("Композиции недоступны").assertIsDisplayed()
     }
 
     private fun show(data: AlbumUi) {
