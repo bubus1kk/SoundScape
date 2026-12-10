@@ -1,0 +1,10 @@
+<resources>
+    <string name="artist_page_back">Назад</string>
+    <string name="artist_page_unavailable">Страница исполнителя недоступна</string>
+    <string name="artist_page_tracks">Популярные треки</string>
+    <string name="artist_page_tracks_empty">Популярные треки пока недоступны</string>
+    <string name="artist_page_albums">Альбомы</string>
+    <string name="artist_page_albums_empty">Альбомы пока недоступны</string>
+    <string name="artist_page_shuffle">Перемешать треки исполнителя</string>
+    <string name="artist_page_play">Воспроизвести треки исполнителя</string>
+</resources>

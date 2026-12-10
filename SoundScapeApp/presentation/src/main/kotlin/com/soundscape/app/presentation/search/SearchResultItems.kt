@@ -233,7 +233,7 @@ private fun SearchResult(
 ) {
     val spacing = SoundScapeTheme.spacing
     val colors = SoundScapeTheme.colors
-    val opens = hit.category == SearchCategory.USER ||
+    val opens = hit.category in setOf(SearchCategory.USER, SearchCategory.ARTIST) ||
         (hit.category == SearchCategory.PLACE && hit.placeKind == SearchPlaceKind.PLACE)
     Surface(shape = MaterialTheme.shapes.small, color = colors.surface) {
         Row(

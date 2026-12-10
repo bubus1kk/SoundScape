@@ -37,6 +37,7 @@ import kotlinx.coroutines.flow.Flow
 
 internal fun routeOwnsTabChrome(route: String?) = route in setOf(
     AppDestination.Music.route, AppDestination.Library.route, PLAYLIST_VIEWER_ROUTE, PLAYLIST_EDITOR_ROUTE,
+    ARTIST_PAGE_ROUTE,
 )
 
 @Composable

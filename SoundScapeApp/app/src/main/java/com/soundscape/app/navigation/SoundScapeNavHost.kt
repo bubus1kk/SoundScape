@@ -148,6 +148,7 @@ internal fun SoundScapeNavHost(
                 }
                 installPlaylistScreens(controller, layout, playback, offline, imageLoader, snackbar)
                 installFullPlayer(controller, playback, layout, offline, snackbar)
+                installArtistPage(controller, playback, layout, snackbar)
                 installWorkshopRoutes(controller, offline, generatorChrome = { generatorChrome = it },
                     playTracks = playback?.let { it::play })
                 installProfileRoutes(controller, imageLoader, personalContent)
@@ -196,6 +197,7 @@ private fun SearchRoute(
                 SearchCategory.USER -> controller.openProfileRoute(ProfileNavigation.public(hit.id))
                 SearchCategory.PLACE -> controller.navigate("map/place/${hit.id}") { launchSingleTop = true }
                 SearchCategory.PLAYLIST -> controller.navigate(playlistViewerRoute(hit.id, origin))
+                SearchCategory.ARTIST -> controller.openArtist(hit)
                 else -> Unit
             }
         },
