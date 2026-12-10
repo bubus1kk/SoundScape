@@ -9,9 +9,11 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasTestTag
 import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTheme
 import com.soundscape.app.core.domain.model.DomainError
 import com.soundscape.app.core.domain.model.DomainResult
@@ -180,7 +182,8 @@ class HomeScreenTest {
         compose.onNodeWithText(text(PresentationR.string.home_music_available_offline)).assertIsDisplayed()
         compose.onNodeWithText(text(PresentationR.string.settings_retry)).assertDoesNotExist()
         capture("fixture-offline-with-cache")
-        scrollTo(city.title)
+        compose.onNodeWithTag("home-feed").performScrollToNode(hasTestTag("home-city-list"))
+        compose.onNodeWithTag("home-city-list").performScrollTo()
         compose.onNodeWithText(city.title).assertIsDisplayed()
     }
 

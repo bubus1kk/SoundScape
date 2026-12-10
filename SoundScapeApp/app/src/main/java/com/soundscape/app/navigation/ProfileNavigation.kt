@@ -113,8 +113,11 @@ internal fun NavGraphBuilder.installProfileRoutes(
 
 private fun NavHostController.openProfileSection(section: ProfileSection) =
     openProfileRoute(
-        if (section == ProfileSection.Library) AppDestination.Library.route
-        else ProfileNavigation.section(section.name),
+        when (section) {
+            ProfileSection.Library -> AppDestination.Library.route
+            ProfileSection.History -> LISTENING_HISTORY_ROUTE
+            else -> ProfileNavigation.section(section.name)
+        },
     )
 
 internal fun NavHostController.openProfileRoute(route: String) {

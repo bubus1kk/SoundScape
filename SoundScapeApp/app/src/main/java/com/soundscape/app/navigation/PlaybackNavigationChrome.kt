@@ -1,16 +1,21 @@
 package com.soundscape.app.navigation
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.res.stringResource
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
+import com.soundscape.app.R
 import com.soundscape.app.playback.HomeFavoriteViewModel
+import com.soundscape.app.playback.HomePlaybackBar
 import com.soundscape.app.playback.LocalOpenFullPlayer
 import com.soundscape.app.playback.LocalPlaybackFavorite
 import com.soundscape.app.playback.PlaybackBar
 import com.soundscape.app.playback.PlaybackViewModel
+import com.soundscape.app.presentation.home.HomeLayout
 
 @Composable
 internal fun PlaybackUiBindings(
@@ -27,15 +32,25 @@ internal fun PlaybackUiBindings(
 @Composable
 internal fun DefaultBottomChrome(
     entry: NavBackStackEntry?, playback: PlaybackViewModel?, generatorChrome: Boolean, controller: NavHostController,
+    layout: HomeLayout, snackbar: SnackbarHostState,
 ) {
     Column {
-        if (playback != null) PlaybackBar(playback)
         val route = entry?.destination?.route
+        if (playback != null) {
+            if (route == LISTENING_HISTORY_ROUTE) {
+                val failure = stringResource(R.string.home_favorite_error)
+                HomePlaybackBar(playback, layout, { controller.openProfileRoute(ProfileNavigation.SignIn) }) {
+                    snackbar.showSnackbar(failure)
+                }
+            } else {
+                PlaybackBar(playback)
+            }
+        }
         if (showsBottomBar(route, generatorChrome)) {
             val selected = when (route) {
                 MAP_PLACE_ROUTE -> AppDestination.Map.route
                 SEARCH_ROUTE -> entry?.arguments?.getString("origin")
-                GENERATOR_ROUTE, GENERATION_RESULT_ROUTE -> AppDestination.Music.route
+                GENERATOR_ROUTE, GENERATION_RESULT_ROUTE, LISTENING_HISTORY_ROUTE -> AppDestination.Music.route
                 else -> if (route?.startsWith("profile") == true) AppDestination.Library.route else route
             }
             AppBottomBar(selected, personalProfile = route == ProfileNavigation.Own) { destination ->
@@ -48,5 +63,6 @@ internal fun DefaultBottomChrome(
 private fun showsBottomBar(route: String?, generatorChrome: Boolean): Boolean = when (route) {
     ProfileNavigation.Edit, ProfileNavigation.SignIn -> false
     GENERATOR_ROUTE -> generatorChrome
+    LISTENING_HISTORY_ROUTE -> true
     else -> route?.startsWith(SETTINGS_ROUTE_PREFIX) != true
 }

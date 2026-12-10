@@ -128,7 +128,7 @@ internal fun SoundScapeNavHost(
             } else ScaffoldDefaults.contentWindowInsets,
             snackbarHost = { SnackbarHost(snackbar) },
             bottomBar = {
-                if (!ownsTabChrome) DefaultBottomChrome(entry, playback, generatorChrome, controller)
+                if (!ownsTabChrome) DefaultBottomChrome(entry, playback, generatorChrome, controller, layout, snackbar)
             },
         ) { padding ->
             val navigationModifier = Modifier.padding(padding).then(

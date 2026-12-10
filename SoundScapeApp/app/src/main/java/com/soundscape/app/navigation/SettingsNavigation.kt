@@ -44,7 +44,7 @@ internal fun NavGraphBuilder.installSettingsRoutes(controller: NavHostController
                     preset = model::setPreset,
                     dynamic = model::setDynamicColor,
                     offlineData = { controller.navigate("settings/offline-data") { launchSingleTop = true } },
-                    history = { controller.navigate("settings/listening-history") { launchSingleTop = true } },
+                    history = { controller.navigate(LISTENING_HISTORY_ROUTE) { launchSingleTop = true } },
                     downloads = {
                         downloadsFailed = try {
                             context.startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS))
@@ -72,5 +72,5 @@ internal fun NavGraphBuilder.installSettingsRoutes(controller: NavHostController
         )
     }
     composable("settings/offline-diary") { OfflineDiaryRoute { controller.popBackStack() } }
-    composable("settings/listening-history") { ListeningHistoryRoute { controller.popBackStack() } }
+    composable(LISTENING_HISTORY_ROUTE) { ListeningHistoryRoute { controller.popBackStack() } }
 }
