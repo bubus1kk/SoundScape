@@ -16,6 +16,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
@@ -43,6 +44,7 @@ internal fun routeOwnsTabChrome(route: String?) = route in setOf(
 @Composable
 internal fun LibraryDestination(
     controller: NavHostController,
+    entry: NavBackStackEntry,
     layout: HomeLayout,
     playback: PlaybackViewModel?,
     snackbar: SnackbarHostState,
@@ -65,7 +67,7 @@ internal fun LibraryDestination(
     val failed = stringResource(R.string.library_action_failed)
     val play = libraryPlayback(playback, snackbar, failed)
     val editor = libraryEditorNavigation(controller, model, owner)
-    RefreshEditedLibrary(controller, model, owner)
+    RefreshEditedLibrary(entry, model, owner)
     LaunchedEffect(model, failed) { model.failures.collect { snackbar.showSnackbar(failed) } }
     SyncLibraryFavorite(model, state)
     val actions = LibraryActions(
@@ -105,8 +107,7 @@ private fun libraryEditorNavigation(
 }
 
 @Composable
-private fun RefreshEditedLibrary(controller: NavHostController, model: LibraryViewModel, owner: LibraryOwner?) {
-    val entry = controller.getBackStackEntry(AppDestination.Library.route)
+private fun RefreshEditedLibrary(entry: NavBackStackEntry, model: LibraryViewModel, owner: LibraryOwner?) {
     LaunchedEffect(entry, model, owner) {
         entry.savedStateHandle.getStateFlow(PLAYLIST_EDITOR_RESULT, false).collect { saved ->
             if (saved && owner != null && model.owns(owner)) {

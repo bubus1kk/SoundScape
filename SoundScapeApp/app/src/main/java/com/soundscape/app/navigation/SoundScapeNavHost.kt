@@ -139,8 +139,9 @@ internal fun SoundScapeNavHost(
                     HomeDestination(controller, layout, playback, snackbar, homeContent)
                 }
                 installMapRoutes(controller, offline, mapTilerKey, playback)
-                composable(AppDestination.Library.route) {
-                    LibraryDestination(controller, layout, playback, snackbar, offline, imageLoader, libraryContent)
+                composable(AppDestination.Library.route) { libraryEntry ->
+                    LibraryDestination(controller, libraryEntry, layout, playback, snackbar, offline,
+                        imageLoader, libraryContent)
                 }
                 composable(SEARCH_ROUTE, arguments = listOf(navArgument("origin") { type = NavType.StringType })) {
                     SearchRoute(controller, imageLoader, offline, playback,

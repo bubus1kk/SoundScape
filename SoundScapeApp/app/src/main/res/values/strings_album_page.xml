@@ -1,0 +1,24 @@
+<resources>
+    <string name="album_title">Альбом</string>
+    <string name="album_back">Назад</string>
+    <string name="album_actions">Действия с альбомом</string>
+    <string name="album_tracks">Композиции</string>
+    <string name="album_play">Воспроизвести альбом</string>
+    <string name="album_shuffle">Перемешать композиции</string>
+    <string name="album_share">Поделиться альбомом</string>
+    <string name="album_save">Сохранить альбом</string>
+    <string name="album_track_actions">Действия с композицией</string>
+    <string name="album_empty">Композиции недоступны</string>
+    <string name="album_empty_detail">В этом альбоме пока нет доступных записей каталога.</string>
+    <string name="album_unavailable">Данные альбома недоступны</string>
+    <string name="album_unavailable_detail">Каталог пока не предоставляет данные об альбоме.</string>
+    <string name="album_error">Не удалось загрузить альбом</string>
+    <string name="album_error_detail">Не получилось получить информацию об альбоме. Попробуй ещё раз.</string>
+    <string name="album_loading">Загрузка альбома</string>
+    <string name="album_offline">Нет подключения к интернету</string>
+    <string name="album_offline_detail">Подключись к интернету, чтобы открыть альбом.</string>
+    <string name="album_refreshing">Обновляем данные альбома…</string>
+    <string name="album_refresh_failed">Не удалось обновить альбом. Сохранённые данные остаются на экране.</string>
+    <string name="album_cached">Без интернета. Показаны сохранённые данные.</string>
+    <string name="album_retry">Повторить</string>
+</resources>

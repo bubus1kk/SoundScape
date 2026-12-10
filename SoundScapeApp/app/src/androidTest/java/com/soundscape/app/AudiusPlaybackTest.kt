@@ -695,10 +695,10 @@ class AudiusPlaybackTest {
     }
 }
 
-internal fun writePcmFixture(file: File) {
+internal fun writePcmFixture(file: File, durationSeconds: Int = 8) {
     val sampleRate = 16_000
     val bytesPerSample = 2
-    val dataSize = sampleRate * bytesPerSample * 8
+    val dataSize = sampleRate * bytesPerSample * durationSeconds
     val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN).apply {
         put("RIFF".encodeToByteArray())
         putInt(dataSize + 36)

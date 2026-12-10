@@ -124,7 +124,7 @@ class GlobalSearchScreenTest {
 
     private fun scrollTo(label: String): SemanticsNodeInteraction {
         compose.onNodeWithTag("global-search-list").performScrollToNode(hasText(label))
-        return compose.onNodeWithText(label).assertIsDisplayed()
+        return compose.onNodeWithText(label).performScrollTo().assertIsDisplayed()
     }
 
     private fun waitForTrack(model: GlobalSearchViewModel, id: UUID) {

@@ -5,11 +5,13 @@ import android.content.Context
 import android.content.Intent
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import com.soundscape.app.core.domain.model.PlaybackQueue
@@ -36,7 +38,7 @@ class HomePlaybackScreenTest {
         val context = instrumentation.targetContext
         val audio = File.createTempFile("ss01-player-", ".wav", context.cacheDir)
         try {
-            writePcmFixture(audio)
+            writePcmFixture(audio, durationSeconds = 60)
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                 lateinit var coordinator: PlaybackCoordinator
                 scenario.onActivity { coordinator = it.playbackCoordinator }
@@ -60,8 +62,11 @@ class HomePlaybackScreenTest {
                     compose.onNodeWithTag("home-mini-player").assertIsDisplayed()
                     compose.onNodeWithText(context.getString(R.string.playback_track)).performClick()
                     compose.onNodeWithTag("full-player").assertIsDisplayed()
-                    compose.onNodeWithContentDescription(context.getString(R.string.playback_queue)).performClick()
-                    compose.onNodeWithText(context.getString(R.string.full_player_queue_now)).assertIsDisplayed()
+                    compose.onNodeWithContentDescription(context.getString(R.string.playback_queue))
+                        .performScrollTo().assertIsDisplayed().performClick()
+                    val nowPlaying = compose.onNodeWithText(context.getString(R.string.full_player_queue_now))
+                    compose.waitUntil(5_000) { nowPlaying.isDisplayed() }
+                    nowPlaying.assertIsDisplayed()
                 } finally {
                     try {
                         runBlocking { coordinator.restore(PlaybackQueue(), Duration.ZERO) }

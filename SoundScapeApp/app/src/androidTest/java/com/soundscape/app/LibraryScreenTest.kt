@@ -1,6 +1,9 @@
 package com.soundscape.app
 
 import android.graphics.Bitmap
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
+import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
@@ -10,11 +13,13 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTheme
 import com.soundscape.app.core.domain.model.DomainError
@@ -40,7 +45,7 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class LibraryScreenTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     @Test fun guestCanEnterExistingSignInWithoutSeeingCollections() {
         var signIns = 0
@@ -130,12 +135,23 @@ class LibraryScreenTest {
         val layout = if (InstrumentationRegistry.getArguments().getString("ss02Layout") == "Tablet") {
             HomeLayout.Tablet
         } else HomeLayout.Landscape
+        if (layout == HomeLayout.Landscape) {
+            compose.activityRule.scenario.onActivity {
+                it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            }
+            compose.waitUntil(5_000) {
+                compose.activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+            }
+        }
         val played = mutableListOf<UUID>()
         show(state, actions(play = { played += it.id }), layout)
 
+        val feed = compose.onNodeWithTag("library-feed")
+        feed.performScrollToNode(hasText("Избранные треки"))
         compose.onNodeWithText("Избранные треки").assertIsDisplayed()
         capture("fixture-" + layout.name.lowercase())
         compose.onNodeWithText("Избранные треки").performClick()
+        feed.performScrollToNode(hasText(track.title))
         compose.onNodeWithText(track.title).assertIsDisplayed()
         compose.runOnIdle { assertEquals(emptyList<UUID>(), played) }
         compose.onNodeWithContentDescription("Воспроизвести «${track.title}»").performClick()

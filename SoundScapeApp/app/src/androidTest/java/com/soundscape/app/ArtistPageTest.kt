@@ -14,11 +14,13 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -61,7 +63,7 @@ class ArtistPageTest {
         compose.onNodeWithText("Поиск").performClick()
         compose.onNodeWithText(hit.title).assertIsDisplayed()
         compose.onNodeWithText("Популярные треки пока недоступны").assertIsDisplayed()
-        compose.onNodeWithText("Альбомы пока недоступны").assertIsDisplayed()
+        compose.onNodeWithText("Альбомы пока недоступны").performScrollTo().assertIsDisplayed()
         compose.onNodeWithContentDescription("Воспроизвести треки исполнителя").assertIsNotEnabled()
         if (screenshot != null) {
             compose.waitForIdle()
@@ -70,7 +72,9 @@ class ArtistPageTest {
                 check(compose.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, output))
             }
         }
-        compose.onNodeWithContentDescription("Назад").performClick()
-        compose.onNodeWithText("Поиск").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Назад").performScrollTo().performClick()
+        val search = compose.onNodeWithText("Поиск")
+        compose.waitUntil(5_000) { search.isDisplayed() }
+        search.assertIsDisplayed()
     }
 }

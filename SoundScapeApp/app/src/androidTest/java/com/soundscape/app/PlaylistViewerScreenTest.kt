@@ -19,6 +19,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -140,7 +141,9 @@ class PlaylistViewerScreenTest {
         compose.onNodeWithContentDescription("Воспроизвести").assertIsNotEnabled()
         compose.onNodeWithContentDescription("Перемешать").assertIsNotEnabled()
         capture("external-only")
-        compose.onNodeWithContentDescription("Открыть внешний источник").performClick()
+        val openSource = "Открыть внешний источник"
+        compose.onNodeWithTag("playlist-viewer-list").performScrollToNode(hasContentDescription(openSource))
+        compose.onNodeWithContentDescription(openSource).assertIsDisplayed().performClick()
         compose.onNodeWithContentDescription("Действия с треком «Повтор»").performClick()
         compose.onNodeWithText("Воспроизвести следующим").assertIsNotEnabled()
         compose.onNodeWithText("Добавить в очередь").assertIsNotEnabled()
