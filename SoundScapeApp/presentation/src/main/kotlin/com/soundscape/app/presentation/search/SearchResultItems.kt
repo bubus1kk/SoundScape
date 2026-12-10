@@ -274,7 +274,7 @@ private fun SearchResult(
             }
             SearchPlaybackAction(hit, playback, actions)
             if (hit.category == SearchCategory.PLAYLIST) {
-                TextButton({ openResult(hit) }) { Text(stringResource(R.string.search_play_track)) }
+                TextButton({ openResult(hit) }) { Text(stringResource(R.string.playlist_viewer_open)) }
             }
             if (opens) SearchIcon(R.drawable.ic_chevron_right)
         }

@@ -23,6 +23,9 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTheme
 import com.soundscape.app.navigation.SoundScapeNavHost
+import com.soundscape.app.navigation.PlaylistLinkRequest
+import com.soundscape.app.navigation.PlaylistLinkStore
+import com.soundscape.app.navigation.parsePlaylistLink
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import coil3.ImageLoader
 import com.soundscape.app.core.domain.repository.ProfileSession
@@ -46,12 +49,25 @@ class MainActivity : ComponentActivity() {
     @Inject internal lateinit var playbackConnection: PlaybackConnection
     @Inject internal lateinit var playbackCoordinator: PlaybackCoordinator
     @Inject internal lateinit var deviceZones: DeviceZones
+    @Inject internal lateinit var playlistLinks: PlaylistLinkStore
     private val notificationPlace = mutableStateOf<Pair<UUID, MapPlaceKind>?>(null)
+    private val sharedPlaylist = mutableStateOf<PlaylistLinkRequest?>(null)
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         receivePlace(intent)
+        receivePlaylist(intent)
+    }
+
+    private fun receivePlaylist(intent: Intent) {
+        if (intent.action != Intent.ACTION_SEND || intent.type != "text/plain") return
+        val text = runCatching { intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString() }.getOrNull()
+        intent.removeExtra(Intent.EXTRA_TEXT)
+        intent.clipData = null
+        val link = text?.let(::parsePlaylistLink) ?: return
+        sharedPlaylist.value?.let { playlistLinks.take(it.key) }
+        sharedPlaylist.value = playlistLinks.store(link)
     }
 
     private fun receivePlace(intent: Intent) {
@@ -75,6 +91,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         receivePlace(intent)
+        receivePlaylist(intent)
         lifecycleScope.launch {
             profileSession.restore()
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -100,9 +117,11 @@ class MainActivity : ComponentActivity() {
                             isAppearanceLightNavigationBars = lightBars
                         }
                     }
-                    SoundScapeNavHost(imageLoader = imageLoader, offline = offline, placeRequest = notificationPlace) {
-                        notificationPlace.value = null
-                    }
+                    SoundScapeNavHost(
+                        imageLoader = imageLoader, offline = offline, placeRequest = notificationPlace,
+                        consumePlace = { notificationPlace.value = null },
+                        sharedPlaylist = sharedPlaylist, consumeShare = { sharedPlaylist.value = null },
+                    )
                 }
             }
         }

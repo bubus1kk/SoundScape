@@ -2,6 +2,7 @@ package com.soundscape.app.presentation.map
 
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -262,7 +263,9 @@ private fun MapSheetContent(title: String, close: () -> Unit, content: @Composab
 }
 
 @Composable
-internal fun MapPlaceCard(place: MapPlace, track: Track?, play: ((Track) -> Unit)?, close: () -> Unit) {
+internal fun MapPlaceCard(
+    place: MapPlace, track: Track?, play: ((Track) -> Unit)?, openPlaylist: (() -> Unit)?, close: () -> Unit,
+) {
     val spacing = SoundScapeTheme.spacing
     val colors = SoundScapeTheme.colors
     MapSheetContent(place.title, close) {
@@ -286,9 +289,16 @@ internal fun MapPlaceCard(place: MapPlace, track: Track?, play: ((Track) -> Unit
                 val seconds = (track.duration - minutes.minutes).inWholeSeconds
                 Text(stringResource(R.string.map_track_duration, minutes, seconds),
                     style = MaterialTheme.typography.bodySmall, color = colors.textMuted)
-            } else {
+            } else if (openPlaylist == null) {
                 val music = if (place.playlistId == null) R.string.map_card_no_playlist else R.string.map_card_playlist
                 Text(stringResource(music), style = MaterialTheme.typography.bodySmall, color = colors.textMuted)
+            }
+            if (openPlaylist != null) {
+                Box(Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClick = openPlaylist),
+                    contentAlignment = Alignment.CenterStart) {
+                    Text(stringResource(R.string.playlist_viewer_open), style = MaterialTheme.typography.bodySmall,
+                        color = colors.primary)
+                }
             }
         }
         if (track != null && play != null) {

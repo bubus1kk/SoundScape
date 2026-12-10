@@ -73,7 +73,9 @@ fun HomeScreen(
                         LandscapeMusic(feed, playRecording, playlistCover, retry, showRefreshBanner)
                     HomeSection.Recent -> HomeRecent(feed.recent, layout, playRecording)
                     HomeSection.Recommendations -> Box(Modifier.padding(top = if (wide) 0.dp else 12.dp)) {
-                        HomeRecommendations(feed, layout, playlistCover, retry, showRefreshBanner)
+                        HomeRecommendations(feed, layout, playlistCover, retry, showRefreshBanner) {
+                            onAction(HomeAction.OpenPlaylist(it))
+                        }
                     }
                     HomeSection.WideCreation -> HomeWideCreation(onAction, layout)
                     HomeSection.Cities -> HomeWorld(state, retry, onAction, cityPhoto, layout, showRefreshBanner)

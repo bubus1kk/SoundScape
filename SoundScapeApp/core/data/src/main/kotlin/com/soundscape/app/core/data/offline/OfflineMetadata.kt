@@ -32,7 +32,7 @@ class OfflineMetadata @Inject constructor(
         serializer: KSerializer<T>,
         retained: (T, UUID?) -> T?,
         fetch: suspend () -> DomainResult<T>,
-    ): DomainResult<T> {
+    ): RetainedRead<T> {
         session.restore()
         val account = session.accountId.value
         val signIn = session.signInIdentity.value
@@ -41,7 +41,7 @@ class OfflineMetadata @Inject constructor(
         val response = fetch()
         return commits.withLock {
             if (signIn != session.signInIdentity.value || account != session.accountId.value) {
-                return@withLock DomainResult.Failure(DomainError.Unauthenticated)
+                return@withLock RetainedRead(DomainResult.Failure(DomainError.Unauthenticated))
             }
             when (response) {
                 is DomainResult.Success -> {
@@ -53,7 +53,7 @@ class OfflineMetadata @Inject constructor(
                     if (allowed == null) {
                         invalidateRetainedKind(kind)
                     }
-                    response
+                    RetainedRead(response)
                 }
                 is DomainResult.Failure -> onFailure(response, scope, kind, address, serializer)
             }
@@ -66,19 +66,19 @@ class OfflineMetadata @Inject constructor(
         kind: String,
         address: String,
         serializer: KSerializer<T>,
-    ): DomainResult<T> = when (result.error) {
+    ): RetainedRead<T> = when (result.error) {
         DomainError.Forbidden, DomainError.NotFound -> {
             invalidateRetainedKind(kind)
-            result
+            RetainedRead(result)
         }
         DomainError.Network, DomainError.Timeout, DomainError.Server, is DomainError.RateLimited -> {
             val cached = offlineStorage {
                 dao.get(scope, kind, address)?.let { json.decodeFromString(serializer, it.payload) }
             }
             val content = (cached as? DomainResult.Success)?.value
-            if (content == null) result else DomainResult.Success(content)
+            if (content == null) RetainedRead(result) else RetainedRead(DomainResult.Success(content), result)
         }
-        else -> result
+        else -> RetainedRead(result)
     }
 
     internal suspend fun invalidate(kind: String) = commits.withLock { invalidateRetainedKind(kind) }
@@ -103,13 +103,18 @@ internal fun canRetain(owner: String, visibility: String, account: UUID?) =
     visibility == "PUBLIC" || (account != null && owner == account.toString() &&
         visibility in setOf("PRIVATE", "UNLISTED"))
 
+internal data class RetainedRead<out T>(
+    val result: DomainResult<T>,
+    val retainedAfter: DomainResult.Failure? = null,
+)
+
 internal suspend fun <T> OfflineMetadata?.retainedRead(
     kind: String,
     address: String,
     serializer: KSerializer<T>,
     retained: (T, UUID?) -> T?,
     fetch: suspend () -> DomainResult<T>,
-): DomainResult<T> = this?.read(kind, address, serializer, retained, fetch) ?: fetch()
+): DomainResult<T> = this?.read(kind, address, serializer, retained, fetch)?.result ?: fetch()
 
 internal suspend fun <T> DomainResult<T>.invalidateOnSuccess(cache: OfflineMetadata?, kind: String): DomainResult<T> {
     if (this is DomainResult.Success) cache?.invalidate(kind)

@@ -49,6 +49,10 @@ import com.soundscape.app.core.domain.model.LocalContentInput
 import com.soundscape.app.debug.OfflineAcceptanceResources
 import com.soundscape.app.navigation.SoundScapeNavHost
 import com.soundscape.app.presentation.home.HomeAction
+import com.soundscape.app.presentation.home.HomeLayout
+import com.soundscape.app.presentation.library.LibraryActions
+import com.soundscape.app.presentation.library.LibraryScreen
+import com.soundscape.app.presentation.library.LibraryState
 import com.soundscape.app.presentation.home.HomeScreen
 import com.soundscape.app.presentation.home.HomeUiState
 import com.soundscape.app.presentation.profile.PersonalProfileActions
@@ -189,6 +193,13 @@ class NavigationTest {
                         SideEffect { dispatch = onAction }
                         HomeScreen(HomeUiState.Empty(), {}, onAction)
                     },
+                    libraryContent = {
+                        LibraryScreen(
+                            LibraryState(), HomeLayout.Portrait, false,
+                            LibraryActions({}, {}, {}, {}, {}, {}, {}, { _, _ -> }),
+                            { _, _ -> }, playbackAvailable = false,
+                        )
+                    },
                     personalContent = { Text(text(PresentationR.string.profile_mine)) },
                 )
             }
@@ -207,7 +218,8 @@ class NavigationTest {
         compose.onNodeWithText("Свой плейлист с ИИ").assertIsDisplayed()
         compose.onNodeWithText("Моя медиатека").performClick()
         restoration.emulateSavedInstanceStateRestore()
-        compose.onNodeWithText(text(PresentationR.string.home_pending)).assertExists()
+        compose.onNodeWithTag("library-screen").assertExists()
+        compose.onNodeWithText(text(PresentationR.string.library_guest_title)).assertIsDisplayed()
         pressBack()
         compose.onNodeWithTag("home-feed").assertExists()
         compose.onNodeWithText("Карта").performClick()

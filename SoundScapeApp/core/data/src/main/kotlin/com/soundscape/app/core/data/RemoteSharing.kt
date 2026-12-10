@@ -21,6 +21,7 @@ import com.soundscape.app.core.domain.model.ShareKind
 import com.soundscape.app.core.domain.model.ShareLookup
 import com.soundscape.app.core.domain.model.ShareMetadata
 import com.soundscape.app.core.domain.model.ShareTarget
+import com.soundscape.app.core.domain.model.SharedPlaylist
 import com.soundscape.app.core.domain.model.SocialState
 import com.soundscape.app.core.domain.model.SocialTarget
 import com.soundscape.app.core.domain.model.Visibility
@@ -41,7 +42,10 @@ import java.time.Instant
 import java.util.UUID
 import javax.inject.Inject
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.intOrNull
 
 /** JSON-only sharing for existing API clients. */
 class RemoteShares @Inject constructor(
@@ -68,6 +72,11 @@ class RemoteShares @Inject constructor(
 
     override suspend fun open(lookup: ShareLookup): DomainResult<OpenedShare> =
         openProjection(lookup) { target, dto -> OpenedShare(target, dto.title, target.routePath()) }
+
+    override suspend fun openPlaylist(id: UUID, token: MediaShareToken): DomainResult<SharedPlaylist> =
+        openProjection(ShareLookup.Target(ShareTarget(ShareKind.PLAYLIST, id), token.value)) { target, dto ->
+            dto.toSharedPlaylist(target.id)
+        }
 
     internal suspend fun <T> openPhotos(
         target: ShareTarget, token: MediaShareToken, map: (List<UUID>) -> T,
@@ -96,7 +105,26 @@ class RemoteShares @Inject constructor(
     }
 }
 
+internal fun OpenedShareDto.toSharedPlaylist(id: UUID): SharedPlaylist {
+    val items = payload["items"] as? JsonArray ?: throw IllegalArgumentException("Missing playlist items")
+    require(items.size <= MAX_SHARED_PLAYLIST_ITEMS)
+    val ordered = items.map {
+        require(it is JsonObject)
+        val position = (it["position"] as? JsonPrimitive)?.intOrNull
+        val track = it["trackId"] as? JsonPrimitive
+        require(position != null && position > 0 && track?.isString == true)
+        position to track.content.toUuid()
+    }
+    require(ordered.map { it.first }.toSet().size == ordered.size)
+    val description = payload["description"]?.takeUnless { it is JsonNull }?.let {
+        require(it is JsonPrimitive && it.isString)
+        it.content
+    }
+    return SharedPlaylist(id, title, description, ordered.sortedBy { it.first }.map { it.second })
+}
+
 private val ShareTokenPattern = Regex("[a-zA-Z0-9_-]{32,256}")
+private const val MAX_SHARED_PLAYLIST_ITEMS = 100
 
 private fun ShareTarget.routePath() = "/share/${kind.name}/$id"
 

@@ -22,4 +22,9 @@ class HomeActionNavigationTest {
         assertEquals("search/music", homeActionRoute(HomeAction.Search))
         assertEquals(GENERATOR_ROUTE, homeActionRoute(HomeAction.CreatePlaylist))
     }
+
+    @Test
+    fun playlistCardNavigatesByExactUuidToTheViewer() {
+        assertEquals("playlist/$playlistId?origin=music", homeActionRoute(HomeAction.OpenPlaylist(playlistId)))
+    }
 }

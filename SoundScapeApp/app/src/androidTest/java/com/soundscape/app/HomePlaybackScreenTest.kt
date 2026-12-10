@@ -59,7 +59,9 @@ class HomePlaybackScreenTest {
                     scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
                     compose.onNodeWithTag("home-mini-player").assertIsDisplayed()
                     compose.onNodeWithText(context.getString(R.string.playback_track)).performClick()
-                    compose.onNodeWithText(context.getString(R.string.playback_shuffle_off)).assertIsDisplayed()
+                    compose.onNodeWithTag("full-player").assertIsDisplayed()
+                    compose.onNodeWithContentDescription(context.getString(R.string.playback_queue)).performClick()
+                    compose.onNodeWithText(context.getString(R.string.full_player_queue_now)).assertIsDisplayed()
                 } finally {
                     try {
                         runBlocking { coordinator.restore(PlaybackQueue(), Duration.ZERO) }

@@ -34,6 +34,7 @@ local.properties
 keystore.properties
 secrets.properties
 *.local.properties
+/supabase/.temp/
 .aws/
 .codex/
 .agents/

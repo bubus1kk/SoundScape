@@ -18,6 +18,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -42,6 +43,9 @@ import com.soundscape.app.presentation.R as PresentationR
 import com.soundscape.app.presentation.home.HomeLayout
 import java.util.UUID
 
+internal val LocalOpenFullPlayer = compositionLocalOf<(() -> Unit)?> { null }
+internal val LocalPlaybackFavorite = compositionLocalOf<HomeFavoriteViewModel?> { null }
+
 /** Global playback controls presented in the SS01 shell. */
 @Composable
 internal fun HomePlaybackBar(
@@ -51,6 +55,7 @@ internal fun HomePlaybackBar(
     onError: suspend () -> Unit,
 ) {
     val playback by model.state.collectAsStateWithLifecycle()
+    val openPlayer = LocalOpenFullPlayer.current
     var queueOpen by rememberSaveable { mutableStateOf(false) }
     val trackId = playback.queue.current?.trackId ?: return
     val metrics = layout.playbackMetrics()
@@ -58,7 +63,7 @@ internal fun HomePlaybackBar(
         Column(Modifier.fillMaxWidth().testTag("home-mini-player")) {
             Row(Modifier.fillMaxWidth().heightIn(min = metrics.rowHeight).padding(end = metrics.actionEnd),
                 verticalAlignment = Alignment.CenterVertically) {
-                HomePlayingTrack(playback, trackId, { queueOpen = true }, metrics, Modifier.weight(1f))
+                HomePlayingTrack(playback, trackId, openPlayer, { queueOpen = true }, metrics, Modifier.weight(1f))
                 HomeFavoriteButton(trackId, signIn, onError, metrics.heartSize)
                 HomePlaybackAction(playback, model, metrics.playSize)
             }
@@ -98,14 +103,17 @@ private fun HomeLayout.playbackMetrics(): HomePlaybackMetrics = when (this) {
 private fun HomePlayingTrack(
     state: PlaybackState,
     id: UUID,
-    open: () -> Unit,
+    openPlayer: (() -> Unit)?,
+    openQueue: () -> Unit,
     metrics: HomePlaybackMetrics,
     modifier: Modifier,
 ) {
     val colors = SoundScapeTheme.colors
     val track = state.tracks[id]
     Row(modifier.clickable(
-        role = Role.Button, onClickLabel = stringResource(R.string.playback_queue), onClick = open,
+        role = Role.Button,
+        onClickLabel = stringResource(if (openPlayer == null) R.string.playback_queue else R.string.full_player_open),
+        onClick = openPlayer ?: openQueue,
     )
         .padding(start = metrics.coverStart, end = 6.dp, top = 2.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically) {
@@ -127,8 +135,32 @@ private fun HomePlayingTrack(
 }
 
 @Composable
-private fun HomeFavoriteButton(track: UUID, signIn: () -> Unit, onError: suspend () -> Unit, size: Dp) {
-    val model: HomeFavoriteViewModel = hiltViewModel()
+internal fun HomeFavoriteButton(
+    track: UUID, signIn: () -> Unit, onError: suspend () -> Unit, size: Dp, fullPlayer: Boolean = false,
+) {
+    val model = LocalPlaybackFavorite.current ?: hiltViewModel<HomeFavoriteViewModel>()
+    val favorite = playbackFavoriteControl(model, track, signIn, onError)
+    val colors = SoundScapeTheme.colors
+    val tint = when {
+        !favorite.enabled -> colors.textMuted
+        favorite.selected || fullPlayer -> colors.primary
+        else -> colors.text
+    }
+    HomePlaybackButton(
+        if (favorite.selected && fullPlayer) PresentationR.drawable.ic_ss05_heart_filled
+        else PresentationR.drawable.ic_heart,
+        favorite.label, size, favorite.enabled, tint, favorite.toggle,
+    )
+}
+
+internal data class PlaybackFavoriteControl(val selected: Boolean, val enabled: Boolean, val toggle: () -> Unit) {
+    val label: Int get() = if (selected) R.string.home_unfavorite else R.string.home_favorite
+}
+
+@Composable
+internal fun playbackFavoriteControl(
+    model: HomeFavoriteViewModel, track: UUID, signIn: () -> Unit, onError: suspend () -> Unit,
+): PlaybackFavoriteControl {
     val account by model.account.collectAsStateWithLifecycle()
     val identity by model.identity.collectAsStateWithLifecycle()
     val favorite by model.state.collectAsStateWithLifecycle()
@@ -138,17 +170,9 @@ private fun HomeFavoriteButton(track: UUID, signIn: () -> Unit, onError: suspend
     LaunchedEffect(model, key) { model.select(key) }
     LaunchedEffect(model) { model.failures.collect { onError() } }
     val enabled = account == null || (confirmed != null && !confirmed.loading)
-    val colors = SoundScapeTheme.colors
-    val tint = when {
-        !enabled -> colors.textMuted
-        selected -> colors.primary
-        else -> colors.text
+    return PlaybackFavoriteControl(selected, enabled) {
+        if (account == null) signIn() else key?.let(model::toggle)
     }
-    HomePlaybackButton(
-        PresentationR.drawable.ic_heart,
-        if (selected) R.string.home_unfavorite else R.string.home_favorite,
-        size, enabled, tint,
-    ) { if (account == null) signIn() else key?.let(model::toggle) }
 }
 
 @Composable

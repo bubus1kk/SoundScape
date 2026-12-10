@@ -11,8 +11,15 @@ pluginManagement {
         gradlePluginPortal()
     }
 }
-plugins {
-    id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0"
+// GitHub Actions installs JDK 25 before starting Gradle.
+buildscript {
+    if (!providers.environmentVariable("GITHUB_ACTIONS").map(String::toBoolean).getOrElse(false)) {
+        repositories { gradlePluginPortal() }
+        dependencies { classpath("org.gradle.toolchains:foojay-resolver:1.0.0") }
+    }
+}
+if (!providers.environmentVariable("GITHUB_ACTIONS").map(String::toBoolean).getOrElse(false)) {
+    apply(plugin = "org.gradle.toolchains.foojay-resolver-convention")
 }
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)

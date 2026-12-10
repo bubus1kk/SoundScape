@@ -38,6 +38,7 @@ internal class HomeFavoriteViewModel @Inject constructor(
     private var request: Job? = null
 
     fun select(key: HomeFavoriteKey?) {
+        if (state.value.key == key) return
         request?.cancel()
         state.value = HomeFavorite(key)
         if (key != null) perform(key, null, null, notify = false)

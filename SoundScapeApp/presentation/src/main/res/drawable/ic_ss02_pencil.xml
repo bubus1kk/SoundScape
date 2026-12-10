@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Lucide pencil; vector paths from the SS02 Figma asset. See lucide_license.txt. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="22dp" android:height="22dp"
+    android:viewportWidth="22" android:viewportHeight="22">
+    <path
+        android:pathData="M19.4094 6.24435C19.8941 5.75982 20.1664 5.10261 20.1665 4.4173C20.1666 3.73198 19.8944 3.07471 19.4099 2.59006C18.9254 2.10541 18.2682 1.83308 17.5828 1.833C16.8975 1.83291 16.2403 2.10507 15.7556 2.5896L3.52177 14.8262C3.30894 15.0384 3.15154 15.2997 3.06344 15.587L1.85252 19.5763C1.82883 19.6556 1.82704 19.7398 1.84735 19.82C1.86765 19.9003 1.90928 19.9735 1.96784 20.0319C2.02639 20.0904 2.09968 20.1319 2.17992 20.1521C2.26016 20.1723 2.34437 20.1703 2.42361 20.1465L6.41386 18.9365C6.70093 18.8492 6.96218 18.6928 7.17469 18.4809L19.4094 6.24435Z"
+        android:fillColor="#00000000"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="1.69583"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M13.75 4.58333L17.4167 8.25"
+        android:fillColor="#00000000"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="1.69583"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Lucide copy; vector paths from the SS02 Figma asset. See lucide_license.txt. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="22dp" android:height="22dp"
+    android:viewportWidth="22" android:viewportHeight="22">
+    <path
+        android:pathData="M9.16667 7.33333H18.3333C19.3459 7.33333 20.1667 8.15414 20.1667 9.16667V18.3333C20.1667 19.3459 19.3459 20.1667 18.3333 20.1667H9.16667C8.15414 20.1667 7.33333 19.3459 7.33333 18.3333V9.16667C7.33333 8.15414 8.15414 7.33333 9.16667 7.33333Z"
+        android:fillColor="#00000000"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="1.69583"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M3.66667 14.6667C2.65833 14.6667 1.83333 13.8417 1.83333 12.8333V3.66667C1.83333 2.65833 2.65833 1.83333 3.66667 1.83333H12.8333C13.8417 1.83333 14.6667 2.65833 14.6667 3.66667"
+        android:fillColor="#00000000"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="1.69583"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

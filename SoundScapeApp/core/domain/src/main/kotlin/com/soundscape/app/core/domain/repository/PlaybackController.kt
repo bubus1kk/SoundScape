@@ -24,6 +24,14 @@ interface PlaybackController : PlaybackStarter, PlaybackQueueControls {
     /** Replaces the queue and starts the selected occurrence. Duplicate track IDs are allowed. */
     suspend fun play(tracks: List<PlaybackTrack>, startIndex: Int = 0): DomainResult<Unit>
 
+    /** Replaces the queue with named occurrences and applies this start's shuffle mode atomically. */
+    suspend fun playQueue(
+        entries: List<QueueEntry>,
+        tracks: Map<UUID, PlaybackTrack>,
+        startId: UUID,
+        shuffle: Boolean,
+    ): DomainResult<Unit>
+
     /** Starts the given queue occurrence by its own ID. */
     suspend fun select(id: UUID): DomainResult<Unit>
 

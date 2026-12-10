@@ -29,6 +29,9 @@ sealed interface ShareLookup {
 /** Object resolved and authorized by the server. */
 data class OpenedShare(val target: ShareTarget, val title: String, val routePath: String)
 
+/** Ordered track IDs from the server's authorized UNLISTED playlist projection. */
+data class SharedPlaylist(val id: UUID, val title: String, val description: String?, val trackIds: List<UUID>)
+
 /** Effective access for local presentation using server-verified link authorization. */
 fun Visibility.allowsRead(isOwner: Boolean = false, hasAuthorizedLink: Boolean = false): Boolean =
     isOwner || this == Visibility.PUBLIC || (this == Visibility.UNLISTED && hasAuthorizedLink)

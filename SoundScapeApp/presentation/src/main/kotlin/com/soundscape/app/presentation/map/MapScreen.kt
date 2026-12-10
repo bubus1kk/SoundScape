@@ -65,6 +65,7 @@ fun MapScreen(
     permissionDialogVisible: Boolean = false,
     requireMusicPlaylist: Boolean = false,
     targetKind: MapPlaceKind = MapPlaceKind.CITY,
+    openPlaylist: ((UUID) -> Unit)? = null,
 ) {
     val colors = SoundScapeTheme.colors
     Column(Modifier.fillMaxSize()) {
@@ -80,6 +81,7 @@ fun MapScreen(
             } else {
                 ConfiguredMap(apiKey.trim(), model, offline, MapDeviceActions(
                     placeId, requestNearby, playTrack, permissionDialogVisible, requireMusicPlaylist, targetKind,
+                    openPlaylist,
                 ))
             }
         }
@@ -177,7 +179,7 @@ private fun ConfiguredMap(apiKey: String, model: MapViewModel, offline: Boolean,
         }
         if (apiKey.isNotEmpty()) MapAttribution()
     }
-    MapDialogs(model, places, panel, citiesOnly, actions.playTrack, { panel = null }) {
+    MapDialogs(model, places, panel, citiesOnly, actions.playTrack, actions.openPlaylist, { panel = null }) {
         citiesOnly = it
         panel = null
     }
@@ -190,6 +192,7 @@ private data class MapDeviceActions(
     val permissionDialogVisible: Boolean,
     val requireMusicPlaylist: Boolean,
     val targetKind: MapPlaceKind,
+    val openPlaylist: ((UUID) -> Unit)?,
 )
 
 @Composable

@@ -2,7 +2,9 @@ package com.soundscape.app.core.domain.repository
 
 import com.soundscape.app.core.domain.model.CopiedPlaylist
 import com.soundscape.app.core.domain.model.CreatedShare
+import com.soundscape.app.core.domain.model.DomainError
 import com.soundscape.app.core.domain.model.DomainResult
+import com.soundscape.app.core.domain.model.MediaShareToken
 import com.soundscape.app.core.domain.model.OpenedShare
 import com.soundscape.app.core.domain.model.Page
 import com.soundscape.app.core.domain.model.PageRequest
@@ -11,6 +13,7 @@ import com.soundscape.app.core.domain.model.SavedPlaylistLink
 import com.soundscape.app.core.domain.model.ShareKind
 import com.soundscape.app.core.domain.model.ShareLookup
 import com.soundscape.app.core.domain.model.ShareTarget
+import com.soundscape.app.core.domain.model.SharedPlaylist
 import com.soundscape.app.core.domain.model.SocialState
 import com.soundscape.app.core.domain.model.SocialTarget
 import com.soundscape.app.core.domain.model.Track
@@ -27,6 +30,10 @@ interface ShareRepository {
 
     /** Opens a public or token-authorized object. */
     suspend fun open(lookup: ShareLookup): DomainResult<OpenedShare>
+
+    /** Opens the protected playlist projection after the server verifies its token. */
+    suspend fun openPlaylist(id: UUID, token: MediaShareToken): DomainResult<SharedPlaylist> =
+        DomainResult.Failure(DomainError.InvalidShare)
 }
 
 /** Social actions and the account's collections. */

@@ -1,14 +1,18 @@
 package com.soundscape.app.playback
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -24,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -33,17 +38,24 @@ import com.soundscape.app.core.domain.model.PlaybackIssue
 import com.soundscape.app.core.domain.model.PlaybackState
 import com.soundscape.app.core.domain.model.PlaybackStatus
 import com.soundscape.app.core.domain.model.RepeatMode
+import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTheme
 
 @Composable
 internal fun PlaybackBar(model: PlaybackViewModel) {
     val state by model.state.collectAsStateWithLifecycle()
+    val openPlayer = LocalOpenFullPlayer.current
+    val openLabel = stringResource(R.string.full_player_open)
     var queueOpen by rememberSaveable { mutableStateOf(false) }
     if (state.queue.entries.isEmpty()) return
     val track = state.tracks[state.queue.current?.trackId]
     Surface(tonalElevation = 3.dp) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
+                Column(Modifier.weight(1f).then(
+                    if (openPlayer == null) Modifier else Modifier.clickable(
+                        role = Role.Button, onClickLabel = openLabel, onClick = openPlayer,
+                    ),
+                )) {
                     Text(track?.title ?: stringResource(R.string.playback_track), maxLines = 1,
                         overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
                     val skipped = state.skippedExternal.takeIf { it > 0 }?.let {
@@ -80,11 +92,29 @@ private fun PlaybackAction(state: PlaybackState, model: PlaybackViewModel) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun PlaybackQueueSheet(state: PlaybackState, model: PlaybackViewModel, close: () -> Unit) {
+    QueuePanel(close) { LegacyQueueContent(state, model) }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun QueuePanel(close: () -> Unit, fullPlayer: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+    if (fullPlayer) {
+        val colors = SoundScapeTheme.colors
+        ModalBottomSheet(onDismissRequest = close, containerColor = colors.surface,
+            scrimColor = colors.text.copy(alpha = 0.42f), shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            dragHandle = { FullPlayerPanelHandle() }, content = content)
+    } else {
+        ModalBottomSheet(onDismissRequest = close, content = content)
+    }
+}
+
+@Composable
+private fun LegacyQueueContent(state: PlaybackState, model: PlaybackViewModel) {
     val queue = state.queue
     val entriesById = queue.entries.associateBy { it.id }
     val ordered = queue.shuffleOrder?.map(entriesById::getValue) ?: queue.entries
-    ModalBottomSheet(onDismissRequest = close) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
             QueueControls(state, model)
             LazyColumn {
                 itemsIndexed(ordered, key = { _, entry -> entry.id }) { index, entry ->
@@ -111,7 +141,6 @@ internal fun PlaybackQueueSheet(state: PlaybackState, model: PlaybackViewModel, 
                     }
                 }
             }
-        }
     }
 }
 

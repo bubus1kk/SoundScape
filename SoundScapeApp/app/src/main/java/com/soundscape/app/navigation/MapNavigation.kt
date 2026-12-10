@@ -83,6 +83,7 @@ private fun MapRoute(
                 requestNearby = model?.let { { request(DevicePermission.Nearby) } },
                 playTrack = play,
                 permissionDialogVisible = dialog,
+                openPlaylist = { controller.navigate(playlistViewerRoute(it, AppDestination.Map.route)) },
             )
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
         }

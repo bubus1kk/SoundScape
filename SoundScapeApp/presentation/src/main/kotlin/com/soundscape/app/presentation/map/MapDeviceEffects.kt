@@ -143,6 +143,7 @@ internal fun RandomPlaceEffects(
 @Composable
 internal fun MapDialogs(
     model: MapViewModel, places: MapPlacesState, panel: MapPanel?, citiesOnly: Boolean, play: ((Track) -> Unit)?,
+    openPlaylist: ((UUID) -> Unit)?,
     closePanel: () -> Unit, chooseLayer: (Boolean) -> Unit,
 ) {
     MapPanels(panel, citiesOnly, close = closePanel) { layer ->
@@ -150,6 +151,10 @@ internal fun MapDialogs(
         chooseLayer(layer)
     }
     places.selected?.let { place ->
-        MapPlaceCard(place, places.discoveryTrack, play) { model.select(null) }
+        val playlist = place.playlistId
+        val open = if (playlist != null && place.kind == MapPlaceKind.CITY && openPlaylist != null) {
+            { openPlaylist(playlist) }
+        } else null
+        MapPlaceCard(place, places.discoveryTrack, play, open) { model.select(null) }
     }
 }

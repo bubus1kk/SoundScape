@@ -1,5 +1,8 @@
 package com.soundscape.app.presentation.home
 
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.Role
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,11 +54,12 @@ internal fun HomeRecommendations(
     playlistCover: @Composable (UUID, Modifier) -> Unit,
     retry: () -> Unit,
     showRefreshBanner: Boolean,
+    openPlaylist: (UUID) -> Unit = {},
 ) {
     if (layout == HomeLayout.Portrait) {
         Column(verticalArrangement = Arrangement.spacedBy(32.dp)) {
             HomeShelfSection(R.string.home_playlists, feed.playlists, retry, showRefreshBanner) { items ->
-                HomePlaylistCarousel(items, playlistCover)
+                HomePlaylistCarousel(items, playlistCover, openPlaylist)
             }
             HomeEmptySection(R.string.home_albums, feed.playlists.isLoading, 148.dp)
             HomeEmptySection(R.string.home_artists, feed.playlists.isLoading, 132.dp)
@@ -163,6 +167,7 @@ private fun <T> HomeShelfSection(
 private fun HomePlaylistCarousel(
     playlists: List<PlaylistSummary>,
     cover: @Composable (UUID, Modifier) -> Unit,
+    openPlaylist: (UUID) -> Unit,
 ) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val emphasize = playlists.size >= 3
@@ -179,7 +184,9 @@ private fun HomePlaylistCarousel(
         }
         LazyRow(state = state, horizontalArrangement = Arrangement.spacedBy(homeShelfSpacing)) {
             itemsIndexed(playlists, key = { _, item -> item.id }) { index, item ->
-                PlaylistTile(item, cover, emphasized = !emphasize || index == (centeredIndex ?: 1))
+                PlaylistTile(item, cover, emphasized = !emphasize || index == (centeredIndex ?: 1)) {
+                    openPlaylist(item.id)
+                }
             }
         }
     }
@@ -190,9 +197,11 @@ private fun PlaylistTile(
     item: PlaylistSummary,
     cover: @Composable (UUID, Modifier) -> Unit,
     emphasized: Boolean,
+    open: () -> Unit,
 ) {
     val colors = SoundScapeTheme.colors
-    Column(Modifier.width(homePlaylistWidth).heightIn(min = 208.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.width(homePlaylistWidth).heightIn(min = 208.dp).clickable(role = Role.Button, onClick = open),
+        verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(Modifier.size(homePlaylistWidth), contentAlignment = Alignment.Center) {
             Box(
                 Modifier.size(if (emphasized) homePlaylistWidth else 140.dp)

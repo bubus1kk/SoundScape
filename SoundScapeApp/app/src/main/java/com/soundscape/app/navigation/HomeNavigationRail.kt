@@ -42,9 +42,13 @@ internal fun currentHomeLayout(): HomeLayout {
     }
 }
 
-/** Tab rail used only on the approved wide variants of SS01. */
+/** Tab rail shared by the approved wide Music and Library variants. */
 @Composable
-internal fun HomeNavigationRail(layout: HomeLayout, navigate: (AppDestination) -> Unit) {
+internal fun HomeNavigationRail(
+    layout: HomeLayout,
+    selectedTab: AppDestination = AppDestination.Music,
+    navigate: (AppDestination) -> Unit,
+) {
     val colors = SoundScapeTheme.colors
     val tablet = layout == HomeLayout.Tablet
     Surface(Modifier.fillMaxHeight().width(if (tablet) 80.dp else 68.dp), color = colors.surface) {
@@ -53,7 +57,7 @@ internal fun HomeNavigationRail(layout: HomeLayout, navigate: (AppDestination) -
                 .selectableGroup(),
             verticalArrangement = Arrangement.spacedBy(if (tablet) 28.dp else 14.dp)) {
             AppDestination.entries.forEach { destination ->
-                val selected = destination == AppDestination.Music
+                val selected = destination == selectedTab
                 val tint = if (selected) colors.primary else colors.textMuted
                 Surface(color = if (selected) colors.primarySoft else colors.surface,
                     shape = RoundedCornerShape(14.dp)) {

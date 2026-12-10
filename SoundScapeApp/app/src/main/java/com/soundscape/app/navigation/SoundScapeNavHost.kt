@@ -55,7 +55,6 @@ import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTheme
 import com.soundscape.app.media.CityPhoto
 import com.soundscape.app.device.DiscoveryPlayback
 import com.soundscape.app.playback.HomePlaybackBar
-import com.soundscape.app.playback.PlaybackBar
 import com.soundscape.app.playback.PlaybackViewModel
 import com.soundscape.app.presentation.R
 import com.soundscape.app.presentation.home.HomeScreen
@@ -70,14 +69,16 @@ import java.util.UUID
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 
-private const val SEARCH_ROUTE = "search/{origin}"
+internal const val SEARCH_ROUTE = "search/{origin}"
 
 @Composable
-fun SoundScapeNavHost(
+internal fun SoundScapeNavHost(
     imageLoader: ImageLoader,
     offline: Flow<Boolean>? = null,
     placeRequest: State<Pair<UUID, MapPlaceKind>?>? = null,
     consumePlace: () -> Unit = {},
+    sharedPlaylist: State<PlaylistLinkRequest?>? = null,
+    consumeShare: () -> Unit = {},
 ) {
     SoundScapeNavHost(
         homeContent = { HomeRoute(it, imageLoader, offline) },
@@ -87,12 +88,15 @@ fun SoundScapeNavHost(
         playback = hiltViewModel(),
         placeRequest = placeRequest,
         consumePlace = consumePlace,
+        sharedPlaylist = sharedPlaylist,
+        consumeShare = consumeShare,
     )
 }
 
 @Composable
 internal fun SoundScapeNavHost(
     homeContent: @Composable ((HomeAction) -> Unit) -> Unit,
+    libraryContent: (@Composable () -> Unit)? = null,
     imageLoader: ImageLoader? = null,
     personalContent: @Composable ((() -> Unit) -> Unit)? = null,
     offline: Flow<Boolean>? = null,
@@ -100,10 +104,13 @@ internal fun SoundScapeNavHost(
     playback: PlaybackViewModel? = null,
     placeRequest: State<Pair<UUID, MapPlaceKind>?>? = null,
     consumePlace: () -> Unit = {},
+    sharedPlaylist: State<PlaylistLinkRequest?>? = null,
+    consumeShare: () -> Unit = {},
 ) {
     val controller = rememberNavController()
     val entry by controller.currentBackStackEntryAsState()
     NavigateFromNotification(controller, placeRequest?.value, consumePlace)
+    NavigateFromSharedPlaylist(controller, sharedPlaylist?.value, consumeShare)
     val snackbar = remember { SnackbarHostState() }
     val layout = currentHomeLayout()
     val playlistFailure = stringResource(com.soundscape.app.R.string.playback_playlist_unavailable)
@@ -111,49 +118,41 @@ internal fun SoundScapeNavHost(
         playback?.playlistFailures?.collect { snackbar.showSnackbar(playlistFailure) }
     }
     var generatorChrome by remember { mutableStateOf(true) }
-    val onHome = entry?.destination?.route == AppDestination.Music.route
-    Scaffold(
-        containerColor = homeScaffoldColor(onHome, layout),
-        contentWindowInsets = if (onHome) {
-            WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
-        } else ScaffoldDefaults.contentWindowInsets,
-        snackbarHost = { SnackbarHost(snackbar) },
-        bottomBar = {
-            Column {
-                val route = entry?.destination?.route
-                if (route != AppDestination.Music.route && playback != null) PlaybackBar(playback)
-                if (route != AppDestination.Music.route && showsBottomBar(route, generatorChrome)) {
-                    val selected = when (route) {
-                        MAP_PLACE_ROUTE -> AppDestination.Map.route
-                        SEARCH_ROUTE -> entry?.arguments?.getString("origin")
-                        GENERATOR_ROUTE, GENERATION_RESULT_ROUTE -> AppDestination.Music.route
-                        else -> if (route?.startsWith("profile") == true) AppDestination.Library.route else route
-                    }
-                    AppBottomBar(selected, personalProfile = route == ProfileNavigation.Own) { destination ->
-                        controller.goToTab(destination.route)
-                    }
+    val route = entry?.destination?.route
+    val ownsTabChrome = routeOwnsTabChrome(route) || route == FULL_PLAYER_ROUTE
+    PlaybackUiBindings(controller, playback) {
+        Scaffold(
+            containerColor = homeScaffoldColor(ownsTabChrome, layout),
+            contentWindowInsets = if (ownsTabChrome) {
+                WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+            } else ScaffoldDefaults.contentWindowInsets,
+            snackbarHost = { SnackbarHost(snackbar) },
+            bottomBar = {
+                if (!ownsTabChrome) DefaultBottomChrome(entry, playback, generatorChrome, controller)
+            },
+        ) { padding ->
+            val navigationModifier = Modifier.padding(padding).then(
+                if (ownsTabChrome) Modifier.consumeWindowInsets(padding) else Modifier,
+            )
+            NavHost(controller, startDestination = AppDestination.Music.route, modifier = navigationModifier) {
+                composable(AppDestination.Music.route) {
+                    HomeDestination(controller, layout, playback, snackbar, homeContent)
                 }
+                installMapRoutes(controller, offline, mapTilerKey, playback)
+                composable(AppDestination.Library.route) {
+                    LibraryDestination(controller, layout, playback, snackbar, offline, imageLoader, libraryContent)
+                }
+                composable(SEARCH_ROUTE, arguments = listOf(navArgument("origin") { type = NavType.StringType })) {
+                    SearchRoute(controller, imageLoader, offline, playback,
+                        origin = it.arguments?.getString("origin") ?: AppDestination.Music.route)
+                }
+                installPlaylistScreens(controller, layout, playback, offline, imageLoader, snackbar)
+                installFullPlayer(controller, playback, layout, offline, snackbar)
+                installWorkshopRoutes(controller, offline, generatorChrome = { generatorChrome = it },
+                    playTracks = playback?.let { it::play })
+                installProfileRoutes(controller, imageLoader, personalContent)
+                installSettingsRoutes(controller, offline)
             }
-        },
-    ) { padding ->
-        val navigationModifier = Modifier.padding(padding).then(
-            if (onHome) Modifier.consumeWindowInsets(padding) else Modifier,
-        )
-        NavHost(controller, startDestination = AppDestination.Music.route, modifier = navigationModifier) {
-            composable(AppDestination.Music.route) {
-                HomeDestination(controller, layout, playback, snackbar, homeContent)
-            }
-            installMapRoutes(controller, offline, mapTilerKey, playback)
-            composable(AppDestination.Library.route) { PendingScreen(stringResource(R.string.nav_library)) {
-                controller.popBackStack(AppDestination.Music.route, false)
-            } }
-            composable(SEARCH_ROUTE, arguments = listOf(navArgument("origin") { type = NavType.StringType })) {
-                SearchRoute(controller, imageLoader, offline, playback)
-            }
-            installWorkshopRoutes(controller, offline, generatorChrome = { generatorChrome = it },
-                playTracks = playback?.let { it::play })
-            installProfileRoutes(controller, imageLoader, personalContent)
-            installSettingsRoutes(controller, offline)
         }
     }
 }
@@ -173,13 +172,7 @@ private fun NavigateFromNotification(
     }
 }
 
-private fun showsBottomBar(route: String?, generatorChrome: Boolean): Boolean = when (route) {
-    ProfileNavigation.Edit, ProfileNavigation.SignIn -> false
-    GENERATOR_ROUTE -> generatorChrome
-    else -> route?.startsWith(SETTINGS_ROUTE_PREFIX) != true
-}
-
-private fun NavHostController.goToTab(route: String) {
+internal fun NavHostController.goToTab(route: String) {
     navigate(route) {
         popUpTo(graph.findStartDestination().id) { saveState = true }
         launchSingleTop = true
@@ -190,6 +183,7 @@ private fun NavHostController.goToTab(route: String) {
 @Composable
 private fun SearchRoute(
     controller: NavHostController, imageLoader: ImageLoader?, offline: Flow<Boolean>?, playback: PlaybackViewModel?,
+    origin: String,
 ) {
     val model: GlobalSearchViewModel = hiltViewModel()
     val playbackState = playback?.searchState?.collectAsStateWithLifecycle(initialValue = null)?.value
@@ -201,7 +195,7 @@ private fun SearchRoute(
             when (hit.category) {
                 SearchCategory.USER -> controller.openProfileRoute(ProfileNavigation.public(hit.id))
                 SearchCategory.PLACE -> controller.navigate("map/place/${hit.id}") { launchSingleTop = true }
-                SearchCategory.PLAYLIST -> playback?.playPlaylist(hit.id)
+                SearchCategory.PLAYLIST -> controller.navigate(playlistViewerRoute(hit.id, origin))
                 else -> Unit
             }
         },
@@ -320,5 +314,6 @@ internal fun homeActionRoute(action: HomeAction): String = when (action) {
     HomeAction.Profile -> ProfileNavigation.Own
     HomeAction.Search -> "search/music"
     HomeAction.CreatePlaylist -> GENERATOR_ROUTE
+    is HomeAction.OpenPlaylist -> playlistViewerRoute(action.id, AppDestination.Music.route)
     is HomeAction.City -> "map/place/${action.cityId}?targetKind=${MapPlaceKind.CITY.name}"
 }
