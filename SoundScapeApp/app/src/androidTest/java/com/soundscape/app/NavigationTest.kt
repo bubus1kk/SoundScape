@@ -21,6 +21,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.StateRestorationTester
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -34,7 +35,6 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.unit.Density
@@ -314,10 +314,14 @@ class NavigationTest {
         val start = compose.runOnUiThread { map.cameraPosition.zoom }
         val button = compose.onNodeWithContentDescription(text(PresentationR.string.map_random))
         compose.waitUntil(30_000) { runCatching { button.assertIsEnabled() }.isSuccess }
+        val canvas = compose.onNodeWithTag("ss09-map")
         compose.waitUntil(10_000) {
-            compose.onAllNodes(hasText(text(PresentationR.string.map_zoom_in))).fetchSemanticsNodes().isNotEmpty()
+            canvas.fetchSemanticsNode().config[SemanticsActions.CustomActions].any {
+                it.label == text(PresentationR.string.map_zoom_increase)
+            }
         }
         button.performClick()
+        compose.onNodeWithText(text(PresentationR.string.map_random_action)).performClick()
         val card = hasText(text(PresentationR.string.map_card_city)) or hasText(text(PresentationR.string.map_card_pin))
         compose.waitUntil(30_000) { compose.onAllNodes(card).fetchSemanticsNodes().isNotEmpty() }
         val opened = compose.runOnUiThread {
@@ -340,6 +344,7 @@ class NavigationTest {
         compose.runOnUiThread { map.addOnCameraMoveListener(observeZoom) }
         try {
             button.performClick()
+            compose.onNodeWithText(text(PresentationR.string.map_random_action)).performClick()
             compose.waitUntil(30_000) { compose.onAllNodes(card).fetchSemanticsNodes().isNotEmpty() }
             compose.runOnUiThread {
                 val finish = map.cameraPosition
@@ -355,28 +360,32 @@ class NavigationTest {
         }
     }
 
-    @Test fun ss09ButtonsChangeZoomAndTheNativeMapStillReceivesGestures() = withOpenMap { view, map ->
+    @Test fun ss09AccessibilityActionsChangeZoomAndTheNativeMapStillReceivesGestures() = withOpenMap { view, map ->
         fun zoom() = compose.runOnUiThread { map.cameraPosition.zoom }
         fun awaitZoom(value: Double) = compose.waitUntil(15_000) { abs(zoom() - value) < 0.01 }
-        val increase = compose.onNodeWithContentDescription(text(PresentationR.string.map_zoom_increase))
-        val decrease = compose.onNodeWithContentDescription(text(PresentationR.string.map_zoom_decrease))
+        val canvas = compose.onNodeWithTag("ss09-map")
+        fun zoomAction(label: Int) = canvas.fetchSemanticsNode().config[SemanticsActions.CustomActions]
+            .firstOrNull { it.label == text(label) }
+        val increase = PresentationR.string.map_zoom_increase
+        val decrease = PresentationR.string.map_zoom_decrease
         val initial = zoom()
-        increase.performClick()
+        val zoomIn = requireNotNull(zoomAction(increase))
+        compose.runOnUiThread { assertTrue(zoomIn.action()) }
         awaitZoom(initial + 1)
         val increased = zoom()
-        decrease.performClick()
+        val zoomOut = requireNotNull(zoomAction(decrease))
+        compose.runOnUiThread { assertTrue(zoomOut.action()) }
         awaitZoom(initial)
-        Log.i("SS09Verification", "camera.zoom buttons: $initial -> $increased -> ${zoom()}")
+        Log.i("SS09Verification", "camera.zoom accessibility actions: $initial -> $increased -> ${zoom()}")
         compose.runOnUiThread { map.moveCamera(CameraUpdateFactory.zoomTo(map.maxZoomLevel)) }
         awaitZoom(compose.runOnUiThread { map.maxZoomLevel })
-        increase.assertIsNotEnabled()
+        assertTrue(zoomAction(increase) == null)
         compose.runOnUiThread { map.moveCamera(CameraUpdateFactory.zoomTo(map.minZoomLevel)) }
         awaitZoom(compose.runOnUiThread { map.minZoomLevel })
-        decrease.assertIsNotEnabled()
+        assertTrue(zoomAction(decrease) == null)
         compose.runOnUiThread { map.moveCamera(CameraUpdateFactory.zoomTo(initial)) }
         awaitZoom(initial)
 
-        val canvas = compose.onNodeWithTag("ss09-map")
         canvas.performTouchInput { doubleClick(Offset(center.x / 2, center.y / 2)) }
         awaitZoom(initial + 1)
         val doubleTapZoom = zoom()

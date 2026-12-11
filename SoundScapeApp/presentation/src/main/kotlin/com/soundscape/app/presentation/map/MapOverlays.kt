@@ -2,20 +2,17 @@ package com.soundscape.app.presentation.map
 
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
@@ -30,15 +27,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.soundscape.app.core.designsystem.ui.components.SoundScapeButton
 import com.soundscape.app.core.designsystem.ui.theme.SoundScapeRadii
@@ -48,11 +40,11 @@ import com.soundscape.app.core.domain.model.MapPlaceKind
 import com.soundscape.app.core.domain.model.Track
 import com.soundscape.app.core.domain.model.TrackAvailability
 import com.soundscape.app.presentation.R
-import kotlin.time.Duration.Companion.minutes
 
 @Composable
-internal fun BoxScope.MapControls(citiesOnly: Boolean, zoom: MapZoomControls,
-                                  onRandom: (() -> Unit)?, onNearby: (() -> Unit)?, open: (MapPanel) -> Unit) {
+internal fun BoxScope.MapControls(
+    layer: MapLayer, landscape: Boolean, onNearby: (() -> Unit)?, open: (MapPanel) -> Unit,
+) {
     val spacing = SoundScapeTheme.spacing
     val colors = SoundScapeTheme.colors
     Surface(
@@ -66,9 +58,11 @@ internal fun BoxScope.MapControls(citiesOnly: Boolean, zoom: MapZoomControls,
             horizontalArrangement = Arrangement.spacedBy(spacing.space4),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.size(7.dp).background(colors.primary, CircleShape))
+            Box(Modifier.size(7.dp).background(
+                if (layer == MapLayer.Own) colors.success else colors.primary, CircleShape,
+            ))
             Text(
-                stringResource(if (citiesOnly) R.string.map_layer_cities else R.string.map_layer_public),
+                stringResource(layer.label),
                 Modifier.weight(1f), style = MaterialTheme.typography.labelMedium,
             )
             Icon(painterResource(R.drawable.ic_chevron_down), null, Modifier.size(spacing.space16),
@@ -77,35 +71,36 @@ internal fun BoxScope.MapControls(citiesOnly: Boolean, zoom: MapZoomControls,
     }
     Column(
         Modifier.align(Alignment.TopEnd).padding(spacing.space12),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(if (landscape) 8.dp else 6.dp),
     ) {
-        MapTool(R.drawable.ic_sliders_horizontal, R.string.map_filters) { open(MapPanel.Filters) }
-        MapTool(R.drawable.ic_globe, R.string.map_globe_unavailable, enabled = false) {}
-        MapTool(R.drawable.ic_locate_fixed, R.string.map_nearby, enabled = onNearby != null) { onNearby?.invoke() }
-        MapTool(R.drawable.ic_dice_5, R.string.map_random, enabled = onRandom != null) { onRandom?.invoke() }
+        MapTool(R.drawable.ic_sliders_horizontal, R.string.map_filters, compact = landscape) { open(MapPanel.Filters) }
+        MapTool(if (landscape) R.drawable.ic_map else R.drawable.ic_globe,
+            R.string.map_globe_unavailable, enabled = false, compact = landscape) {}
+        MapTool(if (landscape) R.drawable.ic_map_pin else R.drawable.ic_locate_fixed,
+            R.string.map_nearby, enabled = onNearby != null, compact = landscape) { onNearby?.invoke() }
+        MapTool(if (landscape) R.drawable.ic_ss09_shuffle else R.drawable.ic_dice_5,
+            R.string.map_random, compact = landscape) { open(MapPanel.Random) }
     }
-    Column(
-        Modifier.align(Alignment.BottomEnd).padding(spacing.space16),
-        verticalArrangement = Arrangement.spacedBy(spacing.space8),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        MapTool(R.drawable.ic_minus, R.string.map_zoom_decrease, enabled = zoom.canZoomOut) { zoom.changeBy(-1.0) }
-        MapTool(R.drawable.ic_plus, R.string.map_zoom_increase, enabled = zoom.canZoomIn, accent = true) {
-            zoom.changeBy(1.0)
+    Box(Modifier.align(Alignment.BottomEnd).padding(spacing.space12)) {
+        MapTool(R.drawable.ic_plus, R.string.map_add_pin, accent = true, compact = landscape) {
+            open(MapPanel.AddPin)
         }
     }
 }
 
 @Composable
 private fun MapTool(@DrawableRes icon: Int, description: Int, enabled: Boolean = true,
-                    accent: Boolean = false, action: () -> Unit) {
+                    accent: Boolean = false, compact: Boolean = false, action: () -> Unit) {
     val colors = SoundScapeTheme.colors
     Surface(
         shape = if (accent) MaterialTheme.shapes.medium else MaterialTheme.shapes.small,
         color = if (accent && enabled) colors.primary else colors.surface,
     ) {
-        IconButton(onClick = action, enabled = enabled, modifier = if (accent) Modifier.size(52.dp) else Modifier) {
-            Icon(painterResource(icon), stringResource(description), Modifier.size(SoundScapeTheme.spacing.space24),
+        val buttonSize = if (compact) {
+            if (accent) 42.dp else 36.dp
+        } else if (accent) 52.dp else 48.dp
+        IconButton(onClick = action, enabled = enabled, modifier = Modifier.size(buttonSize)) {
+            Icon(painterResource(icon), stringResource(description), Modifier.size(if (compact) 18.dp else 24.dp),
                 tint = when {
                     !enabled -> colors.textMuted
                     accent -> colors.onPrimary
@@ -115,111 +110,8 @@ private fun MapTool(@DrawableRes icon: Int, description: Int, enabled: Boolean =
     }
 }
 
-internal enum class MapPanel { Layers, Filters }
-
 @Composable
-internal fun MapPanels(panel: MapPanel?, citiesOnly: Boolean, close: () -> Unit, select: (Boolean) -> Unit) {
-    when (panel) {
-        MapPanel.Layers -> MapLayersSheet(citiesOnly, close, select)
-        MapPanel.Filters -> MapSheet(R.string.map_filters, close) {
-            Text(stringResource(R.string.map_filters_unavailable), color = SoundScapeTheme.colors.textMuted,
-                style = MaterialTheme.typography.bodyMedium)
-            Spacer(Modifier.weight(1f))
-            SoundScapeButton(stringResource(R.string.map_panel_done), close, Modifier.fillMaxWidth(),
-                shape = MaterialTheme.shapes.small)
-        }
-        null -> Unit
-    }
-}
-
-@Composable
-private fun MapLayersSheet(citiesOnly: Boolean, close: () -> Unit, select: (Boolean) -> Unit) {
-    var draft by remember(citiesOnly) { mutableStateOf(citiesOnly) }
-    MapSheet(R.string.map_layers, close) {
-        Text(stringResource(R.string.map_layers_description), color = SoundScapeTheme.colors.textMuted,
-            style = MaterialTheme.typography.bodyMedium)
-        Spacer(Modifier.size(SoundScapeTheme.spacing.space12))
-        LayerOption(R.string.map_layer_public, R.drawable.ic_music, !draft) { draft = false }
-        LayerOption(R.string.map_layer_cities, R.drawable.ic_map_pin, draft) { draft = true }
-        LayerOption(R.string.map_layer_own, R.drawable.ic_user, false, enabled = false) {}
-        Spacer(Modifier.weight(1f))
-        SoundScapeButton(stringResource(R.string.map_panel_done), { select(draft) }, Modifier.fillMaxWidth(),
-            shape = MaterialTheme.shapes.small)
-    }
-}
-
-@Composable
-private fun LayerOption(label: Int, @DrawableRes icon: Int, selected: Boolean, enabled: Boolean = true,
-                        onSelect: () -> Unit) {
-    val colors = SoundScapeTheme.colors
-    val spacing = SoundScapeTheme.spacing
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = spacing.space48)
-            .selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = onSelect)
-            .padding(horizontal = spacing.space8),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(spacing.space16),
-    ) {
-        Icon(painterResource(icon), null, tint = if (selected) colors.primary else colors.textMuted)
-        Text(stringResource(label), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
-            color = if (enabled) colors.text else colors.textMuted)
-        Box(
-            Modifier.size(22.dp).background(if (selected) colors.primary else colors.outline, CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (selected) Box(Modifier.size(spacing.space8).background(colors.onPrimary, CircleShape))
-        }
-    }
-}
-
-@Composable
-internal fun BoxScope.MapPlacesStatus(state: MapPlacesState, noMarkers: Boolean, offline: Boolean, retry: () -> Unit) {
-    val spacing = SoundScapeTheme.spacing
-    if (!offline && state.error != null && noMarkers) {
-        MapMessage(stringResource(R.string.map_places_error), retry)
-    } else {
-        val message = placesNotice(state, noMarkers, offline) ?: return
-        val icon = when {
-            offline -> R.drawable.ic_offline
-            state.error != null -> R.drawable.ic_alert
-            state.loading -> R.drawable.ic_refresh_cw
-            else -> R.drawable.ic_map_pin
-        }
-        MapNotice(message, icon, Modifier.align(Alignment.TopStart).padding(
-            start = spacing.space12, end = spacing.space48 + spacing.space24, top = spacing.space48 + spacing.space12,
-        ))
-    }
-}
-
-private fun placesNotice(state: MapPlacesState, noMarkers: Boolean, offline: Boolean): Int? = when {
-    state.needsZoom -> R.string.map_zoom_in
-    offline -> if (noMarkers) R.string.map_offline_no_places else R.string.map_offline_places
-    state.error != null -> R.string.map_places_stale
-    state.load == MapPlacesLoad.Initial -> R.string.map_places_loading
-    state.load == MapPlacesLoad.Retry -> R.string.map_places_retrying
-    state.loading -> null
-    state.loaded && noMarkers -> R.string.map_places_empty
-    state.partial -> R.string.map_results_limited
-    else -> null
-}
-
-@Composable
-private fun MapNotice(message: Int, @DrawableRes icon: Int, modifier: Modifier) {
-    val spacing = SoundScapeTheme.spacing
-    Surface(
-        modifier,
-        color = SoundScapeTheme.colors.surface, shape = MaterialTheme.shapes.medium,
-    ) {
-        Row(Modifier.padding(spacing.space12), horizontalArrangement = Arrangement.spacedBy(spacing.space8),
-            verticalAlignment = Alignment.CenterVertically) {
-            Icon(painterResource(icon), null, Modifier.size(spacing.space20), tint = SoundScapeTheme.colors.primary)
-            Text(stringResource(message), style = MaterialTheme.typography.bodySmall)
-        }
-    }
-}
-
-@Composable
-private fun MapSheet(title: Int, close: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+internal fun MapSheet(title: Int, close: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     MapSheetContent(stringResource(title), close, content)
 }
 
@@ -240,13 +132,13 @@ private fun MapSheetContent(title: String, close: () -> Unit, content: @Composab
         },
     ) {
         Column(
-            Modifier.fillMaxWidth().height(398.dp).padding(
+            Modifier.fillMaxWidth().heightIn(max = 398.dp).padding(
                 start = spacing.space20, end = spacing.space20, bottom = spacing.space12,
             ),
             verticalArrangement = Arrangement.spacedBy(spacing.space12),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, color = colors.text)
+                Text(title, Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall, color = colors.text)
                 IconButton(onClick = close) {
                     Box(
                         Modifier.size(44.dp).background(colors.background, CircleShape),
@@ -264,7 +156,8 @@ private fun MapSheetContent(title: String, close: () -> Unit, content: @Composab
 
 @Composable
 internal fun MapPlaceCard(
-    place: MapPlace, track: Track?, play: ((Track) -> Unit)?, openPlaylist: (() -> Unit)?, close: () -> Unit,
+    place: MapPlace, track: Track?, play: ((Track) -> Unit)?, openPlaylist: (() -> Unit)?,
+    artwork: @Composable (MapPlace, Modifier) -> Unit, close: () -> Unit,
 ) {
     val spacing = SoundScapeTheme.spacing
     val colors = SoundScapeTheme.colors
@@ -277,35 +170,54 @@ internal fun MapPlaceCard(
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(top = spacing.space12),
             verticalArrangement = Arrangement.spacedBy(spacing.space20)) {
+            if (place.coverPath != null) artwork(place, Modifier.size(100.dp))
             place.description?.takeIf { it.isNotBlank() }?.let {
                 Text(it, style = MaterialTheme.typography.bodyMedium, color = colors.textMuted)
             }
             HorizontalDivider(color = colors.outline)
-            Text(stringResource(R.string.map_card_music), style = MaterialTheme.typography.titleSmall)
+            Text(stringResource(R.string.map_card_music), style = MaterialTheme.typography.labelLarge)
             if (track != null) {
-                Text(track.title, style = MaterialTheme.typography.bodyLarge)
-                Text(track.artist, style = MaterialTheme.typography.bodyMedium, color = colors.textMuted)
-                val minutes = track.duration.inWholeMinutes
-                val seconds = (track.duration - minutes.minutes).inWholeSeconds
-                Text(stringResource(R.string.map_track_duration, minutes, seconds),
-                    style = MaterialTheme.typography.bodySmall, color = colors.textMuted)
+                RelatedTrack(track, play)
             } else if (openPlaylist == null) {
-                val music = if (place.playlistId == null) R.string.map_card_no_playlist else R.string.map_card_playlist
-                Text(stringResource(music), style = MaterialTheme.typography.bodySmall, color = colors.textMuted)
+                Text(stringResource(R.string.map_card_no_playlist), style = MaterialTheme.typography.bodySmall,
+                    color = colors.textMuted)
             }
-            if (openPlaylist != null) {
-                Box(Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClick = openPlaylist),
-                    contentAlignment = Alignment.CenterStart) {
-                    Text(stringResource(R.string.playlist_viewer_open), style = MaterialTheme.typography.bodySmall,
-                        color = colors.primary)
+        }
+        if (openPlaylist != null) {
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                SoundScapeButton(stringResource(R.string.map_card_open), openPlaylist, Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.small)
+                Icon(painterResource(R.drawable.ic_ss09_arrow_right), null, Modifier.padding(end = 12.dp).size(20.dp),
+                    tint = colors.onPrimary)
+            }
+        }
+    }
+}
+
+@Composable
+private fun RelatedTrack(track: Track, play: ((Track) -> Unit)?) {
+    val colors = SoundScapeTheme.colors
+    val external = track.availability == TrackAvailability.EXTERNAL_ONLY
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(Modifier.size(56.dp).background(colors.primarySoft, MaterialTheme.shapes.small),
+            contentAlignment = Alignment.Center) {
+            Icon(painterResource(R.drawable.ic_music), null, tint = colors.primary)
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(track.title, style = MaterialTheme.typography.labelLarge, color = colors.text)
+            Text(track.artist, style = MaterialTheme.typography.bodySmall, color = colors.textMuted)
+        }
+        if (play != null) {
+            Surface(shape = CircleShape, color = colors.primarySoft) {
+                IconButton(onClick = { play(track) }) {
+                    Icon(
+                        painterResource(if (external) R.drawable.ic_external_link else R.drawable.ic_play),
+                        stringResource(if (external) R.string.map_external else R.string.map_play),
+                        tint = colors.primary,
+                    )
                 }
             }
-        }
-        if (track != null && play != null) {
-            val label = if (track.availability == TrackAvailability.EXTERNAL_ONLY) R.string.map_external
-                else R.string.map_play
-            SoundScapeButton(stringResource(label), { play(track) }, Modifier.fillMaxWidth(),
-                shape = MaterialTheme.shapes.small)
-        }
+        } else Spacer(Modifier.size(48.dp))
     }
 }

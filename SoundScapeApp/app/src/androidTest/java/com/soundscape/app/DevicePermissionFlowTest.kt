@@ -269,23 +269,23 @@ class DevicePermissionFlowTest {
 
         ActivityScenario.launch<MainActivity>(Intent(context, MainActivity::class.java)).use {
             compose.onNodeWithText(context.getString(PresentationR.string.nav_map)).performClick()
-            val explanation = compose.onNodeWithText(context.getString(R.string.device_permission_nearby))
+            val explanation = compose.onNodeWithText(context.getString(PresentationR.string.map_permission_explain_message))
             explanation.assertDoesNotExist()
             compose.onNodeWithContentDescription(context.getString(PresentationR.string.map_nearby)).performClick()
             explanation.assertIsDisplayed()
-            compose.onNodeWithText(context.getString(R.string.device_cancel)).performClick()
+            compose.onNodeWithContentDescription(context.getString(PresentationR.string.map_card_close)).performClick()
             explanation.assertDoesNotExist()
             compose.onNodeWithContentDescription(context.getString(PresentationR.string.map_nearby)).assertIsDisplayed()
             assertFalse(context.hasPermission(Manifest.permission.ACCESS_COARSE_LOCATION))
             compose.onNodeWithContentDescription(context.getString(PresentationR.string.map_nearby)).performClick()
-            compose.onNodeWithText(context.getString(R.string.device_continue)).performClick()
+            compose.onNodeWithText(context.getString(PresentationR.string.map_permission_proceed)).performClick()
             val automation = instrumentation.uiAutomation
             automation.serviceInfo = automation.serviceInfo.apply {
                 flags = flags or AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS or
                     AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
             }
             compose.waitUntil(timeoutMillis = 15_000) { denyPermission(automation) }
-            compose.onNodeWithText(context.getString(PresentationR.string.map_nearby_permission)).assertIsDisplayed()
+            compose.onNodeWithText(context.getString(PresentationR.string.map_permission_denied_title)).assertIsDisplayed()
             assertFalse(context.hasPermission(Manifest.permission.ACCESS_COARSE_LOCATION))
         }
     }

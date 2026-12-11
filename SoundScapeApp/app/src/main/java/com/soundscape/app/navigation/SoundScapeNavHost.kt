@@ -119,7 +119,8 @@ internal fun SoundScapeNavHost(
     }
     var generatorChrome by remember { mutableStateOf(true) }
     val route = entry?.destination?.route
-    val ownsTabChrome = routeOwnsTabChrome(route) || route == FULL_PLAYER_ROUTE
+    val ownsTabChrome = routeOwnsTabChrome(route) || route == FULL_PLAYER_ROUTE ||
+        (layout != HomeLayout.Portrait && (route == AppDestination.Map.route || route == MAP_PLACE_ROUTE))
     PlaybackUiBindings(controller, playback) {
         Scaffold(
             containerColor = homeScaffoldColor(ownsTabChrome, layout),
@@ -138,7 +139,7 @@ internal fun SoundScapeNavHost(
                 composable(AppDestination.Music.route) {
                     HomeDestination(controller, layout, playback, snackbar, homeContent)
                 }
-                installMapRoutes(controller, offline, mapTilerKey, playback)
+                installMapRoutes(controller, offline, mapTilerKey, playback, imageLoader)
                 composable(AppDestination.Library.route) { libraryEntry ->
                     LibraryDestination(controller, libraryEntry, layout, playback, snackbar, offline,
                         imageLoader, libraryContent)

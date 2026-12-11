@@ -1,6 +1,10 @@
 package com.soundscape.app.navigation
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
@@ -8,6 +12,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -17,13 +23,21 @@ import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
+import coil3.ImageLoader
+import coil3.compose.AsyncImage
 import com.soundscape.app.core.domain.model.MapPlaceKind
+import com.soundscape.app.core.domain.model.MediaImageRequest
+import com.soundscape.app.core.domain.model.MediaObjectType
 import com.soundscape.app.core.domain.model.Track
 import com.soundscape.app.device.DevicePermission
 import com.soundscape.app.device.DevicePermissionGate
 import com.soundscape.app.device.DiscoveryPlayback
+import com.soundscape.app.device.hasLocationServices
 import com.soundscape.app.playback.PlaybackViewModel
+import com.soundscape.app.presentation.home.HomeLayout
 import com.soundscape.app.presentation.R
+import com.soundscape.app.presentation.map.MapAccountViewModel
+import com.soundscape.app.presentation.map.MapPermissionSheet
 import com.soundscape.app.presentation.map.MapScreen
 import com.soundscape.app.presentation.map.MapViewModel
 import java.util.UUID
@@ -33,8 +47,9 @@ internal const val MAP_PLACE_ROUTE = "map/place/{placeId}?musicOnly={musicOnly}&
 
 internal fun NavGraphBuilder.installMapRoutes(
     controller: NavHostController, offline: Flow<Boolean>?, mapTilerKey: String, playback: PlaybackViewModel?,
+    imageLoader: ImageLoader?,
 ) {
-    composable(AppDestination.Map.route) { MapRoute(controller, offline, mapTilerKey, playback) }
+    composable(AppDestination.Map.route) { MapRoute(controller, offline, mapTilerKey, playback, imageLoader) }
     composable(MAP_PLACE_ROUTE, arguments = listOf(
         navArgument("placeId") { type = NavType.StringType },
         navArgument("targetKind") {
@@ -49,20 +64,24 @@ internal fun NavGraphBuilder.installMapRoutes(
         val placeId = it.arguments?.getString("placeId")?.let(UUID::fromString)
         val musicOnly = it.arguments?.getBoolean("musicOnly") == true
         val kind = it.arguments?.getString("targetKind")?.let(MapPlaceKind::valueOf) ?: MapPlaceKind.CITY
-        MapRoute(controller, offline, mapTilerKey, playback, placeId, musicOnly, kind)
+        MapRoute(controller, offline, mapTilerKey, playback, imageLoader, placeId, musicOnly, kind)
     }
 }
 
 @Composable
 private fun MapRoute(
     controller: NavHostController, offline: Flow<Boolean>?, mapTilerKey: String, playback: PlaybackViewModel?,
+    imageLoader: ImageLoader?,
     placeId: UUID? = null,
     musicOnly: Boolean = false,
     targetKind: MapPlaceKind = MapPlaceKind.CITY,
 ) {
     val model = if (playback == null && mapTilerKey.isBlank()) null else hiltViewModel<MapViewModel>()
+    val accountModel = model?.let { hiltViewModel<MapAccountViewModel>() }
     val isOffline = offline?.collectAsStateWithLifecycle(initialValue = false)?.value ?: false
     val uriHandler = LocalUriHandler.current
+    val context = LocalContext.current
+    val layout = currentHomeLayout()
     val discoveryPlayback = if (playback == null) null else hiltViewModel<DiscoveryPlayback>()
     val snackbar = remember { SnackbarHostState() }
     val unavailable = stringResource(R.string.map_discovery_unavailable)
@@ -72,8 +91,12 @@ private fun MapRoute(
     val play: ((Track) -> Unit)? = discoveryPlayback?.let { player ->
         { track -> player.play(track) { target -> runCatching { uriHandler.openUri(target.toString()) } } }
     }
-    DevicePermissionGate(onGranted = { model?.loadNearby() }, onDenied = { model?.loadNearby() }) { request, dialog ->
-        Box {
+    DevicePermissionGate(
+        onGranted = { model?.loadNearby() },
+        locationPanel = { state, close, proceed -> MapPermissionSheet(state, close, proceed) },
+    ) { request, dialog ->
+        MapRouteChrome(controller, layout, playback, snackbar) {
+            Box {
             MapScreen(mapTilerKey, model, isOffline,
                 onSearch = { controller.navigate("search/map") { launchSingleTop = true } },
                 onProfile = { controller.openProfileRoute(ProfileNavigation.Own) },
@@ -82,11 +105,41 @@ private fun MapRoute(
                 targetKind = targetKind,
                 requestNearby = model?.let { { request(DevicePermission.Nearby) } },
                 playTrack = play,
+                locationEnabled = context::hasLocationServices,
+                accountModel = accountModel,
+                layout = layout,
+                artwork = { place, modifier ->
+                    if (place.kind == MapPlaceKind.CITY && place.coverPath != null && imageLoader != null) {
+                        AsyncImage(MediaImageRequest(MediaObjectType.PLACE, place.id), null, imageLoader, modifier,
+                            contentScale = ContentScale.Crop)
+                    }
+                },
+                onSignIn = { controller.openProfileRoute(ProfileNavigation.SignIn) },
                 permissionDialogVisible = dialog,
                 openPlaylist = { controller.navigate(playlistViewerRoute(it, AppDestination.Map.route)) },
             )
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+            }
         }
     }
 }
 
+
+@Composable
+private fun MapRouteChrome(
+    controller: NavHostController, layout: HomeLayout, playback: PlaybackViewModel?,
+    snackbar: SnackbarHostState,
+    content: @Composable () -> Unit,
+) {
+    if (layout == HomeLayout.Portrait) {
+        content()
+    } else {
+        Row(Modifier.fillMaxSize().navigationBarsPadding()) {
+            HomeNavigationRail(layout, selectedTab = AppDestination.Map) { controller.goToTab(it.route) }
+            Column(Modifier.weight(1f)) {
+                Box(Modifier.weight(1f)) { content() }
+                if (playback != null) RouteHomePlaybackBar(playback, layout, controller, snackbar)
+            }
+        }
+    }
+}

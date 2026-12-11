@@ -1,6 +1,5 @@
 package com.soundscape.app.presentation.map
 
-import android.os.Bundle
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -14,32 +13,33 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import com.soundscape.app.core.domain.model.MapPlaceKind
 import com.soundscape.app.core.domain.model.Track
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import com.soundscape.app.core.domain.model.MapPlace
+import com.soundscape.app.presentation.home.HomeLayout
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -49,7 +49,6 @@ import com.soundscape.app.core.designsystem.ui.components.SoundScapeButton
 import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTheme
 import com.soundscape.app.presentation.R
 import java.util.UUID
-import kotlinx.coroutines.delay
 
 /** Displays the map and its explicit device-assisted discovery actions. */
 @Composable
@@ -66,6 +65,13 @@ fun MapScreen(
     requireMusicPlaylist: Boolean = false,
     targetKind: MapPlaceKind = MapPlaceKind.CITY,
     openPlaylist: ((UUID) -> Unit)? = null,
+    locationEnabled: () -> Boolean = { true },
+    accountModel: MapAccountViewModel? = null,
+    onSignIn: () -> Unit = {},
+    layout: HomeLayout = HomeLayout.Portrait,
+    artwork: @Composable (MapPlace, Modifier) -> Unit = { _, _ -> },
+
+
 ) {
     val colors = SoundScapeTheme.colors
     Column(Modifier.fillMaxSize()) {
@@ -79,9 +85,9 @@ fun MapScreen(
                     MapMessage(stringResource(R.string.map_config_missing))
                 }
             } else {
-                ConfiguredMap(apiKey.trim(), model, offline, MapDeviceActions(
+                ConfiguredMap(apiKey.trim(), model, offline, accountModel, MapDeviceActions(
                     placeId, requestNearby, playTrack, permissionDialogVisible, requireMusicPlaylist, targetKind,
-                    openPlaylist,
+                    openPlaylist, locationEnabled, onSignIn, layout, artwork,
                 ))
             }
         }
@@ -111,7 +117,7 @@ private fun MapHeader(onSearch: () -> Unit, onProfile: () -> Unit) {
                 Surface(shape = CircleShape, color = colors.primarySoft) {
                     Box(Modifier.size(spacing.space40), contentAlignment = Alignment.Center) {
                         Icon(
-                            painterResource(R.drawable.ic_user),
+                            painterResource(R.drawable.ic_ss09_user),
                             stringResource(R.string.map_open_profile),
                             tint = colors.onPrimarySoft,
                         )
@@ -123,65 +129,100 @@ private fun MapHeader(onSearch: () -> Unit, onProfile: () -> Unit) {
 }
 
 @Composable
-private fun ConfiguredMap(apiKey: String, model: MapViewModel, offline: Boolean, actions: MapDeviceActions) {
-    val nearby by model.discovery.nearbyPlaces.collectAsStateWithLifecycle()
-    val places by model.state.collectAsStateWithLifecycle()
-    val random by model.discovery.randomPlace.collectAsStateWithLifecycle()
-    val primary = SoundScapeTheme.colors.primary.toArgb()
-    var mapState by rememberSaveable { mutableStateOf<Bundle?>(null) }
-    var attempt by remember { mutableIntStateOf(0) }
-    var status by remember(attempt) { mutableStateOf(BaseMapStatus.Loading) }
-    var citiesOnly by rememberSaveable { mutableStateOf(false) }
-    var panel by remember { mutableStateOf<MapPanel?>(null) }
-    val zoom = remember { MapZoomControls() }
-    val snackbar = remember { SnackbarHostState() }
-    val focus = (random as? RandomPlace.Flight)?.place ?: places.selected
-    val markers = mapMarkers(nearby, places.places, citiesOnly, focus?.id)
-    RandomPlaceEffects(model.discovery, random, zoom, snackbar, status)
-    MapLoadingEffects(status, actions, model, offline) { status = BaseMapStatus.Failed }
-    val modal = panel != null || places.selected != null || actions.permissionDialogVisible
-    ShakeEffect(model.discovery, !modal && nearby == NearbyPlaces.Idle &&
-        !random.busy && status != BaseMapStatus.Loading)
-    NearbyCancellation(model.discovery)
+private fun ConfiguredMap(
+    apiKey: String, model: MapViewModel, offline: Boolean, accountModel: MapAccountViewModel?,
+    actions: MapDeviceActions,
+) {
+    val accountId = accountModel?.accountId?.collectAsStateWithLifecycle()?.value
+    val identity = accountModel?.signInIdentity?.collectAsStateWithLifecycle()?.value
+    val account = if (accountId != null && identity != null) MapAccount(accountId, identity) else null
+    key(account) { AccountMap(apiKey, model, offline, actions, account, accountModel) }
+}
 
-    Column {
-        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-            key(attempt, primary) {
-                MapLibreMapView(
-                    apiKey = apiKey,
-                    initialState = mapState,
-                    callbacks = NativeMapCallbacks(
-                        saveState = { mapState = it },
-                        baseLoaded = { status = BaseMapStatus.Ready },
-                        baseFailed = { status = BaseMapStatus.Failed },
-                        cameraMoving = model::onCameraMove,
-                        viewportReady = model::onCameraIdle,
-                        select = model::select,
-                    ),
-                    places = markers,
-                    selected = focus,
-                    markerColor = primary,
-                    zoom = zoom,
-                    modifier = Modifier.fillMaxSize().testTag("ss09-map"),
-                )
-            }
-            val randomAction = model.discovery::chooseRandomPlace.takeUnless { random.busy }
-            MapControls(citiesOnly, zoom, randomAction, actions.requestNearby) {
-                model.discovery.cancelRandom()
-                panel = it
-            }
-            if (nearby == NearbyPlaces.Idle) {
-                MapStatus(status, places, markers.isEmpty() && focus == null, offline, { attempt++ }, model::retry)
-            } else {
-                NearbyPanel(nearby, actions.requestNearby, model.discovery::dismissNearby, model::select)
-            }
-            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+@Composable
+private fun AccountMap(
+    apiKey: String, model: MapViewModel, offline: Boolean, actions: MapDeviceActions,
+    account: MapAccount?, accountModel: MapAccountViewModel?,
+) {
+    val nearby by model.discovery.nearbyPlaces.collectAsStateWithLifecycle()
+    val publicPlaces by model.state.collectAsStateWithLifecycle()
+    val random by model.discovery.randomPlace.collectAsStateWithLifecycle()
+    var layer by rememberSaveable { mutableStateOf(MapLayer.Public) }
+    var panel by remember { mutableStateOf<MapPanel?>(null) }
+    val ownLayer = layer == MapLayer.Own
+    val own = rememberOwnMap(account, accountModel, ownLayer)
+    val markerLayer = layer.withNearbyResults(nearby)
+    val places = if (markerLayer == MapLayer.Own) own.places else publicPlaces
+    val zoom = remember { MapZoomControls() }
+    val focus = (random as? RandomPlace.Flight)?.place ?: places.selected
+    val markers = mapMarkers(nearby, places.places, layer == MapLayer.Cities, focus?.id)
+    val select = if (markerLayer == MapLayer.Own) own.select else model::select
+    val retry = if (markerLayer == MapLayer.Own) own.retry else model::retry
+    val modal = panel != null || actions.permissionDialogVisible ||
+        (actions.layout == HomeLayout.Portrait && places.selected != null)
+    NearbyCancellation(model.discovery)
+    MapViewportLayout(actions.layout, details = {
+        MapWidePlace(places.selected, places.discoveryTrack, actions.playTrack, actions.openPlaylist) {
+            panel = MapPanel.AddPin
         }
-        if (apiKey.isNotEmpty()) MapAttribution()
+    }) { viewport ->
+        MapNativeViewport(apiKey, model, viewport, offline, markerLayer, zoom, markers, focus, select) {
+                status, tilesMissing, retryTiles ->
+            RandomPlaceEffects(model.discovery, random, zoom, status)
+            MapLoadingEffects(status, actions, model)
+            ShakeEffect(model.discovery, mapAllowsShake(modal, ownLayer, nearby, random, status))
+            MapControls(layer, actions.layout == HomeLayout.Landscape, actions.requestNearby) {
+                openMapPanel(it, model, random) { panel = it }
+            }
+            if (!modal) MapContentOverlay(
+                status, places, nearby, random, actions, retry, model, offline, tilesMissing, markers.isEmpty(),
+                retryTiles,
+            )
+        }
     }
-    MapDialogs(model, places, panel, citiesOnly, actions.playTrack, actions.openPlaylist, { panel = null }) {
-        citiesOnly = it
-        panel = null
+    MapSessionPanels(
+        panel, layer, guest = account == null, close = { panel = null },
+        signIn = { panel = null; actions.onSignIn() },
+        chooseLayer = {
+            model.clearMapLayerSelection()
+            layer = it
+            panel = null
+        },
+        random = {
+            panel = null
+            if (ownLayer) layer = MapLayer.Public
+            model.discovery.chooseRandomPlace()
+        },
+    )
+    if (actions.layout == HomeLayout.Portrait) {
+        MapDialogs(places, actions.playTrack, actions.openPlaylist, actions.artwork) { select(null) }
+    }
+}
+
+private fun mapAllowsShake(
+    modal: Boolean, own: Boolean, nearby: NearbyPlaces, random: RandomPlace, status: BaseMapStatus,
+) = !modal && !own && nearby == NearbyPlaces.Idle && !random.busy && status != BaseMapStatus.Loading
+
+@Composable
+private fun BoxScope.MapContentOverlay(
+    status: BaseMapStatus, places: MapPlacesState, nearby: NearbyPlaces, random: RandomPlace,
+    actions: MapDeviceActions, retryPlaces: () -> Unit,
+    model: MapViewModel, offline: Boolean, tilesMissing: Boolean, noMarkers: Boolean, retryTiles: () -> Unit,
+) {
+    val notice = discoveryNotice(nearby, random, actions.locationEnabled)
+    if (notice != null) {
+        MapDiscoveryNotice(notice)
+        return
+    }
+    if (nearby == NearbyPlaces.Idle) {
+        if (!tilesMissing) {
+            MapStatus(
+                status, places, noMarkers && places.selected == null, offline, actions.layout == HomeLayout.Landscape,
+                retryTiles, retryPlaces,
+            )
+        }
+    } else {
+        NearbyPanel(nearby, actions.requestNearby, model.discovery::dismissNearby, model::select)
     }
 }
 
@@ -193,12 +234,15 @@ private data class MapDeviceActions(
     val requireMusicPlaylist: Boolean,
     val targetKind: MapPlaceKind,
     val openPlaylist: ((UUID) -> Unit)?,
+    val locationEnabled: () -> Boolean,
+    val onSignIn: () -> Unit,
+    val layout: HomeLayout,
+    val artwork: @Composable (MapPlace, Modifier) -> Unit,
 )
 
 @Composable
 private fun MapLoadingEffects(
-    status: BaseMapStatus, actions: MapDeviceActions, model: MapViewModel, offline: Boolean,
-    onTilesUnavailable: () -> Unit,
+    status: BaseMapStatus, actions: MapDeviceActions, model: MapViewModel,
 ) {
     val placeId = actions.placeId
     LaunchedEffect(status, placeId, actions.requireMusicPlaylist, actions.targetKind) {
@@ -206,12 +250,7 @@ private fun MapLoadingEffects(
             model.openCity(placeId, actions.requireMusicPlaylist, actions.targetKind)
         }
     }
-    LaunchedEffect(status, offline) {
-        if (status == BaseMapStatus.Loading && offline) {
-            delay(OFFLINE_TILE_GRACE_MS)
-            onTilesUnavailable()
-        }
-    }
+
 }
 
 @Composable
@@ -220,16 +259,16 @@ private fun BoxScope.MapStatus(
     places: MapPlacesState,
     noMarkers: Boolean,
     offline: Boolean,
+    compact: Boolean,
     retryTiles: () -> Unit,
     retryPlaces: () -> Unit,
 ) {
     when (status) {
         BaseMapStatus.Loading -> CircularProgressIndicator()
         BaseMapStatus.Failed -> {
-            val message = if (offline) R.string.map_tiles_offline else R.string.map_tiles_unavailable
-            MapMessage(stringResource(message), retryTiles)
+            MapMessage(stringResource(R.string.map_tiles_unavailable), retryTiles)
         }
-        BaseMapStatus.Ready -> MapPlacesStatus(places, noMarkers, offline, retryPlaces)
+        BaseMapStatus.Ready -> MapPlacesStatus(places, noMarkers, offline, compact, retryPlaces)
     }
 }
 
@@ -253,34 +292,71 @@ internal fun MapMessage(message: String, onRetry: (() -> Unit)? = null) {
 }
 
 @Composable
-private fun MapAttribution() {
-    val uri = LocalUriHandler.current
-    val spacing = SoundScapeTheme.spacing
-    Surface(color = Color.White, contentColor = Color.Black) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = spacing.space8),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+internal fun MapPlacesError(onRetry: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = SoundScapeTheme.colors
+    Surface(
+        modifier.padding(horizontal = 26.dp).widthIn(max = 420.dp).fillMaxWidth(),
+        color = colors.surface,
+        shape = MaterialTheme.shapes.medium,
+    ) {
+        Column(
+            Modifier.verticalScroll(rememberScrollState()).padding(18.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
+            Icon(painterResource(R.drawable.ic_alert), null, Modifier.size(32.dp), tint = colors.primary)
+            Text(
+                stringResource(R.string.map_places_error),
+                style = MaterialTheme.typography.titleMedium,
+                color = colors.text,
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                stringResource(R.string.map_places_error_description),
+                modifier = Modifier.widthIn(max = 270.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textMuted,
+                textAlign = TextAlign.Center,
+            )
+            SoundScapeButton(
+                stringResource(R.string.map_retry), onRetry, Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.small,
+            )
+        }
+    }
+}
+
+@Composable
+internal fun BoxScope.MapAttribution() {
+    val uri = LocalUriHandler.current
+    val colors = SoundScapeTheme.colors
+    val label = MaterialTheme.typography.labelSmall.copy(
+        fontWeight = FontWeight.Medium, fontSize = 10.sp, lineHeight = 15.sp,
+    )
+    Surface(
+        Modifier.align(Alignment.BottomStart).padding(start = 8.dp, bottom = 4.dp, end = 76.dp),
+        shape = MaterialTheme.shapes.extraSmall,
+        color = colors.surface,
+    ) {
+        Column(Modifier.padding(horizontal = 4.dp, vertical = 2.dp)) {
             Image(
                 painterResource(R.drawable.maptiler_logo),
                 stringResource(R.string.map_attribution_logo),
                 Modifier.clickable { uri.openUri("https://www.maptiler.com/") }
-                    .heightIn(min = spacing.space24).width(spacing.space48 + spacing.space16)
-                    .padding(vertical = spacing.space4),
+                    .heightIn(min = 20.dp).width(64.dp),
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(spacing.space8)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
                     stringResource(R.string.map_attribution_provider),
-                    Modifier.clickable { uri.openUri("https://www.maptiler.com/copyright/") }
-                        .padding(vertical = spacing.space4),
-                    style = MaterialTheme.typography.labelSmall,
+                    Modifier.clickable { uri.openUri("https://www.maptiler.com/copyright/") },
+                    style = label,
+                    color = colors.text,
                 )
                 Text(
                     stringResource(R.string.map_attribution_osm),
-                    Modifier.clickable { uri.openUri("https://www.openstreetmap.org/copyright") }
-                        .padding(vertical = spacing.space4),
-                    style = MaterialTheme.typography.labelSmall,
+                    Modifier.clickable { uri.openUri("https://www.openstreetmap.org/copyright") },
+                    style = label,
+                    color = colors.text,
                 )
             }
         }
@@ -288,5 +364,3 @@ private fun MapAttribution() {
 }
 
 internal enum class BaseMapStatus { Loading, Ready, Failed }
-
-private const val OFFLINE_TILE_GRACE_MS = 4_000L

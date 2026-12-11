@@ -1,8 +1,14 @@
 package com.soundscape.app.presentation.map
 
+import com.soundscape.app.core.domain.model.DomainError
+import com.soundscape.app.core.domain.model.DomainResult
+import com.soundscape.app.core.domain.model.GeoPoint
+import com.soundscape.app.core.domain.model.MapPlace
+import com.soundscape.app.core.domain.model.MapPlaceKind
 import java.util.UUID
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.maplibre.geojson.Feature
@@ -32,6 +38,49 @@ class MapInteractionTest {
         lifecycle.stop {}
         assertTrue(lifecycle.release({ error("Already paused") }, { error("Already stopped") }))
         assertTrue(MapLifecycleState().release({ error("Never resumed") }, { error("Never started") }))
+    }
+
+    @Test fun emptyNearbyShowsNoticeAndKeepsMarkersFromTheMap() {
+        val coordinates = (GeoPoint.create(48.86, 2.35) as DomainResult.Success).value
+        val place = MapPlace(UUID.randomUUID(), MapPlaceKind.CITY, "Paris", coordinates)
+        val nearby = NearbyPlaces.Results(emptyList(), false)
+
+        assertEquals(DiscoveryNotice.NearbyEmpty, discoveryNotice(nearby, RandomPlace.Idle) { true })
+        assertEquals(listOf(place), mapMarkers(nearby, listOf(place), citiesOnly = false, focus = null))
+    }
+
+    @Test fun nearbyTemporarilyShowsPublicMarkersOverTheOwnLayer() {
+        val coordinates = (GeoPoint.create(48.86, 2.35) as DomainResult.Success).value
+        val public = MapPlace(UUID.randomUUID(), MapPlaceKind.CITY, "Paris", coordinates)
+        val own = MapPlace(UUID.randomUUID(), MapPlaceKind.PIN, "My mark", coordinates)
+        val selected = MapLayer.Own
+        val results = NearbyPlaces.Results(listOf(public), false)
+
+        assertEquals(MapLayer.Own, selected.withNearbyResults(NearbyPlaces.Loading))
+        assertEquals(MapLayer.Own, selected.withNearbyResults(NearbyPlaces.Results(emptyList(), false)))
+        assertEquals(MapLayer.Public, selected.withNearbyResults(results))
+        assertEquals(listOf(public), mapMarkers(results, listOf(own), citiesOnly = false, focus = null))
+        assertEquals(MapLayer.Own, selected.withNearbyResults(NearbyPlaces.Idle))
+        assertEquals(listOf(own), mapMarkers(NearbyPlaces.Idle, listOf(own), citiesOnly = false, focus = null))
+    }
+
+    @Test fun locationNoticeDistinguishesDisabledServicesAndClearsOnRetry() {
+        val unavailable = NearbyPlaces.Failed(DomainError.LocationUnavailable)
+
+        assertEquals(DiscoveryNotice.LocationDisabled, discoveryNotice(unavailable, RandomPlace.Idle) { false })
+        assertEquals(DiscoveryNotice.LocationUnavailable, discoveryNotice(unavailable, RandomPlace.Idle) { true })
+        assertNull(discoveryNotice(NearbyPlaces.Loading, RandomPlace.Idle) { true })
+        val denied = NearbyPlaces.Failed(DomainError.LocationPermissionDenied)
+        assertNull(discoveryNotice(denied, RandomPlace.Idle) { true })
+    }
+
+    @Test fun randomNoticeIsRemovedWhenRetryStartsAndSuccessArrives() {
+        val coordinates = (GeoPoint.create(48.86, 2.35) as DomainResult.Success).value
+        val place = MapPlace(UUID.randomUUID(), MapPlaceKind.CITY, "Paris", coordinates)
+
+        assertEquals(DiscoveryNotice.RandomFailed, discoveryNotice(NearbyPlaces.Idle, RandomPlace.Failed) { true })
+        assertNull(discoveryNotice(NearbyPlaces.Idle, RandomPlace.Loading) { true })
+        assertNull(discoveryNotice(NearbyPlaces.Idle, RandomPlace.Flight(place)) { true })
     }
 
     @Test fun zoomControlsAndFlyToRespectTheNativeCameraLimits() {

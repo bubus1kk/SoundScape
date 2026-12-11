@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,11 +33,12 @@ import com.soundscape.app.presentation.R
 import java.util.UUID
 
 private const val NEARBY_PANEL_WIDTH = 0.75f
+private const val DISCOVERY_NOTICE_DURATION_MS = 6_000L
 
 internal fun mapMarkers(
     nearby: NearbyPlaces, viewport: List<MapPlace>, citiesOnly: Boolean, focus: UUID?,
 ): List<MapPlace> {
-    val results = (nearby as? NearbyPlaces.Results)?.places
+    val results = nearby.resultMarkers()
     return (results ?: viewport).filter {
         it.id != focus && (results != null || !citiesOnly || it.kind == MapPlaceKind.CITY)
     }
@@ -110,30 +110,17 @@ internal fun RandomPlaceEffects(
     model: MapDiscovery,
     random: RandomPlace,
     zoom: MapZoomControls,
-    snackbar: SnackbarHostState,
     status: BaseMapStatus,
 ) {
-    val empty = stringResource(R.string.map_random_empty)
-    val failed = stringResource(R.string.map_random_failed)
     DisposableEffect(model) { onDispose(model::cancelRandom) }
-    val retry = stringResource(R.string.map_discovery_retry)
-    val missing = stringResource(R.string.map_discovery_unavailable)
     LaunchedEffect(random, status) {
         when (random) {
             is RandomPlace.Flight -> if (status != BaseMapStatus.Loading) {
                 model.finishRandomFlight(random, status == BaseMapStatus.Failed || zoom.flyTo(random.place))
             }
-            RandomPlace.PlaceUnavailable -> {
-                snackbar.showSnackbar(missing)
+            RandomPlace.PlaceUnavailable, RandomPlace.Empty, RandomPlace.Failed -> {
+                kotlinx.coroutines.delay(DISCOVERY_NOTICE_DURATION_MS)
                 model.dismissRandomNotice()
-            }
-            RandomPlace.Empty, RandomPlace.Failed -> {
-                val action = snackbar.showSnackbar(
-                    if (random == RandomPlace.Empty) empty else failed,
-                    actionLabel = retry.takeIf { random == RandomPlace.Failed },
-                )
-                model.dismissRandomNotice()
-                if (action == androidx.compose.material3.SnackbarResult.ActionPerformed) model.chooseRandomPlace()
             }
             else -> Unit
         }
@@ -142,19 +129,14 @@ internal fun RandomPlaceEffects(
 
 @Composable
 internal fun MapDialogs(
-    model: MapViewModel, places: MapPlacesState, panel: MapPanel?, citiesOnly: Boolean, play: ((Track) -> Unit)?,
-    openPlaylist: ((UUID) -> Unit)?,
-    closePanel: () -> Unit, chooseLayer: (Boolean) -> Unit,
+    places: MapPlacesState, play: ((Track) -> Unit)?, openPlaylist: ((UUID) -> Unit)?,
+    artwork: @Composable (MapPlace, Modifier) -> Unit, close: () -> Unit,
 ) {
-    MapPanels(panel, citiesOnly, close = closePanel) { layer ->
-        model.select(null)
-        chooseLayer(layer)
-    }
     places.selected?.let { place ->
         val playlist = place.playlistId
         val open = if (playlist != null && place.kind == MapPlaceKind.CITY && openPlaylist != null) {
             { openPlaylist(playlist) }
         } else null
-        MapPlaceCard(place, places.discoveryTrack, play, open) { model.select(null) }
+        MapPlaceCard(place, places.discoveryTrack, play, open, artwork, close)
     }
 }

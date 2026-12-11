@@ -39,6 +39,9 @@ internal sealed interface NearbyPlaces {
     data class Failed(val error: DomainError) : NearbyPlaces
 }
 
+internal fun NearbyPlaces.resultMarkers(): List<MapPlace>? =
+    (this as? NearbyPlaces.Results)?.places?.takeIf { it.isNotEmpty() }
+
 /** Maintains the lifecycle and result states for the two device-assisted map actions. */
 internal class MapDiscovery(
     private val scope: CoroutineScope,

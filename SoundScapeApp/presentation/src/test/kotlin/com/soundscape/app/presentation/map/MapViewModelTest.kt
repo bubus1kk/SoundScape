@@ -292,6 +292,45 @@ class MapViewModelTest {
         assertEquals(0, source.nearbyReads)
     }
 
+    @Test fun selectingCityReadsOnlyItsPublishedDetailAndKeepsItDuringViewportUpdates() = runTest(dispatcher) {
+        val city = place(MapPlaceKind.CITY)
+        val playlist = UUID.randomUUID()
+        val source = Source().apply { read = { _, _ -> DomainResult.Success(Page(listOf(city), false)) } }
+        val cards = object : PlaceCards {
+            override suspend fun getPlace(id: UUID): DomainResult<MusicPlace> {
+                assertEquals(city.id, id)
+                return DomainResult.Success(MusicPlace(id, city.title, city.coordinates, playlistId = playlist))
+            }
+        }
+        val vm = model(source, cards)
+        vm.onCameraIdle(first)
+        advanceTimeBy(300)
+        runCurrent()
+        vm.select(city.id)
+        runCurrent()
+        assertEquals(playlist, vm.state.value.selected?.playlistId)
+        assertEquals(RandomPlace.Idle, vm.discovery.randomPlace.value)
+
+        vm.onCameraIdle(second)
+        advanceTimeBy(300)
+        runCurrent()
+        assertEquals(playlist, vm.state.value.selected?.playlistId)
+    }
+
+    @Test fun selectingPublicPinLoadsAnExternalTrackWithoutStartingDiscovery() = runTest(dispatcher) {
+        val pin = place(MapPlaceKind.PIN)
+        val source = Source().apply { read = { _, _ -> DomainResult.Success(Page(listOf(pin), false)) } }
+        val vm = model(source)
+        vm.onCameraIdle(first)
+        advanceTimeBy(300)
+        runCurrent()
+        vm.select(pin.id)
+        runCurrent()
+
+        assertEquals(source.track, vm.state.value.discoveryTrack)
+        assertEquals(RandomPlace.Idle, vm.discovery.randomPlace.value)
+    }
+
     @Test fun opensSearchPlaceByIdWithoutLoadingViewport() = runTest(dispatcher) {
         val source = Source()
         val selected = place(MapPlaceKind.CITY)
@@ -315,7 +354,7 @@ class MapViewModelTest {
         location: suspend () -> DomainResult<GeoPoint> = { DomainResult.Failure(DomainError.LocationPermissionDenied) },
     ) = MapViewModel(
         GetVisiblePlacesUseCase(source), ObserveVisiblePlacesUseCase(source),
-        RefreshVisiblePlacesUseCase(source), cards,
+        RefreshVisiblePlacesUseCase(source), cards, placeMusic = source,
         nearby = GetNearbyPlacesUseCase(object : com.soundscape.app.core.domain.repository.LocationProvider {
             override suspend fun currentLocation() = location()
         }, source),

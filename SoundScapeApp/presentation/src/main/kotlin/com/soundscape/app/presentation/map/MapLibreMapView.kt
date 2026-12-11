@@ -53,6 +53,7 @@ internal fun MapLibreMapView(
     val owner = LocalLifecycleOwner.current
     val currentCallbacks = rememberUpdatedState(callbacks)
     val selectedColor = SoundScapeTheme.colors.onPrimarySoft.toArgb()
+    val backgroundColor = SoundScapeTheme.colors.surfaceAlt.toArgb()
     AndroidView(
         modifier = modifier,
         factory = { context ->
@@ -60,13 +61,14 @@ internal fun MapLibreMapView(
             val options = MapLibreMapOptions.createFromAttributes(context)
                 .textureMode(true)
                 .logoEnabled(false)
+                .attributionEnabled(false)
                 .rotateGesturesEnabled(false)
                 .tiltGesturesEnabled(false)
                 .camera(initialMapCamera)
             val view = MapView(context, options)
             val binding = MapViewLifecycle(view, owner, markerColor, selectedColor, zoom) { currentCallbacks.value }
             view.tag = binding
-            binding.attach(initialState, mapStyle(apiKey))
+            binding.attach(initialState, mapStyle(apiKey, backgroundColor))
             view
         },
         update = { view -> (view.tag as MapViewLifecycle).setPlaces(places, selected) },
@@ -180,8 +182,17 @@ internal data class NativeMapCallbacks(
 
 private val initialMapCamera = CameraPosition.Builder().target(LatLng(48.8566, 2.3522)).zoom(4.0).build()
 
-private fun mapStyle(apiKey: String): Style.Builder {
-    if (apiKey.isBlank()) return Style.Builder().fromJson("""{"version":8,"sources":{},"layers":[]}""")
+private fun mapStyle(apiKey: String, backgroundColor: Int): Style.Builder {
+    if (apiKey.isBlank()) {
+        val rgb = (backgroundColor and 0xFFFFFF).toString(16).padStart(6, '0')
+        return Style.Builder().fromJson(
+            """
+            {"version":8,"sources":{},"layers":[
+                {"id":"background","type":"background","paint":{"background-color":"#$rgb"}}
+            ]}
+            """.trimIndent(),
+        )
+    }
     val uri = Uri.parse("https://api.maptiler.com/maps/streets-v4/style.json").buildUpon()
         .appendQueryParameter("key", apiKey)
         .build().toString()

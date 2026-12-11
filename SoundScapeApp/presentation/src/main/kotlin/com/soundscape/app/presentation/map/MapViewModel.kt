@@ -9,9 +9,11 @@ import com.soundscape.app.core.domain.model.GeoBounds
 
 import com.soundscape.app.core.domain.model.MapPlace
 import com.soundscape.app.core.domain.model.MapPlaceKind
+import com.soundscape.app.core.domain.model.MusicPlace
 import com.soundscape.app.core.domain.model.PageRequest
 import com.soundscape.app.core.domain.repository.DiscoveryDeviceAccess
 import com.soundscape.app.core.domain.repository.DiscoverySettings
+import com.soundscape.app.core.domain.repository.MusicPlaceRepository
 import com.soundscape.app.core.domain.repository.ShakeGestureSource
 import com.soundscape.app.core.domain.repository.PlaceCards
 import com.soundscape.app.core.domain.usecase.GetNearbyPlacesUseCase
@@ -59,6 +61,7 @@ class MapViewModel @Inject constructor(
     private val motion: ShakeGestureSource? = null,
     private val deviceAccess: DiscoveryDeviceAccess? = null,
     private val publicMusicPin: GetPublicMusicPinUseCase? = null,
+    private val placeMusic: MusicPlaceRepository? = null,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(MapPlacesState())
     internal val state = mutableState.asStateFlow()
@@ -71,6 +74,7 @@ class MapViewModel @Inject constructor(
     private var bounds: GeoBounds? = null
     private var completed: GeoBounds? = null
     private var loadingJob: Job? = null
+    private var selectionJob: Job? = null
 
     fun onCameraMove() {
         if (loadingJob?.isActive == true) mutableState.value = mutableState.value.copy(load = MapPlacesLoad.Idle)
@@ -100,16 +104,40 @@ class MapViewModel @Inject constructor(
     }
 
     fun select(id: UUID?) {
+        selectionJob?.cancel()
         if (id != null) discovery.cancelRandom()
         val current = mutableState.value
-        val results = (discovery.nearbyPlaces.value as? NearbyPlaces.Results)?.places ?: current.places
-        mutableState.value = current.copy(selected = results.firstOrNull { it.id == id }, discoveryTrack = null)
+        val results = discovery.nearbyPlaces.value.resultMarkers() ?: current.places
+        val selection = results.firstOrNull { it.id == id }
+        mutableState.value = current.copy(selected = selection, discoveryTrack = null)
+        selectionJob = selection?.let { place -> viewModelScope.launch { loadSelection(place) } }
+    }
+
+    private suspend fun loadSelection(place: MapPlace) {
+        when (place.kind) {
+            MapPlaceKind.CITY -> {
+                val detail = (placeCards?.getPlace(place.id) as? DomainResult.Success)?.value ?: return
+                ensureCurrentSelection(place.id) { it.copy(selected = detail.toMapPlace()) }
+            }
+            MapPlaceKind.PIN -> {
+                val tracks = (placeMusic?.getDiscoveryTracks(place.id, place.kind) as? DomainResult.Success)?.value
+                val track = tracks?.firstOrNull() ?: return
+                ensureCurrentSelection(place.id) { it.copy(discoveryTrack = track) }
+            }
+        }
+    }
+
+    private suspend fun ensureCurrentSelection(id: UUID, update: (MapPlacesState) -> MapPlacesState) {
+        kotlin.coroutines.coroutineContext.ensureActive()
+        val current = mutableState.value
+        if (current.selected?.id == id) mutableState.value = update(current)
     }
 
     /** Opens an exact public place from search or a music notification. */
     internal suspend fun openCity(
         id: UUID, requirePlaylist: Boolean = false, kind: MapPlaceKind = MapPlaceKind.CITY,
     ) {
+        selectionJob?.cancel()
         val result = if (kind == MapPlaceKind.PIN) publicMusicPin?.invoke(id) else placeCards?.getPlace(id)
         when (result) {
             is DomainResult.Success -> {
@@ -118,10 +146,7 @@ class MapViewModel @Inject constructor(
                     discovery.openFlight(RandomPlace.PlaceUnavailable)
                     return
                 }
-                val place = MapPlace(
-                    city.id, city.kind, city.title, city.coordinates, city.description,
-                    city.playlistId, city.coverPath,
-                )
+                val place = city.toMapPlace()
                 mutableState.value = mutableState.value.copy(selected = place, discoveryTrack = null)
                 discovery.openFlight(RandomPlace.Flight(place))
             }
@@ -130,7 +155,10 @@ class MapViewModel @Inject constructor(
     }
 
     /** Fetches the first server-sorted page after an explicit Nearby action. */
-    fun loadNearby() = discovery.loadNearby()
+    fun loadNearby() {
+        selectionJob?.cancel()
+        discovery.loadNearby()
+    }
 
     private fun request(area: GeoBounds, load: MapPlacesLoad) {
         val previous = mutableState.value
@@ -180,7 +208,7 @@ class MapViewModel @Inject constructor(
     ) {
         val current = mutableState.value
         mutableState.value = current.copy(
-            places = places, selected = places.firstOrNull { it.id == current.selected?.id } ?: current.selected,
+            places = places,
             load = load, error = error, loaded = current.loaded || load == MapPlacesLoad.Idle, partial = partial,
         )
     }
@@ -191,3 +219,5 @@ class MapViewModel @Inject constructor(
         const val DEBOUNCE_MS = 300L
     }
 }
+
+private fun MusicPlace.toMapPlace() = MapPlace(id, kind, title, coordinates, description, playlistId, coverPath)

@@ -37,13 +37,10 @@ internal fun DefaultBottomChrome(
     Column {
         val route = entry?.destination?.route
         if (playback != null) {
-            if (route == LISTENING_HISTORY_ROUTE) {
-                val failure = stringResource(R.string.home_favorite_error)
-                HomePlaybackBar(playback, layout, { controller.openProfileRoute(ProfileNavigation.SignIn) }) {
-                    snackbar.showSnackbar(failure)
-                }
-            } else {
-                PlaybackBar(playback)
+            when (route) {
+                LISTENING_HISTORY_ROUTE, AppDestination.Map.route, MAP_PLACE_ROUTE ->
+                    RouteHomePlaybackBar(playback, layout, controller, snackbar)
+                else -> PlaybackBar(playback)
             }
         }
         if (showsBottomBar(route, generatorChrome)) {
@@ -57,6 +54,16 @@ internal fun DefaultBottomChrome(
                 controller.goToTab(destination.route)
             }
         }
+    }
+}
+
+@Composable
+internal fun RouteHomePlaybackBar(
+    playback: PlaybackViewModel, layout: HomeLayout, controller: NavHostController, snackbar: SnackbarHostState,
+) {
+    val failure = stringResource(R.string.home_favorite_error)
+    HomePlaybackBar(playback, layout, { controller.openProfileRoute(ProfileNavigation.SignIn) }) {
+        snackbar.showSnackbar(failure)
     }
 }
 
