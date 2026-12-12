@@ -1,13 +1,9 @@
 package com.soundscape.app.device
 
 import android.content.Context
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -15,30 +11,27 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.soundscape.app.R
 import com.soundscape.app.core.domain.model.DeviceAccess
 import com.soundscape.app.core.domain.model.DiscoveryPreferences
 import com.soundscape.app.core.domain.model.DomainResult
-import com.soundscape.app.core.domain.model.GeofenceRadius
 import com.soundscape.app.core.domain.repository.DiscoveryDeviceAccess
 import com.soundscape.app.core.domain.repository.DiscoverySettings
+import com.soundscape.app.R
+import com.soundscape.app.presentation.settings.DeviceSettingsLoading
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
 /** Exposes device preferences and the current registration outcome to the Settings page. */
@@ -75,12 +68,11 @@ internal class DeviceSettingsModel @Inject constructor(
 
 internal enum class DeviceSettingsAction { Idle, Working, Failed }
 
-/** Opens the existing Device settings destination with persistent hardware controls. */
 @Composable
 internal fun DeviceSettingsContent() {
     val model: DeviceSettingsModel = hiltViewModel()
     val preferences by model.preferences.collectAsStateWithLifecycle(initialValue = null)
-    val shake by model.shakeAccess.collectAsStateWithLifecycle(DeviceAccess.UNAVAILABLE)
+    val shake by model.shakeAccess.collectAsStateWithLifecycle(initialValue = null)
     val count by model.registrationCount.collectAsStateWithLifecycle()
     val action by model.action.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -91,23 +83,22 @@ internal fun DeviceSettingsContent() {
     }
 
     val access = remember(context, accessVersion) { readSettingsAccess(context) }
-    Column(
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        preferences?.let { current ->
-            val enabled = action != DeviceSettingsAction.Working
-            DeviceToggle(R.string.device_shake, current.shakeEnabled, enabled) { value ->
-                model.change { it.copy(shakeEnabled = value) }
-            }
-            if (shake == DeviceAccess.UNAVAILABLE) Text(stringResource(R.string.device_sensor_missing))
-            DeviceToggle(R.string.device_haptics, current.hapticsEnabled, enabled) { value ->
-                model.change { it.copy(hapticsEnabled = value) }
-            }
-            DeviceZoneControls(current, access, count, enabled, model) { accessVersion++ }
-            if (action == DeviceSettingsAction.Failed) {
-                Text(stringResource(R.string.device_geo_failed), color = MaterialTheme.colorScheme.error)
-            }
+    val current = preferences
+    if (current == null) {
+        DeviceSettingsLoading()
+        return
+    }
+    val enabled = action != DeviceSettingsAction.Working
+    Column {
+        if (action == DeviceSettingsAction.Failed) {
+            DeviceSettingsNotice(R.string.device_service_problem, R.string.device_geo_failed)
+            Spacer(Modifier.height(16.dp))
         }
+        DeviceGestureSection(current, shake == DeviceAccess.UNAVAILABLE, enabled, model)
+        Spacer(Modifier.height(12.dp))
+        DeviceZoneControls(current, access, count, enabled, model) { accessVersion++ }
+        Spacer(Modifier.height(22.dp))
+        DevicePlaybackSection()
     }
 }
 
@@ -129,62 +120,63 @@ private fun DeviceZoneControls(
     model: DeviceSettingsModel, onAccessChanged: () -> Unit,
 ) {
     val context = LocalContext.current
-    DeviceToggle(R.string.device_geofences, current.geofencingEnabled, enabled) { value ->
+    val summary = when {
+        !current.geofencingEnabled -> stringResource(R.string.device_zones_default)
+        count > 0 -> stringResource(R.string.device_geo_active, count)
+        else -> stringResource(R.string.device_zones_pending)
+    }
+    DeviceNearbySection(current.geofencingEnabled, summary, enabled, onToggle = { value ->
         model.change(refresh = value && access.missing == null && access.notificationsEnabled && access.available) {
             it.copy(geofencingEnabled = value)
         }
-    }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        GeofenceRadius.entries.forEach { radius ->
-            FilterChip(
-                selected = current.geofenceRadius == radius,
-                enabled = enabled,
-                onClick = { model.change { it.copy(geofenceRadius = radius) } },
-                label = { Text(stringResource(R.string.device_radius, radius.meters)) },
-            )
-        }
-    }
-    if (!current.geofencingEnabled) return
-
-    DevicePermissionGate(onGranted = {
-        onAccessChanged()
-        if (context.canMonitorPlaces()) model.refresh()
-    }, onDenied = { onAccessChanged() }) { request, dialog ->
-        when {
-            !access.available -> Text(stringResource(R.string.device_geo_unavailable))
-            access.missing != null -> {
-                Text(stringResource(R.string.device_geo_permissions_pending))
-                TextButton(enabled = enabled && !dialog, onClick = { request(access.missing) }) {
-                    Text(stringResource(R.string.device_geo_enable))
-                }
+    }) {
+        if (!current.geofencingEnabled) {
+            DeviceCaption(stringResource(R.string.device_zones_hint), Modifier)
+        } else {
+            DeviceRadiusPicker(current.geofenceRadius, enabled) { radius ->
+                model.change { it.copy(geofenceRadius = radius) }
             }
-            !access.notificationsEnabled -> {
-                Text(stringResource(R.string.device_geo_notifications_off))
-                TextButton(onClick = { runCatching { context.startActivity(context.appDeviceSettings()) } }) {
-                    Text(stringResource(R.string.device_permission_settings))
-                }
-            }
-            else -> {
-                Text(if (count > 0) stringResource(R.string.device_geo_active, count)
-                    else stringResource(R.string.device_geo_inactive))
-                TextButton(enabled = enabled, onClick = model::refresh) {
-                    Text(stringResource(R.string.device_geo_refresh))
-                }
+            DeviceCaption(stringResource(R.string.device_zones_active_hint), Modifier)
+            DevicePermissionGate(onGranted = {
+                onAccessChanged()
+                if (context.canMonitorPlaces()) model.refresh()
+            }, onDenied = { onAccessChanged() }, devicePanel = ::DeviceGeofencePermissionSheet) { request, dialog ->
+                DeviceZoneAccess(access, enabled && !dialog, request, model::refresh)
             }
         }
     }
 }
 
 @Composable
-private fun DeviceToggle(label: Int, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        val name = stringResource(label)
-        Text(name, Modifier.weight(1f))
-        Switch(
-            checked = checked,
-            onCheckedChange = onChange,
-            enabled = enabled,
-            modifier = Modifier.semantics { contentDescription = name },
-        )
+private fun DeviceZoneAccess(
+    access: ZoneSettingsAccess, enabled: Boolean, request: (DevicePermission) -> Unit, refresh: () -> Unit,
+) {
+    val context = LocalContext.current
+    val missing = access.missing
+    when {
+        !access.available -> DeviceCaption(stringResource(R.string.device_geo_unavailable), Modifier)
+        missing != null -> {
+            val notice = when (missing) {
+                DevicePermission.Background -> R.string.device_zones_no_background
+                DevicePermission.Notifications -> R.string.device_geo_notifications_off
+                else -> when (deviceSettingsDenial(context, missing)) {
+                    DeviceSettingsDenial.Denied -> R.string.device_zones_location_denied
+                    DeviceSettingsDenial.Settings -> R.string.device_zones_location_settings
+                    null -> R.string.device_geo_permissions_pending
+                }
+            }
+            DeviceCaption(stringResource(notice), Modifier)
+            val actionLabel = if (deviceSettingsDenial(context, missing) == DeviceSettingsDenial.Settings) {
+                R.string.device_permission_settings
+            } else R.string.device_geo_enable
+            TextButton(enabled = enabled, onClick = { request(missing) }) { Text(stringResource(actionLabel)) }
+        }
+        !access.notificationsEnabled -> {
+            DeviceCaption(stringResource(R.string.device_geo_notifications_off), Modifier)
+            TextButton(onClick = { runCatching { context.startActivity(context.appDeviceSettings()) } }) {
+                Text(stringResource(R.string.device_permission_settings))
+            }
+        }
+        else -> TextButton(enabled = enabled, onClick = refresh) { Text(stringResource(R.string.device_geo_refresh)) }
     }
 }

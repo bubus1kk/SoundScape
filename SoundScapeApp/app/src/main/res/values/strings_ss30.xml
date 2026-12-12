@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ss30_title">Офлайн-кеш</string>
+    <string name="ss30_cache_title">Временный аудиокеш</string>
+    <string name="ss30_used">Использовано</string>
+    <string name="ss30_zero_size">0 МБ</string>
+    <string name="ss30_size_b">%1$s Б</string>
+    <string name="ss30_size_kb">%1$s КБ</string>
+    <string name="ss30_size_mb">%1$s МБ</string>
+    <string name="ss30_size_gb">%1$s ГБ</string>
+    <string name="ss30_of_limit">из %1$s</string>
+    <string name="ss30_offline_available">Полностью доступно без сети</string>
+    <string name="ss30_zero_tracks">0 треков</string>
+    <string name="ss30_offline_policy">Офлайн доступны только полностью сохранённые и разрешённые аудиоданные.</string>
+    <string name="ss30_limit">Лимит кеша</string>
+    <string name="ss30_clear">Очистить временный кеш</string>
+    <string name="ss30_clearing">Очищаем временный кеш…</string>
+    <string name="ss30_empty">Кеш пока пуст</string>
+    <string name="ss30_empty_detail">Разрешённые данные могут сохраняться при воспроизведении.</string>
+    <string name="ss30_downloads">Скачанные файлы</string>
+    <string name="ss30_downloads_folder">MP3 в папке Downloads</string>
+    <string name="ss30_downloads_subtitle">Отдельно от кеша приложения</string>
+    <string name="ss30_downloads_detail">Очистка временного кеша не удаляет отдельные разрешённые MP3 из папки Downloads.</string>
+    <string name="ss30_eviction">При уменьшении лимита потребуется контролируемое вытеснение кеша.</string>
+    <string name="ss30_loading">Загружаем настройки…</string>
+    <string name="ss30_read_failed">Нет данных о кеше</string>
+    <string name="ss30_read_failed_detail">Не удалось прочитать объём временных данных. Неизвестно, сколько места занято.</string>
+    <string name="ss30_retry">Повторить</string>
+    <string name="ss30_stale">Не удалось обновить статистику</string>
+    <string name="ss30_stale_detail">Показаны последние сохранённые значения кеша.</string>
+    <string name="ss30_confirm">Очистить аудиокеш?</string>
+    <string name="ss30_confirm_detail">Будут удалены временные аудиоданные (%1$s). Некоторые треки перестанут воспроизводиться без интернета.</string>
+    <string name="ss30_confirm_downloads">MP3 в Downloads не удаляются.</string>
+    <string name="ss30_confirm_clear">Очистить кеш</string>
+    <string name="ss30_cancel">Отмена</string>
+    <string name="ss30_cleared">Временный кеш очищен</string>
+    <string name="ss30_cleared_detail">Проверено: объём временного кеша теперь 0 МБ.</string>
+    <string name="ss30_clear_failed">Не удалось очистить кеш</string>
+    <string name="ss30_clear_failed_detail">Ничего не считается удалённым; попробуй снова.</string>
+    <string name="ss30_clear_retry">Повторить очистку</string>
+    <string name="ss30_offline">Нет подключения</string>
+    <string name="ss30_offline_empty">Нет сети и кеша</string>
+    <string name="ss30_offline_empty_detail">Нет полностью сохранённых разрешённых композиций.</string>
+    <string name="ss30_partial">Файл сохранён не полностью</string>
+    <string name="ss30_partial_detail">Частичный кеш нельзя воспроизвести без сети.</string>
+    <string name="ss30_partial_row">Частичный кеш — не офлайн</string>
+</resources>

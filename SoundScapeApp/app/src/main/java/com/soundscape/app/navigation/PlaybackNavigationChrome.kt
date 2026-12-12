@@ -1,14 +1,22 @@
 package com.soundscape.app.navigation
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
 import com.soundscape.app.R
+import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTheme
 import com.soundscape.app.playback.HomeFavoriteViewModel
 import com.soundscape.app.playback.HomePlaybackBar
 import com.soundscape.app.playback.LocalOpenFullPlayer
@@ -16,6 +24,7 @@ import com.soundscape.app.playback.LocalPlaybackFavorite
 import com.soundscape.app.playback.PlaybackBar
 import com.soundscape.app.playback.PlaybackViewModel
 import com.soundscape.app.presentation.home.HomeLayout
+import com.soundscape.app.presentation.settings.SettingsPage
 
 @Composable
 internal fun PlaybackUiBindings(
@@ -34,8 +43,15 @@ internal fun DefaultBottomChrome(
     entry: NavBackStackEntry?, playback: PlaybackViewModel?, generatorChrome: Boolean, controller: NavHostController,
     layout: HomeLayout, snackbar: SnackbarHostState,
 ) {
+    val route = entry?.destination?.route
+    if (route == SettingsPage.Cache.route) {
+        Spacer(
+            Modifier.fillMaxWidth().windowInsetsBottomHeight(WindowInsets.navigationBars)
+                .background(SoundScapeTheme.colors.surface),
+        )
+        return
+    }
     Column {
-        val route = entry?.destination?.route
         if (playback != null) {
             when (route) {
                 GENERATOR_ROUTE, LISTENING_HISTORY_ROUTE, AppDestination.Map.route, MAP_PLACE_ROUTE ->

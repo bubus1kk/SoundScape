@@ -57,6 +57,7 @@ internal fun DevicePermissionGate(
     onGranted: (DevicePermission) -> Unit,
     onDenied: (DevicePermission) -> Unit = {},
     locationPanel: (@Composable (MapPermissionState, () -> Unit, () -> Unit) -> Unit)? = null,
+    devicePanel: (@Composable (DevicePermission, Boolean, () -> Unit, () -> Unit) -> Unit)? = null,
     content: @Composable ((DevicePermission) -> Unit, Boolean) -> Unit,
 ) {
     val context = LocalContext.current
@@ -98,7 +99,7 @@ internal fun DevicePermissionGate(
         }
     }, explanation != null || pending != null || mapDenial != null)
 
-    DevicePermissionPanel(activity, history, explanation, mapDenial, locationPanel, close = {
+    DevicePermissionPanel(activity, history, explanation, mapDenial, locationPanel, devicePanel, close = {
         explanation = null
         mapDenial = null
     }) { permission ->
@@ -114,6 +115,7 @@ private fun DevicePermissionPanel(
     permission: DevicePermission?,
     mapDenial: MapPermissionState?,
     locationPanel: (@Composable (MapPermissionState, () -> Unit, () -> Unit) -> Unit)?,
+    devicePanel: (@Composable (DevicePermission, Boolean, () -> Unit, () -> Unit) -> Unit)?,
     close: () -> Unit,
     launchRequest: (DevicePermission) -> Unit,
 ) {
@@ -135,6 +137,9 @@ private fun DevicePermissionPanel(
                 MapPermissionState.Explain -> proceed(DevicePermission.Nearby, false)
             }
         }
+    } else if (permission != null && devicePanel != null) {
+        val settings = permission.usesSettings(activity, history)
+        devicePanel(permission, settings, close) { proceed(permission, settings) }
     } else if (permission != null) {
         PermissionExplanation(activity, permission, history.getInt(permission.name, 0), close) { settings ->
             proceed(permission, settings)
@@ -158,7 +163,7 @@ private fun PermissionExplanation(
     activity: Activity, permission: DevicePermission, attempts: Int, close: () -> Unit,
     proceed: (Boolean) -> Unit,
 ) {
-    val backgroundSettings = permission == DevicePermission.Background && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+    val backgroundSettings = permission.needsBackgroundSettings()
     val inSettings = backgroundSettings || (
         attempts >= 2 && !activity.shouldShowRequestPermissionRationale(permission.permission)
     )
@@ -191,3 +196,21 @@ private fun storeDenial(activity: Activity, history: SharedPreferences, permissi
 
 internal fun Context.appDeviceSettings() =
     Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))
+
+internal enum class DeviceSettingsDenial { Denied, Settings }
+
+internal fun deviceSettingsDenial(context: Context, permission: DevicePermission): DeviceSettingsDenial? {
+    val history = context.getSharedPreferences("device_permissions", Context.MODE_PRIVATE)
+    val attempts = history.getInt(permission.name, 0)
+    if (attempts == 0 || permission.granted(context)) return null
+    val activity = generateSequence(context) { (it as? ContextWrapper)?.baseContext }
+        .filterIsInstance<Activity>().first()
+    return if (attempts >= 2 && needsSettings(activity, permission, history)) DeviceSettingsDenial.Settings
+    else DeviceSettingsDenial.Denied
+}
+
+private fun DevicePermission.usesSettings(activity: Activity, history: SharedPreferences) =
+    needsBackgroundSettings() || (history.getInt(name, 0) >= 2 && needsSettings(activity, this, history))
+
+private fun DevicePermission.needsBackgroundSettings() =
+    this == DevicePermission.Background && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R

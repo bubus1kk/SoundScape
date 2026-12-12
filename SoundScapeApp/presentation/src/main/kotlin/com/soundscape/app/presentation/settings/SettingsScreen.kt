@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -26,6 +27,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -42,6 +44,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import com.soundscape.app.core.designsystem.ui.components.SoundScapeButton
 import com.soundscape.app.core.designsystem.ui.components.SoundScapeButtonVariant
@@ -85,15 +88,19 @@ fun SettingsScreen(
 ) {
     val spacing = SoundScapeTheme.spacing
     Column(Modifier.fillMaxSize()) {
-        ProfileHeader(page.title, actions.back, compact = true)
+        SettingsHeader(page, actions.back)
         Column(
             Modifier.fillMaxSize().wrapContentWidth().widthIn(max = 560.dp).fillMaxWidth()
-                .verticalScroll(rememberScrollState()).padding(spacing.space16),
+                .verticalScroll(rememberScrollState()).padding(
+                    start = spacing.space16, end = spacing.space16,
+                    top = deviceContentPadding(page),
+                    bottom = spacing.space16,
+                ),
             verticalArrangement = Arrangement.spacedBy(spacing.space20),
         ) {
             val settings = state.settings
             when {
-                state.initialLoading -> SettingsLoading()
+                state.initialLoading -> SettingsLoadingFor(page)
                 settings == null -> SettingsReadError(actions.retry)
                 else -> {
                     if (offline) SettingsNotice(R.string.settings_offline, icon = R.drawable.ic_offline)
@@ -111,6 +118,83 @@ fun SettingsScreen(
                         )
                         SettingsPage.Cache -> SettingsCache(actions.downloads, downloadsFailed)
                         SettingsPage.Device -> deviceContent?.invoke()
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun deviceContentPadding(page: SettingsPage) =
+    if (page == SettingsPage.Device) SoundScapeTheme.spacing.space12 else SoundScapeTheme.spacing.space16
+
+@Composable
+private fun SettingsLoadingFor(page: SettingsPage) {
+    if (page == SettingsPage.Device) DeviceSettingsLoading() else SettingsLoading()
+}
+
+@Composable
+private fun SettingsHeader(page: SettingsPage, back: () -> Unit) {
+    if (page != SettingsPage.Device) {
+        ProfileHeader(page.title, back, compact = true)
+        return
+    }
+    val colors = SoundScapeTheme.colors
+    Surface(color = colors.surface, contentColor = colors.text) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(back) {
+                Icon(
+                    painterResource(R.drawable.ic_ss03_chevron_left),
+                    stringResource(R.string.profile_back), Modifier.size(23.dp),
+                )
+            }
+            Text(
+                stringResource(SettingsPage.Device.title), Modifier.weight(1f).padding(vertical = 8.dp),
+                textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.labelLarge.copy(fontSize = 16.sp, lineHeight = 22.sp),
+            )
+            Spacer(Modifier.size(48.dp))
+        }
+    }
+}
+
+@Composable
+fun DeviceSettingsLoading() {
+    val colors = SoundScapeTheme.colors
+    Column(verticalArrangement = Arrangement.spacedBy(15.dp)) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 47.dp).padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                stringResource(R.string.settings_loading), Modifier.weight(1f), color = colors.text,
+                style = MaterialTheme.typography.labelMedium,
+            )
+            CircularProgressIndicator(Modifier.size(17.dp).padding(1.dp), color = colors.primary, strokeWidth = 2.dp)
+        }
+        listOf(.58f, .54f, .50f, .46f, .43f).forEachIndexed { index, width ->
+            Surface(color = colors.surface, shape = MaterialTheme.shapes.medium) {
+                Column(
+                    Modifier.fillMaxWidth().padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Box(
+                        Modifier.fillMaxWidth(width).height(15.dp)
+                            .background(colors.primarySoft, MaterialTheme.shapes.small),
+                    )
+                    Box(
+                        Modifier.fillMaxWidth(.84f).height(11.dp)
+                            .background(colors.surfaceAlt, MaterialTheme.shapes.small),
+                    )
+                    if (index == 4) {
+                        Box(
+                            Modifier.fillMaxWidth(.94f).height(18.dp)
+                                .background(colors.surfaceAlt, MaterialTheme.shapes.small),
+                        )
                     }
                 }
             }

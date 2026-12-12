@@ -8,9 +8,6 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.OptIn
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -18,10 +15,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
@@ -36,6 +31,7 @@ import com.soundscape.app.core.domain.model.PlaybackSource
 import com.soundscape.app.core.domain.repository.PlaybackController
 import com.soundscape.app.core.domain.repository.PlaybackSourceResolver
 import com.soundscape.app.core.domain.repository.ProfileSession
+import com.soundscape.app.core.network.ConnectivityChecker
 import com.soundscape.app.playback.DownloadProgress
 import com.soundscape.app.playback.MediaStoreAudioDownloads
 import com.soundscape.app.playback.PlaybackAudioCache
@@ -44,8 +40,10 @@ import java.time.Clock
 import java.util.UUID
 import javax.inject.Inject
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -53,6 +51,10 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 internal data class AudioExportTarget(val track: UUID, val session: UUID?)
+
+internal enum class AudioStorageAction { Idle, SavingLimit, Clearing, Cleared, ClearFailed, LimitFailed }
+
+internal data class AudioStorageReading(val bytes: Long? = null, val failed: Boolean = false)
 
 /** User controls for the single playback cache and explicit Downloads export. */
 @HiltViewModel
@@ -64,16 +66,23 @@ internal class AudioStorageViewModel @Inject constructor(
     private val player: PlaybackController,
     private val profile: ProfileSession,
     private val clock: Clock,
+    connectivity: ConnectivityChecker,
 ) : ViewModel() {
-    val limits = cache.limits.stateIn(viewModelScope, SharingStarted.WhileSubscribed(), AudioCacheLimit.MB_500)
-    val bytes = MutableStateFlow<Long?>(null)
-    val error = MutableStateFlow(false)
+    val limits: StateFlow<AudioCacheLimit?> =
+        cache.limits.stateIn(viewModelScope, SharingStarted.WhileSubscribed(), null)
+    val reading = MutableStateFlow(AudioStorageReading())
+    val action = MutableStateFlow(AudioStorageAction.Idle)
+    val offline = connectivity.observeOffline()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), connectivity.isOffline())
     val progress = MutableStateFlow<DownloadProgress>(DownloadProgress.Idle)
     val playback = player.state
-    val currentCache = combine(playback.map { it.queue.current?.trackId }.distinctUntilChanged(), bytes) { id, _ ->
-        id?.let { cache.read(it) }
+    val currentCache = combine(
+        playback.map { it.queue.current?.trackId }.distinctUntilChanged(), reading, profile.accountId,
+    ) { id, stats, _ ->
+        if (stats.bytes == null || id == null) null else readStorage { cache.read(id) }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(), null)
     private var download: Job? = null
+    private var storageOperation: Job? = null
 
     init {
         refresh()
@@ -90,18 +99,42 @@ internal class AudioStorageViewModel @Inject constructor(
         }
     }
 
-    fun setLimit(limit: AudioCacheLimit) = change { cache.setLimit(limit) }
-    fun clear() = change { cache.clear() }
+    fun setLimit(limit: AudioCacheLimit) = change(AudioStorageAction.SavingLimit) { cache.setLimit(limit) }
+    fun clear() = change(AudioStorageAction.Clearing) { cache.clear() }
 
-    private fun change(block: suspend () -> DomainResult<Unit>) {
-        viewModelScope.launch {
-            error.value = block() is DomainResult.Failure
-            bytes.value = cache.bytes()
+    private fun change(pending: AudioStorageAction, block: suspend () -> DomainResult<Unit>) {
+        if (storageOperation?.isActive == true) return
+        storageOperation = viewModelScope.launch {
+            action.value = pending
+            val result = block()
+            val bytes = refreshReading()
+            action.value = when {
+                pending == AudioStorageAction.Clearing && result is DomainResult.Failure ->
+                    AudioStorageAction.ClearFailed
+                pending == AudioStorageAction.Clearing && bytes == 0L -> AudioStorageAction.Cleared
+                result is DomainResult.Failure -> AudioStorageAction.LimitFailed
+                else -> AudioStorageAction.Idle
+            }
         }
     }
 
     fun refresh() {
-        viewModelScope.launch { bytes.value = cache.bytes() }
+        if (storageOperation?.isActive == true) return
+        storageOperation = viewModelScope.launch { refreshReading() }
+    }
+
+    private suspend fun refreshReading(): Long? {
+        val bytes = readStorage { cache.bytes() }
+        reading.value = AudioStorageReading(bytes ?: reading.value.bytes, failed = bytes == null)
+        return bytes
+    }
+
+    private suspend fun <T> readStorage(read: suspend () -> T): T? = try {
+        read()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        null
     }
 
     fun exportTarget(): AudioExportTarget? = player.state.value.queue.current?.trackId?.let {
@@ -136,55 +169,37 @@ internal class AudioStorageViewModel @Inject constructor(
     }
 }
 
-/** Cache settings and explicit MP3 export. */
 @Composable
 internal fun AudioStorageRoute(back: () -> Unit) {
     val model: AudioStorageViewModel = hiltViewModel()
     val limit by model.limits.collectAsStateWithLifecycle()
-    val size by model.bytes.collectAsStateWithLifecycle()
+    val reading by model.reading.collectAsStateWithLifecycle()
     val currentCache by model.currentCache.collectAsStateWithLifecycle()
-    val error by model.error.collectAsStateWithLifecycle()
+    val offline by model.offline.collectAsStateWithLifecycle()
+    val action by model.action.collectAsStateWithLifecycle()
     val state by model.playback.collectAsStateWithLifecycle()
     val progress by model.progress.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val exportAudio = rememberAudioExportAction(model)
 
-    LazyColumn(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item {
-            TextButton(onClick = back) { Text(stringResource(R.string.offline_back)) }
-            Text(stringResource(R.string.offline_audio_cache))
-            size?.let { Text(stringResource(R.string.offline_cache_size, it.toString())) }
-            currentCache?.let {
-                val status = if (it.complete) R.string.offline_cached else R.string.offline_cache_incomplete
-                Text(stringResource(status))
-            }
-            AudioCacheLimit.entries.forEach { choice ->
-                TextButton(onClick = { model.setLimit(choice) }, enabled = choice != limit) {
-                    Text(stringResource(choice.label()))
-                }
-            }
-            TextButton(onClick = model::refresh) { Text(stringResource(R.string.offline_cache_refresh)) }
-            TextButton(onClick = model::clear) { Text(stringResource(R.string.offline_cache_clear)) }
-            if (error) Text(stringResource(R.string.offline_action_failed))
+    AudioStorageScreen(
+        AudioStorageContent(limit, reading, action, offline, currentCache?.complete == false),
+        AudioStorageActions(
+            back, model::setLimit, model::clear, model::refresh,
+            { runCatching { context.startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)) } },
+        ),
+    ) {
+        if (state.queue.current != null) {
+            StorageButton(R.string.offline_download_current, exportAudio)
         }
-        item {
-            TextButton(onClick = exportAudio, enabled = state.queue.current != null) {
-                Text(stringResource(R.string.offline_download_current))
-            }
-            DownloadFeedback(progress, model::cancelDownload) { uri ->
-                runCatching {
-                    context.startActivity(Intent(Intent.ACTION_VIEW, uri)
-                        .setDataAndType(uri, "audio/mpeg").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
-                }
-            }
-            val downloads = Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)
-            TextButton(onClick = { runCatching { context.startActivity(downloads) } }) {
-                Text(stringResource(R.string.offline_downloads))
+        DownloadFeedback(progress, model::cancelDownload) { uri ->
+            runCatching {
+                context.startActivity(Intent(Intent.ACTION_VIEW, uri)
+                    .setDataAndType(uri, "audio/mpeg").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
             }
         }
     }
 }
-
 @Composable
 private fun rememberAudioExportAction(model: AudioStorageViewModel): () -> Unit {
     val context = LocalContext.current
@@ -228,10 +243,4 @@ private fun DownloadFeedback(
         DownloadProgress.Unavailable -> Text(stringResource(R.string.offline_download_unavailable))
         DownloadProgress.Cancelled -> Text(stringResource(R.string.offline_download_cancelled))
     }
-}
-
-private fun AudioCacheLimit.label() = when (this) {
-    AudioCacheLimit.MB_500 -> R.string.offline_cache_500
-    AudioCacheLimit.GB_1 -> R.string.offline_cache_1000
-    AudioCacheLimit.GB_2 -> R.string.offline_cache_2000
 }
