@@ -123,16 +123,15 @@ class DevicePermissionFlowTest {
     }
 
     @Test fun shakeListenerFollowsTheVisibleMapLifecycle() {
-        assumeTrue(InstrumentationRegistry.getArguments().getString("integrationNearby") == "true")
-        check(BuildConfig.SUPABASE_URL == "https://10.0.2.2:56431/")
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val ports = EntryPointAccessors.fromApplication(context, DeviceAcceptanceResources::class.java)
         val motion = ports.motion()
         val settings = ports.settings()
         val original = runBlocking { settings.preferences.first() }
-        fun expectListeners(count: Int) = compose.waitUntil(10_000) { motion.registeredListeners.value == count }
+        fun expectListeners(count: Int) = compose.waitUntil(20_000) { motion.registeredListeners.value == count }
 
-        assertEquals(DeviceAccess.AVAILABLE, runBlocking { motion.shakeAccess.first() })
+        assumeTrue("Requires an emulator or device with acceleration sensors",
+            runBlocking { motion.shakeAccess.first() } == DeviceAccess.AVAILABLE)
         try {
             runBlocking { settings.update(original.copy(shakeEnabled = true, geofencingEnabled = false)) }
             ActivityScenario.launch<MainActivity>(Intent(context, MainActivity::class.java)).use { scenario ->

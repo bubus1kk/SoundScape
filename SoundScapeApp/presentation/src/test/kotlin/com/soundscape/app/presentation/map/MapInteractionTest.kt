@@ -5,7 +5,10 @@ import com.soundscape.app.core.domain.model.DomainResult
 import com.soundscape.app.core.domain.model.GeoPoint
 import com.soundscape.app.core.domain.model.MapPlace
 import com.soundscape.app.core.domain.model.MapPlaceKind
+import com.soundscape.app.presentation.R
 import java.util.UUID
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -16,6 +19,46 @@ import org.maplibre.geojson.LineString
 import org.maplibre.geojson.Point
 
 class MapInteractionTest {
+    @Test fun failedOrUnresponsiveBaseMapStillAllowsTheResultCard() = runTest {
+        assertTrue(finishCameraFlight(BaseMapStatus.Failed) { error("Unavailable map must not fly") })
+        assertTrue(finishCameraFlight(BaseMapStatus.Ready) { awaitCancellation() })
+        assertTrue(finishCameraFlight(BaseMapStatus.Ready) { true })
+        assertFalse(finishCameraFlight(BaseMapStatus.Ready) { false })
+    }
+
+    @Test fun nearbyPermissionSheetsOfferDistinctActionsWhileSuppressingShake() {
+        val actions = mapOf(
+            MapPermissionState.Explain to R.string.map_permission_proceed,
+            MapPermissionState.Denied to R.string.map_permission_return,
+            MapPermissionState.Settings to R.string.map_permission_open_settings,
+        )
+        for ((permission, action) in actions) {
+            assertEquals(action, permission.action)
+            assertEquals(ShakeBlock.Modal,
+                mapShakeBlock(true, false, NearbyPlaces.Idle, RandomPlace.Idle, BaseMapStatus.Ready))
+        }
+        assertEquals(R.string.map_nearby, MapPermissionState.Explain.title)
+        assertEquals(R.string.map_permission_denied_message, MapPermissionState.Denied.message)
+        assertEquals(R.string.map_permission_settings_detail, MapPermissionState.Settings.detail)
+    }
+
+    @Test fun shakeRemainsBlockedOnlyWhileTheMapHasAnIncompatibleInteraction() {
+        fun block(modal: Boolean = false, own: Boolean = false, nearby: NearbyPlaces = NearbyPlaces.Idle,
+            random: RandomPlace = RandomPlace.Idle, status: BaseMapStatus = BaseMapStatus.Ready,
+        ) = mapShakeBlock(modal, own, nearby, random, status)
+        assertEquals(ShakeBlock.Modal, block(modal = true))
+        assertEquals(ShakeBlock.OwnLayer, block(own = true))
+        assertEquals(ShakeBlock.Nearby, block(nearby = NearbyPlaces.Loading))
+        assertEquals(ShakeBlock.Nearby, block(nearby = NearbyPlaces.Failed(DomainError.Server)))
+        assertNull(block(nearby = NearbyPlaces.Results(emptyList(), false)))
+        assertNull(block(nearby = NearbyPlaces.Failed(DomainError.LocationUnavailable)))
+        assertNull(block(nearby = NearbyPlaces.Failed(DomainError.Timeout)))
+        assertEquals(ShakeBlock.RandomBusy, block(random = RandomPlace.Loading))
+        assertEquals(ShakeBlock.MapLoading, block(status = BaseMapStatus.Loading))
+        assertEquals(null, block(status = BaseMapStatus.Failed))
+        assertEquals(null, block(random = RandomPlace.Failed))
+        assertEquals(null, block())
+    }
     @Test fun releaseBalancesAnActiveMapAndPreventsDuplicateTeardown() {
         val lifecycle = MapLifecycleState()
         val events = mutableListOf<String>()

@@ -152,7 +152,10 @@ private fun AccountMap(
     val ownLayer = layer == MapLayer.Own
     val own = rememberOwnMap(account, accountModel, ownLayer)
     val markerLayer = layer.withNearbyResults(nearby)
-    val places = if (markerLayer == MapLayer.Own) own.places else publicPlaces
+    PrepareDiscovery(model.discovery, ownLayer, offline, account)
+    val selection = if (markerLayer == MapLayer.Own) own.places else publicPlaces
+    val music = selectedDiscoveryMusic(model.discovery, selection.selected)
+    val places = selection.copy(discoveryTrack = music?.track ?: selection.discoveryTrack)
     val zoom = remember { MapZoomControls() }
     val focus = (random as? RandomPlace.Flight)?.place ?: places.selected
     val markers = mapMarkers(nearby, places.places, layer == MapLayer.Cities, focus?.id)
@@ -162,7 +165,7 @@ private fun AccountMap(
         (actions.layout == HomeLayout.Portrait && places.selected != null)
     NearbyCancellation(model.discovery)
     MapViewportLayout(actions.layout, details = {
-        MapWidePlace(places.selected, places.discoveryTrack, actions.playTrack, actions.openPlaylist) {
+        MapWidePlace(places.selected, places.discoveryTrack, actions.playTrack, actions.openPlaylist, music) {
             panel = MapPanel.AddPin
         }
     }) { viewport ->
@@ -170,7 +173,8 @@ private fun AccountMap(
                 status, tilesMissing, retryTiles ->
             RandomPlaceEffects(model.discovery, random, zoom, status)
             MapLoadingEffects(status, actions, model)
-            ShakeEffect(model.discovery, mapAllowsShake(modal, ownLayer, nearby, random, status))
+            val shakeBlock = mapShakeBlock(modal || places.selected != null, ownLayer, nearby, random, status)
+            ShakeEffect(model.discovery, shakeBlock)
             MapControls(layer, actions.layout == HomeLayout.Landscape, actions.requestNearby) {
                 openMapPanel(it, model, random) { panel = it }
             }
@@ -195,13 +199,22 @@ private fun AccountMap(
         },
     )
     if (actions.layout == HomeLayout.Portrait) {
-        MapDialogs(places, actions.playTrack, actions.openPlaylist, actions.artwork) { select(null) }
+        MapDialogs(places, actions.playTrack, actions.openPlaylist, actions.artwork, music) { select(null) }
     }
 }
 
-private fun mapAllowsShake(
+internal fun mapShakeBlock(
     modal: Boolean, own: Boolean, nearby: NearbyPlaces, random: RandomPlace, status: BaseMapStatus,
-) = !modal && !own && nearby == NearbyPlaces.Idle && !random.busy && status != BaseMapStatus.Loading
+) = when {
+    modal -> ShakeBlock.Modal
+    own -> ShakeBlock.OwnLayer
+    nearby.blocksShake -> ShakeBlock.Nearby
+    random.busy -> ShakeBlock.RandomBusy
+    status == BaseMapStatus.Loading -> ShakeBlock.MapLoading
+    else -> null
+}
+
+internal enum class ShakeBlock { Modal, OwnLayer, Nearby, RandomBusy, MapLoading }
 
 @Composable
 private fun BoxScope.MapContentOverlay(
@@ -209,6 +222,11 @@ private fun BoxScope.MapContentOverlay(
     actions: MapDeviceActions, retryPlaces: () -> Unit,
     model: MapViewModel, offline: Boolean, tilesMissing: Boolean, noMarkers: Boolean, retryTiles: () -> Unit,
 ) {
+    if (random == RandomPlace.Loading) {
+        MapNotice(R.string.map_places_loading, R.drawable.ic_refresh_cw,
+            Modifier.align(Alignment.TopStart).padding(start = 12.dp, end = 72.dp, top = 75.dp))
+        return
+    }
     val notice = discoveryNotice(nearby, random, actions.locationEnabled)
     if (notice != null) {
         MapDiscoveryNotice(notice)

@@ -51,6 +51,18 @@ class DataStoreSettingsRepository @Inject constructor(
         DomainResult.Failure(DomainError.Unexpected)
     }
 
+    override suspend fun setHapticsEnabled(enabled: Boolean): DomainResult<Boolean> = try {
+        var changed = false
+        store.edit {
+            val previous = it[HAPTICS] ?: DiscoveryPreferences().hapticsEnabled
+            changed = previous != enabled
+            if (changed) it[HAPTICS] = enabled
+        }
+        DomainResult.Success(changed)
+    } catch (_: IOException) {
+        DomainResult.Failure(DomainError.Unexpected)
+    }
+
     override val settings = store.data.map { preferences ->
         UserSettings(
             mode = ThemeMode.entries.firstOrNull { it.name == preferences[MODE] } ?: ThemeMode.SYSTEM,

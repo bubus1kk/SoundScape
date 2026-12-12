@@ -10,6 +10,7 @@ import com.soundscape.app.core.domain.model.SocialTarget
 import com.soundscape.app.core.domain.model.UserProfile
 import com.soundscape.app.core.domain.repository.ProfileSession
 import com.soundscape.app.core.domain.repository.SocialRepository
+import com.soundscape.app.presentation.haptics.HapticEffect
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -32,11 +33,13 @@ class HomeFavoriteViewModelTest {
         try {
             val profile = Session()
             val social = Social()
-            val model = HomeFavoriteViewModel(profile, social)
+            val pulses = mutableListOf<HapticEffect>()
+            val model = HomeFavoriteViewModel(profile, social) { pulses += it }
             val key = profile.key()
             model.select(key)
             runCurrent()
             assertEquals(false, model.state.value.active)
+            assertEquals(emptyList<HapticEffect>(), pulses)
             model.toggle(key)
             runCurrent()
             assertEquals(SocialTarget(SocialKind.FAVORITE, key.track) to true, social.write)
@@ -44,6 +47,7 @@ class HomeFavoriteViewModelTest {
             social.result.complete(DomainResult.Success(SocialState(true)))
             runCurrent()
             assertEquals(true, model.state.value.active)
+            assertEquals(listOf(HapticEffect.Light), pulses)
             social.result = CompletableDeferred()
             model.toggle(key)
             runCurrent()
@@ -51,6 +55,11 @@ class HomeFavoriteViewModelTest {
             runCurrent()
             assertEquals(true, model.state.value.active)
             assertFalse(model.state.value.loading)
+            social.result = CompletableDeferred(DomainResult.Success(SocialState(false)))
+            model.toggle(key)
+            runCurrent()
+            assertEquals(false, model.state.value.active)
+            assertEquals(listOf(HapticEffect.Light), pulses)
         } finally {
             Dispatchers.resetMain()
         }

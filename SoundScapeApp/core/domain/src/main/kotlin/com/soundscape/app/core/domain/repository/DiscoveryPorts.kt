@@ -15,6 +15,8 @@ interface DiscoveryDeviceAccess {
 
 /** Device-local preferences used by discovery and geofencing. */
 interface DiscoverySettings {
+    /** Reports whether the committed value changed. */
+    suspend fun setHapticsEnabled(enabled: Boolean): DomainResult<Boolean>
     val preferences: Flow<DiscoveryPreferences>
 
     /** Persists a user preference change. */

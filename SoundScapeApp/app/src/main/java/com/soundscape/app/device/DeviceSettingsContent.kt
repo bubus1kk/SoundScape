@@ -27,6 +27,8 @@ import com.soundscape.app.core.domain.repository.DiscoveryDeviceAccess
 import com.soundscape.app.core.domain.repository.DiscoverySettings
 import com.soundscape.app.R
 import com.soundscape.app.presentation.settings.DeviceSettingsLoading
+import com.soundscape.app.presentation.haptics.HapticEffect
+import com.soundscape.app.presentation.haptics.HapticFeedbackController
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.asStateFlow
@@ -40,6 +42,7 @@ internal class DeviceSettingsModel @Inject constructor(
     private val settings: DiscoverySettings,
     access: DiscoveryDeviceAccess,
     private val zones: DeviceZones,
+    private val haptics: HapticFeedbackController,
 ) : ViewModel() {
     val preferences = settings.preferences
     val shakeAccess = access.shakeAccess
@@ -56,6 +59,8 @@ internal class DeviceSettingsModel @Inject constructor(
 
     fun refresh() = perform { zones.refreshFromLocation() }
 
+    fun setHaptics(enabled: Boolean) = perform { saveHaptics(settings, haptics, enabled) }
+
     private fun perform(operation: suspend () -> DomainResult<Unit>) {
         if (mutableAction.value == DeviceSettingsAction.Working) return
         mutableAction.value = DeviceSettingsAction.Working
@@ -63,6 +68,18 @@ internal class DeviceSettingsModel @Inject constructor(
             mutableAction.value = if (operation() is DomainResult.Success) DeviceSettingsAction.Idle
                 else DeviceSettingsAction.Failed
         }
+    }
+}
+
+internal suspend fun saveHaptics(
+    settings: DiscoverySettings, haptics: HapticFeedbackController, enabled: Boolean,
+): DomainResult<Unit> {
+    return when (val result = settings.setHapticsEnabled(enabled)) {
+        is DomainResult.Success -> {
+            if (enabled && result.value) haptics.play(HapticEffect.Light)
+            DomainResult.Success(Unit)
+        }
+        is DomainResult.Failure -> result
     }
 }
 

@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlin.time.TimeSource
 
 internal sealed interface RandomPlace {
     val busy: Boolean get() = this == Loading || this is Flight
@@ -60,43 +61,90 @@ internal class MapDiscovery(
     val discoveryPreferences = settings?.preferences
     private var nearbyJob: Job? = null
     private var randomJob: Job? = null
+    val music = MapDiscoveryMusic(scope)
+    private var start: TimeSource.Monotonic.ValueTimeMark? = null
 
     fun openFlight(state: RandomPlace) { random.value = state }
 
-    internal fun chooseRandomPlace() = requestDiscovery { it.randomPlace() }
+    internal suspend fun prepare() { shake?.prepare() }
 
-    internal suspend fun collectShakes(preferences: DiscoveryPreferences, accepted: () -> Unit) {
+    internal fun chooseRandomPlace() { requestDiscovery { useCase, trace -> useCase.randomPlace(trace) } }
+
+    internal suspend fun collectShakes(
+        preferences: DiscoveryPreferences, allowed: () -> Boolean = { true }, accepted: () -> Unit,
+    ) {
         if (!preferences.shakeEnabled) return
-        val source = motion ?: return
+        val source = motion ?: return shakeDebug { "subscription blocked: gesture source unavailable" }
+        shakeDebug { "MapDiscovery subscribed" }
         source.events.collect {
-            if (random.value.busy || cardOpen() || nearbyState.value == NearbyPlaces.Loading) {
+            shakeDebug { "gesture delivered to MapDiscovery" }
+            val current = discoveryPreferences?.first() ?: preferences
+            val access = deviceAccess?.shakeAccess?.first() ?: DeviceAccess.UNAVAILABLE
+            val reason = when {
+                !current.shakeEnabled -> "shake disabled"
+                !allowed() -> "map or lifecycle blocked"
+                random.value.busy -> "random discovery busy"
+                cardOpen() -> "place card open"
+                nearbyState.value.blocksShake -> "nearby panel active"
+                access != DeviceAccess.AVAILABLE -> "device unavailable"
+                else -> null
+            }
+            if (reason != null) {
+                shakeDebug { "gesture rejected: $reason" }
                 return@collect
             }
-            val access = deviceAccess?.shakeAccess?.first() ?: DeviceAccess.UNAVAILABLE
-            if (access == DeviceAccess.AVAILABLE) {
-                requestDiscovery { it.onShake(preferences, access) }
-                if (preferences.hapticsEnabled) accepted()
+            requestDiscovery("shake", accepted) { useCase, trace ->
+                useCase.onShake(current, access, trace)
             }
         }
     }
 
     private fun requestDiscovery(
-        search: suspend (ShakeDiscoveryUseCase) -> DomainResult<Discovery?>,
+        origin: String = "manual",
+        accepted: () -> Unit = {},
+        search: suspend (ShakeDiscoveryUseCase, (String) -> Unit) -> DomainResult<Discovery?>,
     ) {
-        val useCase = shake ?: return
-        if (random.value.busy) return
+        val useCase = shake
+        if (useCase == null || random.value.busy) {
+            shakeDebug { "$origin discovery rejected: use case unavailable or request in progress" }
+            return
+        }
+        start = TimeSource.Monotonic.markNow()
+        if (origin == "shake") trace("GestureAccepted")
         dismissNearby()
+        music.cancel()
         random.value = RandomPlace.Loading
+        accepted()
         randomJob = scope.launch {
-            val result = search(useCase)
+            trace("DiscoveryStarted origin=$origin")
+            val result = search(useCase, ::trace)
             ensureActive()
-            random.value = when (result) {
+            val outcome = when (result) {
                 is DomainResult.Success -> result.value?.let { RandomPlace.Flight(it.place, it.track) }
                     ?: RandomPlace.Empty
                 is DomainResult.Failure -> if (result.error == DomainError.NoCandidates) RandomPlace.Empty
                     else RandomPlace.Failed
             }
+            random.value = outcome
+            if (outcome is RandomPlace.Flight && outcome.place.isEditorialCity) {
+                val initiated = start
+                music.load(outcome.place, { useCase.loadMusic(outcome.place) }) { event ->
+                    if (initiated != null) {
+                        shakeDebug { "$event elapsedMs=${initiated.elapsedNow().inWholeMilliseconds}" }
+                    }
+                }
+            } else if (outcome !is RandomPlace.Flight) {
+                trace("DiscoveryFinished outcome=${outcome.javaClass.simpleName}")
+            }
+            shakeDebug {
+                val errorType = (result as? DomainResult.Failure)?.error?.javaClass?.simpleName
+                "$origin discovery result=${outcome.javaClass.simpleName} error=$errorType"
+            }
         }
+    }
+
+    internal fun trace(event: String) {
+        start?.let { from -> shakeDebug { "$event elapsedMs=${from.elapsedNow().inWholeMilliseconds}" } }
     }
 
     /** Fetches the first server-sorted page after an explicit Nearby action. */
@@ -125,6 +173,7 @@ internal class MapDiscovery(
     internal fun cancelRandom() {
         randomJob?.cancel()
         randomJob = null
+        music.cancel()
         random.value = RandomPlace.Idle
     }
 
@@ -132,7 +181,10 @@ internal class MapDiscovery(
         if (random.value !== flight) return
         if (arrived) {
             showCard(flight.place, flight.track)
-        }
+            trace("PlaceCardShown")
+        } else music.cancel()
+        trace("DiscoveryFinished arrived=$arrived")
+        shakeDebug { "discovery card opened=$arrived" }
         random.value = RandomPlace.Idle
     }
 

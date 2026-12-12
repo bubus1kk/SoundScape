@@ -1,5 +1,7 @@
 package com.soundscape.app.presentation.generation
 
+import com.soundscape.app.presentation.haptics.HapticEffect
+
 import androidx.lifecycle.ViewModelStore
 import com.soundscape.app.core.domain.model.DomainError
 import com.soundscape.app.core.domain.model.DomainResult
@@ -48,6 +50,7 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class PlaylistWorkshopViewModelTest {
+    private val pulses = mutableListOf<HapticEffect>()
     private val dispatcher = StandardTestDispatcher()
     private val store = ViewModelStore()
     private val fixture = Fixture()
@@ -181,6 +184,7 @@ class PlaylistWorkshopViewModelTest {
         advanceUntilIdle()
         assertEquals(1, fixture.writes.size)
         assertTrue(requireNotNull(saved.draft).uncertain)
+        assertTrue(pulses.isEmpty())
         model.edit { error("Uncertain drafts are locked") }
         model.discard()
         model.generate { error("Cannot replace an uncertain draft") }
@@ -188,6 +192,7 @@ class PlaylistWorkshopViewModelTest {
 
         val restored = model("restored")
         advanceUntilIdle()
+        assertTrue(pulses.isEmpty())
         restored.save()
         advanceUntilIdle()
         assertEquals(1, fixture.writes.size)
@@ -199,6 +204,10 @@ class PlaylistWorkshopViewModelTest {
         assertEquals("reason", confirmed.tracks.single().reason)
         assertEquals(1L, confirmed.revision)
         assertNull(restored.state.value.saveError)
+        assertEquals(listOf(HapticEffect.Success), pulses)
+        restored.save()
+        advanceUntilIdle()
+        assertEquals(listOf(HapticEffect.Success), pulses)
 
         restored.editConfirmed()
         restored.edit { it.copy(title = "Edited") }
@@ -208,6 +217,7 @@ class PlaylistWorkshopViewModelTest {
         assertEquals(listOf(null, 1L), fixture.writes.map { it.first })
         assertEquals("Edited", saved.draft?.title)
         assertEquals(2L, saved.draft?.revision)
+        assertEquals(listOf(HapticEffect.Success, HapticEffect.Success), pulses)
     }
 
     @Test fun reconcileDistinguishesMissingFirstWriteExistingConflictAndTransientRead() = runTest(dispatcher) {
@@ -321,7 +331,7 @@ class PlaylistWorkshopViewModelTest {
     }
 
     private fun model(key: String = "workshop") =
-        PlaylistWorkshopViewModel(saved, fixture, fixture, fixture, fixture, fixture) { time }
+        PlaylistWorkshopViewModel(saved, fixture, fixture, fixture, fixture, fixture, { pulses += it }) { time }
             .also { store.put(key, it) }
 
     private fun hit(category: SearchCategory) =

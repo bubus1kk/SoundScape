@@ -36,6 +36,7 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.zIndex
 import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTheme
+import com.soundscape.app.presentation.haptics.ReorderHaptics
 import java.util.UUID
 import kotlinx.coroutines.launch
 
@@ -157,7 +158,7 @@ private fun JourneyAutoScroll(drag: JourneyDragState) {
 }
 
 @Stable
-internal class JourneyDragState(private val scroll: ScrollState) {
+internal class JourneyDragState(private val scroll: ScrollState, private val haptics: ReorderHaptics? = null) {
     val heights = mutableStateMapOf<UUID, Int>()
     var viewportTop = 0f
     var viewportHeight = 0
@@ -182,10 +183,14 @@ internal class JourneyDragState(private val scroll: ScrollState) {
         val sizes = order.map { heights[it] ?: return }
         finger = y
         gesture = JourneyGesture(order[index], index, sizes, gap, y, scroll.value)
+        haptics?.grab(index)
     }
 
     fun move(id: UUID, y: Float) {
-        if (holding && id == draggedId) finger = y
+        if (holding && id == draggedId) {
+            finger = y
+            tickTarget()
+        }
     }
 
     fun neighborOffset(index: Int): Float {
@@ -203,7 +208,10 @@ internal class JourneyDragState(private val scroll: ScrollState) {
         if (!holding || viewportHeight == 0) return
         val above = ((viewportTop + edge - finger) / edge).coerceIn(0f, 1f)
         val below = ((finger - (viewportTop + viewportHeight - edge)) / edge).coerceIn(0f, 1f)
-        if (above != below) scroll.dispatchRawDelta(distance * (below - above))
+        if (above != below) {
+            scroll.dispatchRawDelta(distance * (below - above))
+            tickTarget()
+        }
     }
 
     suspend fun finish(id: UUID, commit: Boolean, move: (UUID, Int) -> Unit) {
@@ -212,6 +220,7 @@ internal class JourneyDragState(private val scroll: ScrollState) {
         val animation = Animatable(translation)
         settlingDestination = destination
         settling = animation
+        haptics?.release()
         try {
             animation.animateTo(current.displacementTo(destination), tween(SETTLE_MILLIS))
             if (destination != current.index) move(id, destination)
@@ -221,9 +230,14 @@ internal class JourneyDragState(private val scroll: ScrollState) {
     }
 
     fun reset() {
+        haptics?.release()
         gesture = null
         settling = null
         settlingDestination = null
+    }
+
+    private fun tickTarget() {
+        previewDestination?.let { haptics?.moveTo(it) }
     }
 }
 

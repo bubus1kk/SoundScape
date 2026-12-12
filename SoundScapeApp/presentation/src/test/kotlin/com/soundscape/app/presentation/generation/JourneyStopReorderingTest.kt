@@ -2,6 +2,8 @@ package com.soundscape.app.presentation.generation
 
 import androidx.compose.foundation.ScrollState
 import androidx.compose.runtime.MonotonicFrameClock
+import com.soundscape.app.presentation.haptics.HapticEffect
+import com.soundscape.app.presentation.haptics.ReorderHaptics
 import java.util.UUID
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
@@ -14,12 +16,32 @@ import org.junit.Test
 class JourneyStopReorderingTest {
     private val order = List(3) { UUID(0L, it.toLong()) }
     private val scroll = ScrollState(200)
-    private val drag = JourneyDragState(scroll).apply {
+    private val pulses = mutableListOf<HapticEffect>()
+    private var time = 0L
+    private val drag = JourneyDragState(scroll, ReorderHaptics({ pulses += it }) { time }).apply {
         heights[order[0]] = 40
         heights[order[1]] = 80
         heights[order[2]] = 60
     }
     private val moves = mutableListOf<Pair<UUID, Int>>()
+
+    @Test fun reorderConfirmsGrabAndOnlyDistinctTargetsOutsideTheRateLimit() = runTest {
+        begin(0)
+        drag.begin(order, 2, 10, 100f)
+        assertEquals(listOf(HapticEffect.Light), pulses)
+        time = 90L
+        drag.move(order[0], 170f)
+        time = 100L
+        drag.move(order[0], 250f)
+        time = 200L
+        drag.move(order[0], 251f)
+        assertEquals(listOf(HapticEffect.Light, HapticEffect.Selection), pulses)
+        drag.move(order[0], 100f)
+        finish(order[0], commit = false)
+        drag.move(order[0], 300f)
+        assertEquals(listOf(HapticEffect.Light, HapticEffect.Selection, HapticEffect.Selection), pulses)
+        assertTrue(moves.isEmpty())
+    }
 
     @Test
     fun `dragging down crosses each threshold including spacing and moves the first stop to the end`() = runTest {

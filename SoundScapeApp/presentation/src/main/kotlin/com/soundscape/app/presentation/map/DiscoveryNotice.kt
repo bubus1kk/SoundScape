@@ -49,6 +49,10 @@ internal fun discoveryNotice(
     }
 }
 
+/** Only an active Nearby panel blocks Shake. Informational banners have no dismiss action. */
+internal val NearbyPlaces.blocksShake: Boolean
+    get() = this != NearbyPlaces.Idle && discoveryNotice(this, RandomPlace.Idle) { true } == null
+
 @Composable
 internal fun BoxScope.MapDiscoveryNotice(notice: DiscoveryNotice) {
     MapNotice(

@@ -20,6 +20,9 @@ import com.soundscape.app.core.domain.repository.SyncOutbox
 import com.soundscape.app.presentation.editor.EditorPhase
 import com.soundscape.app.presentation.editor.EditorTrack
 import com.soundscape.app.presentation.editor.PlaylistEditorForm
+import com.soundscape.app.presentation.haptics.HapticEffect
+import com.soundscape.app.presentation.haptics.HapticFeedbackController
+import com.soundscape.app.device.hapticsDebug
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.io.File
 import java.util.UUID
@@ -67,6 +70,7 @@ internal class PlaylistEditorViewModel @Inject constructor(
     private val outbox: SyncOutbox,
     private val storage: PlaylistEditorStorage,
     private val delivery: PlaylistEditorDelivery,
+    private val haptics: HapticFeedbackController,
 ) : ViewModel() {
     val editing = handle.get<Boolean>("editing") == true
     val id = handle.get<String>("playlistId")?.let(UUID::fromString)
@@ -123,6 +127,7 @@ internal class PlaylistEditorViewModel @Inject constructor(
         if (!owns(owner)) return@act
         if (result is DomainResult.Failure) update(owner) { copy(phase = EditorPhase.SaveFailed) }
         else {
+            if (result is DomainResult.Success) haptics.play(HapticEffect.Success)
             if (discard && before.stagedChanged) storage.clearCover(owner.account, id)
             if (owns(owner)) saved.tryEmit(false)
         }
@@ -184,6 +189,9 @@ internal class PlaylistEditorViewModel @Inject constructor(
     private suspend fun saveInput(owner: EditorSession, initial: EditorSnapshot, offline: Boolean) {
         update(owner) { copy(phase = EditorPhase.Saving) }
         val result = delivery.save(owner, id, initial, offline)
+        hapticsDebug("PlaylistEditor save result=${result.javaClass.simpleName}")
+        if (!owns(owner)) return
+        result.confirmSave(haptics)
         if (!owns(owner)) return
         when (result) {
             EditorDeliveryResult.Saved -> saved.tryEmit(true)

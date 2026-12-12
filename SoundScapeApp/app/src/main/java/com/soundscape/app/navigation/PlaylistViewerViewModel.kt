@@ -13,6 +13,8 @@ import com.soundscape.app.core.domain.model.Visibility
 import com.soundscape.app.core.domain.repository.ProfileSession
 import com.soundscape.app.core.domain.repository.SocialRepository
 import com.soundscape.app.core.domain.usecase.CopyPublicPlaylistUseCase
+import com.soundscape.app.playback.confirmTrackFavorite
+import com.soundscape.app.presentation.haptics.HapticFeedbackController
 import com.soundscape.app.presentation.playlist.PlaylistViewerContent
 import com.soundscape.app.presentation.playlist.PlaylistViewerState
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -48,6 +50,7 @@ internal class PlaylistViewerViewModel @Inject constructor(
     private val loader: PlaylistViewerLoader,
     private val social: SocialRepository,
     links: PlaylistLinkStore,
+    private val haptics: HapticFeedbackController = HapticFeedbackController.None,
 ) : ViewModel() {
     private val id = UUID.fromString(checkNotNull(handle.get<String>("playlistId")))
     private val linkKey = handle.get<String>("shareRequestId")?.let(UUID::fromString)
@@ -104,7 +107,7 @@ internal class PlaylistViewerViewModel @Inject constructor(
 
     fun toggleSocial(owner: PlaylistViewerAccount, target: SocialTarget) {
         val active = current.value.social[target] ?: return
-        socialRequest(owner, target) { social.set(target, !active) }
+        socialRequest(owner, target, previous = active) { social.set(target, !active) }
     }
 
     fun copy(owner: PlaylistViewerAccount) {
@@ -143,6 +146,7 @@ internal class PlaylistViewerViewModel @Inject constructor(
     private fun socialRequest(
         owner: PlaylistViewerAccount,
         target: SocialTarget,
+        previous: Boolean? = null,
         action: suspend () -> DomainResult<SocialState>,
     ) {
         val playlist = currentPlaylist(owner) ?: return
@@ -153,7 +157,10 @@ internal class PlaylistViewerViewModel @Inject constructor(
             ensureActive()
             if (currentPlaylist(owner) == null) return@launch
             when (result) {
-                is DomainResult.Success -> update(owner) { copy(social = social + (target to result.value.active)) }
+                is DomainResult.Success -> {
+                    update(owner) { copy(social = social + (target to result.value.active)) }
+                    haptics.confirmTrackFavorite(target, previous, previous?.not(), result.value)
+                }
                 is DomainResult.Failure -> {
                     if (result.error == DomainError.Forbidden || result.error == DomainError.NotFound) refresh(owner)
                     notices.tryEmit(PlaylistViewerNotice.ActionFailed)

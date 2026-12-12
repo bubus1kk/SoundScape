@@ -143,9 +143,9 @@ internal class MapZoomControls {
 
     private companion object {
         const val ZOOM_DURATION_MS = 250
-        const val FLIGHT_ZOOM_OUT_MS = 400
-        const val FLIGHT_PAN_MS = 600
-        const val FLIGHT_ZOOM_IN_MS = 550
+        const val FLIGHT_ZOOM_OUT_MS = 250
+        const val FLIGHT_PAN_MS = 500
+        const val FLIGHT_ZOOM_IN_MS = 400
     }
 }
 

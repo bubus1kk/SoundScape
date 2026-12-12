@@ -14,4 +14,6 @@ data class MapPlace(
     val description: String? = null,
     val playlistId: UUID? = null,
     val coverPath: String? = null,
+    val isEditorialCity: Boolean = false,
+    val discoveryTrackIds: List<UUID>? = null,
 )

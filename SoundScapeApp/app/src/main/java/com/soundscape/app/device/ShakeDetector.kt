@@ -12,24 +12,39 @@ internal class ShakeDetector(
 ) {
     private val impulses = ArrayDeque<Long>()
     private var lastShake: Long? = null
+    internal var decision = ShakeSample.BelowThreshold
+        private set
+    internal val impulseCount get() = impulses.size
+    internal var acceptedImpulseCount = 0
+        private set
 
     /** Clears the partial gesture when the foreground collection stops. */
     fun resetSamples() = impulses.clear()
 
     /** Returns true exactly when a gesture is accepted. */
-    fun sample(timeMs: Long, x: Float, y: Float, z: Float): Boolean {
-        val strongEnough = sqrt(x * x + y * y + z * z) >= threshold
+    fun sample(timeMs: Long, x: Float, y: Float, z: Float): Boolean =
+        sample(timeMs, sqrt(x * x + y * y + z * z))
+
+    fun sample(timeMs: Long, acceleration: Float): Boolean {
+        while (impulses.firstOrNull()?.let { timeMs - it > windowMs } == true) impulses.removeFirst()
         val inCooldown = lastShake?.let { timeMs - it < cooldownMs } == true
         val tooSoon = impulses.lastOrNull()?.let { timeMs - it < minSampleGapMs } == true
-        if (!strongEnough || inCooldown || tooSoon) return false
-
-        while (impulses.firstOrNull()?.let { timeMs - it > windowMs } == true) impulses.removeFirst()
-        impulses.addLast(timeMs)
-        val accepted = impulses.size >= sampleCount
-        if (accepted) {
+        decision = when {
+            !acceleration.isFinite() || acceleration < threshold -> ShakeSample.BelowThreshold
+            inCooldown -> ShakeSample.Cooldown
+            tooSoon -> ShakeSample.Spacing
+            else -> {
+                impulses.addLast(timeMs)
+                if (impulses.size >= sampleCount) ShakeSample.Accepted else ShakeSample.Collecting
+            }
+        }
+        if (decision == ShakeSample.Accepted) {
+            acceptedImpulseCount = impulses.size
             resetSamples()
             lastShake = timeMs
         }
-        return accepted
+        return decision == ShakeSample.Accepted
     }
 }
+
+internal enum class ShakeSample { BelowThreshold, Cooldown, Spacing, Collecting, Accepted }

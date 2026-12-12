@@ -157,7 +157,7 @@ private fun MapSheetContent(title: String, close: () -> Unit, content: @Composab
 @Composable
 internal fun MapPlaceCard(
     place: MapPlace, track: Track?, play: ((Track) -> Unit)?, openPlaylist: (() -> Unit)?,
-    artwork: @Composable (MapPlace, Modifier) -> Unit, close: () -> Unit,
+    artwork: @Composable (MapPlace, Modifier) -> Unit, close: () -> Unit, music: DiscoveryMusic? = null,
 ) {
     val spacing = SoundScapeTheme.spacing
     val colors = SoundScapeTheme.colors
@@ -178,6 +178,8 @@ internal fun MapPlaceCard(
             Text(stringResource(R.string.map_card_music), style = MaterialTheme.typography.labelLarge)
             if (track != null) {
                 RelatedTrack(track, play)
+            } else if (music != null && music.result !is com.soundscape.app.core.domain.model.DomainResult.Success) {
+                DiscoveryMusicNotice(music)
             } else if (openPlaylist == null) {
                 Text(stringResource(R.string.map_card_no_playlist), style = MaterialTheme.typography.bodySmall,
                     color = colors.textMuted)
@@ -192,6 +194,16 @@ internal fun MapPlaceCard(
             }
         }
     }
+}
+
+@Composable
+internal fun DiscoveryMusicNotice(music: DiscoveryMusic) {
+    val label = when (music.result) {
+        null -> R.string.map_card_music_loading
+        is com.soundscape.app.core.domain.model.DomainResult.Failure -> R.string.map_card_music_failed
+        else -> return
+    }
+    Text(stringResource(label), style = MaterialTheme.typography.bodySmall, color = SoundScapeTheme.colors.textMuted)
 }
 
 @Composable

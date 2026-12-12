@@ -54,7 +54,7 @@ fun PlaceSummaryDto.toDomain(): MapPlace {
     require(point is DomainResult.Success)
     require(title.isNotBlank())
     return MapPlace(parseUuid(id), MapPlaceKind.valueOf(kind), title, point.value,
-        description, playlistId?.let(::parseUuid), coverPath)
+        description, playlistId?.let(::parseUuid), coverPath, isEditorialCity, discoveryTrackIds?.map(::parseUuid))
 }
 fun TrackViewDto.toDomain(): Track {
     val track = Track(parseUuid(id), title, artist, durationMs.milliseconds,

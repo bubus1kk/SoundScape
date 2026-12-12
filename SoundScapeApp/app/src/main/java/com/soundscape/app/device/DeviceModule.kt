@@ -15,6 +15,7 @@ import com.soundscape.app.core.domain.usecase.GetNearbyPlacesUseCase
 import com.soundscape.app.core.domain.usecase.GetPublicMusicPinUseCase
 import com.soundscape.app.core.domain.usecase.ShakeDiscoveryUseCase
 import com.soundscape.app.core.domain.usecase.UpdateGeofencesUseCase
+import com.soundscape.app.presentation.haptics.HapticFeedbackController
 import dagger.Binds
 import dagger.Module
 import dagger.Provides
@@ -31,6 +32,7 @@ internal abstract class DeviceModule {
     @Binds abstract fun deviceAccess(adapter: DeviceMotion): DiscoveryDeviceAccess
     @Binds abstract fun monitor(adapter: AndroidGeofences): GeofenceMonitor
     @Binds abstract fun entries(adapter: AndroidGeofences): GeofenceEntries
+    @Binds abstract fun haptics(adapter: AndroidHaptics): HapticFeedbackController
 
     companion object {
         @Provides

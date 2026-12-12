@@ -18,7 +18,11 @@ data class VisiblePlacesRequestDto(
 data class PlaceSummaryDto(
     val id: String, val kind: String, val title: String, val latitude: Double, val longitude: Double,
     val description: String? = null, val playlistId: String? = null, val coverPath: String? = null,
+    val isEditorialCity: Boolean = false,
+    val discoveryTrackIds: List<String>? = null,
 )
+@Serializable
+data class DiscoveryCandidatesDto(val limit: Int, val offset: Int, val placeId: String? = null)
 @Serializable
 data class PlacePageDto(val items: List<PlaceSummaryDto>, val limit: Int, val offset: Int, val hasMore: Boolean)
 @Serializable
@@ -78,6 +82,10 @@ data class OfficialPlaylistDto(val id: String, @SerialName("cover_path") val cov
 
 /** Reads map content that the anonymous RLS policy exposes. */
 interface MapContentApi {
+    @Headers("X-Soundscape-Auth: Public")
+    @POST("rest/v1/rpc/get_discovery_candidates")
+    suspend fun discoveryCandidates(@Body request: DiscoveryCandidatesDto): Response<PlacePageDto>
+
     /** Returns a public page around a point. */
     @Headers("X-Soundscape-Auth: Public")
     @POST("rest/v1/rpc/get_nearby_places")

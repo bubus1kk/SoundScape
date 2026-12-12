@@ -22,6 +22,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTheme
 import com.soundscape.app.presentation.R
+import com.soundscape.app.presentation.haptics.rememberReorderHaptics
 
 private const val CHEVRON_REVERSE_DEGREES = 180f
 
@@ -32,9 +33,13 @@ internal fun OrderedWorkshopRow(index: Int, count: Int, title: String, subtitle:
     val currentIndex by rememberUpdatedState(index)
     val currentCount by rememberUpdatedState(count)
     val currentMove by rememberUpdatedState(move)
-    val drag = if (editable && move != null) Modifier.pointerInput(Unit) {
+    val haptics = rememberReorderHaptics()
+    val drag = if (editable && move != null) Modifier.pointerInput(haptics) {
         var displacement = 0f
-        detectDragGesturesAfterLongPress(onDragStart = { displacement = 0f }) { change, delta ->
+        detectDragGesturesAfterLongPress(onDragStart = {
+            displacement = 0f
+            haptics.grab(currentIndex)
+        }, onDragEnd = haptics::release, onDragCancel = haptics::release) { change, delta ->
             change.consume()
             displacement += delta.y
             val threshold = size.height * 0.65f
@@ -45,6 +50,7 @@ internal fun OrderedWorkshopRow(index: Int, count: Int, title: String, subtitle:
             }
             if (next != currentIndex && next in 0 until currentCount) {
                 currentMove?.invoke(next)
+                haptics.moveTo(next)
                 displacement = 0f
             }
         }

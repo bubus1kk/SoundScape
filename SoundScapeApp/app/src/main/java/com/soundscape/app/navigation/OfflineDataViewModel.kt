@@ -18,6 +18,8 @@ import com.soundscape.app.core.domain.repository.LocalContentDrafts
 import com.soundscape.app.core.domain.repository.ProfileSession
 import com.soundscape.app.core.domain.repository.SyncOutbox
 import com.soundscape.app.offline.OfflineWork
+import com.soundscape.app.presentation.haptics.HapticEffect
+import com.soundscape.app.presentation.haptics.HapticFeedbackController
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.util.UUID
 import javax.inject.Inject
@@ -51,6 +53,7 @@ internal class OfflineDataViewModel @Inject constructor(
     private val engine: OfflineSyncEngine,
     private val work: OfflineWork,
     private val attachments: PinDraftAttachments,
+    private val haptics: HapticFeedbackController,
 ) : ViewModel() {
     val account = profile.accountId
     val error = MutableStateFlow<LocalAccountScope?>(null)
@@ -62,18 +65,20 @@ internal class OfflineDataViewModel @Inject constructor(
         combine(drafts.observe(scope), operations) { editing, queued -> OfflineDataState(scope, editing, queued) }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(), null)
 
-    fun create(scope: LocalAccountScope, kind: DraftKind) = action(scope) {
-        val input = when (kind) {
-            DraftKind.PLAYLIST -> LocalContentInput.Playlist(PlaylistInput("", Visibility.PRIVATE, emptyList()))
-            DraftKind.PIN -> LocalContentInput.Pin()
-            DraftKind.JOURNEY -> LocalContentInput.Journey(JourneyInput("", Visibility.PRIVATE, emptyList()))
+    fun create(scope: LocalAccountScope, kind: DraftKind) =
+        action(scope, confirmPlaylist = kind == DraftKind.PLAYLIST) {
+            val input = when (kind) {
+                DraftKind.PLAYLIST -> LocalContentInput.Playlist(PlaylistInput("", Visibility.PRIVATE, emptyList()))
+                DraftKind.PIN -> LocalContentInput.Pin()
+                DraftKind.JOURNEY -> LocalContentInput.Journey(JourneyInput("", Visibility.PRIVATE, emptyList()))
+            }
+            drafts.save(scope, UUID.randomUUID(), input, null, null)
         }
-        drafts.save(scope, UUID.randomUUID(), input, null, null)
-    }
 
-    fun save(draft: LocalContentDraft, input: LocalContentInput) = action(draft.scope) {
-        drafts.save(draft.scope, draft.id, input, draft.revision, draft.basedOnServerRevision)
-    }
+    fun save(draft: LocalContentDraft, input: LocalContentInput) =
+        action(draft.scope, confirmPlaylist = input is LocalContentInput.Playlist) {
+            drafts.save(draft.scope, draft.id, input, draft.revision, draft.basedOnServerRevision)
+        }
 
     fun delete(draft: LocalContentDraft) = action(draft.scope) {
         drafts.delete(draft.scope, draft.id, draft.revision)
@@ -105,11 +110,17 @@ internal class OfflineDataViewModel @Inject constructor(
         }
     }
 
-    private fun action(scope: LocalAccountScope, block: suspend () -> DomainResult<*>) {
+    private fun action(
+        scope: LocalAccountScope, confirmPlaylist: Boolean = false, block: suspend () -> DomainResult<*>,
+    ) {
         viewModelScope.launch {
             if (scope != account.value.localScope()) return@launch
             val failed = try {
-                block() is DomainResult.Failure
+                val result = block()
+                if (confirmPlaylist && result is DomainResult.Success && scope == account.value.localScope()) {
+                    haptics.play(HapticEffect.Success)
+                }
+                result is DomainResult.Failure
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {

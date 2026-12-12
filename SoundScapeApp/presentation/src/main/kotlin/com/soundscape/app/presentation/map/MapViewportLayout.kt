@@ -59,6 +59,7 @@ internal fun MapViewportLayout(
 @Composable
 internal fun MapWidePlace(
     place: MapPlace?, track: Track?, play: ((Track) -> Unit)?, openPlaylist: ((UUID) -> Unit)?,
+    music: DiscoveryMusic? = null,
     addPin: () -> Unit,
 ) {
     val colors = SoundScapeTheme.colors
@@ -69,6 +70,7 @@ internal fun MapWidePlace(
         if (place != null) {
             Text(place.title, style = MaterialTheme.typography.bodyMedium, color = colors.text)
             place.description?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = colors.textMuted) }
+            if (music != null) DiscoveryMusicNotice(music)
             MapWideMusicAction(place, track, play, openPlaylist)
         } else {
             Text(stringResource(R.string.map_place_select_hint), style = MaterialTheme.typography.bodySmall,
