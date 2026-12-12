@@ -1,7 +1,6 @@
 package com.soundscape.app.presentation.generation
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,14 +24,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -151,31 +146,14 @@ internal fun GeneratorBlocked(title: String, body: String, icon: Int, action: St
 }
 
 @Composable
-internal fun GeneratorStop(index: Int, count: Int, title: String, enabled: Boolean, reordering: Boolean,
-    move: (Int) -> Unit, remove: () -> Unit) {
+internal fun GeneratorStop(
+    index: Int, count: Int, title: String, removeEnabled: Boolean, modifier: Modifier, handle: Modifier,
+    remove: () -> Unit,
+) {
     val colors = SoundScapeTheme.colors
     val spacing = SoundScapeTheme.spacing
-    val currentIndex by rememberUpdatedState(index)
-    val currentCount by rememberUpdatedState(count)
-    val currentMove by rememberUpdatedState(move)
-    val drag = if (enabled && count > 1) Modifier.pointerInput(Unit) {
-        var displacement = 0f
-        detectDragGesturesAfterLongPress(onDragStart = { displacement = 0f }) { change, delta ->
-            change.consume()
-            displacement += delta.y
-            val next = when {
-                displacement > size.height * 0.75f -> currentIndex + 1
-                displacement < -size.height * 0.75f -> currentIndex - 1
-                else -> currentIndex
-            }
-            if (next != currentIndex && next in 0 until currentCount) {
-                currentMove(next)
-                displacement = 0f
-            }
-        }
-    } else Modifier
     Surface(
-        Modifier.fillMaxWidth().then(drag),
+        modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
         color = colors.background,
     ) {
@@ -201,55 +179,18 @@ internal fun GeneratorStop(index: Int, count: Int, title: String, enabled: Boole
                     else -> "Промежуточная точка"
                 }, style = MaterialTheme.typography.bodySmall, color = colors.textMuted)
             }
-            GeneratorStopActions(index, count, title, enabled, reordering, move, remove)
-        }
-    }
-}
-
-@Composable
-private fun GeneratorStopActions(
-    index: Int,
-    count: Int,
-    title: String,
-    enabled: Boolean,
-    reordering: Boolean,
-    move: (Int) -> Unit,
-    remove: () -> Unit,
-) {
-    val colors = SoundScapeTheme.colors
-    val spacing = SoundScapeTheme.spacing
-    if (reordering) {
-        IconButton(
-            { move(index - 1) },
-            enabled = enabled && index > 0,
-            modifier = Modifier.size(spacing.space40),
-        ) {
-            WorkshopIcon(R.drawable.ic_chevron_down, "Выше: $title", Modifier.rotate(CHEVRON_REVERSE_DEGREES))
-        }
-        IconButton(
-            { move(index + 1) },
-            enabled = enabled && index < count - 1,
-            modifier = Modifier.size(spacing.space40),
-        ) {
-            WorkshopIcon(R.drawable.ic_chevron_down, "Ниже: $title")
-        }
-    }
-    IconButton(remove, enabled = enabled, modifier = Modifier.size(spacing.space40)) {
-        Icon(
-            painterResource(R.drawable.ic_x),
-            "Удалить: $title",
-            Modifier.size(spacing.space20),
-            tint = colors.textMuted,
-        )
-    }
-    if (!reordering) {
-        Box(Modifier.size(spacing.space40), contentAlignment = Alignment.Center) {
-            Icon(
-                painterResource(R.drawable.ic_grip_vertical),
-                null,
-                Modifier.size(spacing.space16),
-                tint = colors.textMuted,
-            )
+            IconButton(remove, enabled = removeEnabled, modifier = Modifier.size(spacing.space40)) {
+                Icon(
+                    painterResource(R.drawable.ic_x), "Удалить: $title",
+                    Modifier.size(spacing.space20), tint = colors.textMuted,
+                )
+            }
+            Box(Modifier.size(spacing.space40).then(handle), contentAlignment = Alignment.Center) {
+                Icon(
+                    painterResource(R.drawable.ic_grip_vertical), null,
+                    Modifier.size(spacing.space16), tint = colors.textMuted,
+                )
+            }
         }
     }
 }
@@ -268,13 +209,12 @@ internal fun GeneratorFooter(label: String, enabled: Boolean, busy: Boolean, cli
                 colors = ButtonDefaults.buttonColors(containerColor = colors.primary, contentColor = colors.onPrimary,
                     disabledContainerColor = if (atlas) atlasDisabledFooterColor else colors.surfaceAlt,
                     disabledContentColor = if (atlas) colors.onPrimary else colors.textMuted)) {
-                Box(Modifier.fillMaxWidth().padding(start = spacing.space24)) {
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     if (busy) CircularProgressIndicator(Modifier.align(Alignment.CenterStart).size(spacing.space20),
                         color = LocalContentColor.current, strokeWidth = 2.dp)
-                    else Icon(painterResource(R.drawable.ic_sparkles), null,
-                        Modifier.align(Alignment.CenterStart).size(spacing.space20))
-                    Text(if (busy) "Генерация…" else label, Modifier.align(Alignment.Center)
-                        .padding(start = spacing.space24), textAlign = TextAlign.Center,
+                    Text(if (busy) "Генерация…" else label,
+                        Modifier.padding(horizontal = if (busy) spacing.space24 else 0.dp),
+                        textAlign = TextAlign.Center,
                         style = MaterialTheme.typography.labelLarge)
                 }
             }

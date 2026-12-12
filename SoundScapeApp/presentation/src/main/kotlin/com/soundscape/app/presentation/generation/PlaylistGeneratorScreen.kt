@@ -19,10 +19,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalFocusManager
 import com.soundscape.app.core.designsystem.ui.components.SoundScapeButton
 import com.soundscape.app.core.designsystem.ui.components.SoundScapeButtonVariant
@@ -41,7 +44,6 @@ fun PlaylistGeneratorScreen(
     openResult: () -> Unit,
     chromeVisible: (Boolean) -> Unit = {},
 ) {
-    var reorderStops by rememberSaveable { mutableStateOf(false) }
     var choosingPlace by rememberSaveable { mutableStateOf(false) }
     var requestSignIn by rememberSaveable { mutableStateOf(false) }
     val block = generatorBlock(state, requestSignIn, offline)
@@ -54,8 +56,7 @@ fun PlaylistGeneratorScreen(
         } else {
             GeneratorTopBar(back, generatorShowsMark(state, validInput))
             GeneratorBody(
-                state, model, openResult, reorderStops,
-                choosePlace = { choosingPlace = true }, toggleReordering = { reorderStops = !reorderStops },
+                state, model, openResult, choosePlace = { choosingPlace = true },
             )
             GeneratorSubmit(state, validInput) {
                 focus.clearFocus()
@@ -103,14 +104,17 @@ private fun ColumnScope.GeneratorBody(
     state: WorkshopState,
     model: PlaylistWorkshopViewModel,
     openResult: () -> Unit,
-    reorderStops: Boolean,
     choosePlace: () -> Unit,
-    toggleReordering: () -> Unit,
 ) {
     val spacing = SoundScapeTheme.spacing
     val colors = SoundScapeTheme.colors
     val form = state.form
-    Column(Modifier.weight(1f).verticalScroll(rememberScrollState())
+    val scroll = rememberScrollState()
+    val drag = remember(scroll) { JourneyDragState(scroll) }
+    Column(Modifier.weight(1f).onGloballyPositioned {
+        drag.viewportTop = it.positionInRoot().y
+        drag.viewportHeight = it.size.height
+    }.verticalScroll(scroll)
         .padding(horizontal = spacing.space16).padding(top = if (state.generating || state.generationError != null)
             spacing.space12 else spacing.space16, bottom = spacing.space16),
         verticalArrangement = Arrangement.spacedBy(spacing.space20)) {
@@ -147,7 +151,7 @@ private fun ColumnScope.GeneratorBody(
                 GenerationMode.ADVANCED -> AdvancedGeneratorForm(state, model)
                 GenerationMode.PLACE -> PlaceGeneratorForm(state, model, choosePlace)
                 GenerationMode.JOURNEY ->
-                    JourneyGeneratorForm(state, model, reorderStops, choosePlace, toggleReordering)
+                    JourneyGeneratorForm(state, model, drag, choosePlace)
             }
         }
     }

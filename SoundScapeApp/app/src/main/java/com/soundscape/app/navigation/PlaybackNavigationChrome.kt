@@ -38,7 +38,7 @@ internal fun DefaultBottomChrome(
         val route = entry?.destination?.route
         if (playback != null) {
             when (route) {
-                LISTENING_HISTORY_ROUTE, AppDestination.Map.route, MAP_PLACE_ROUTE ->
+                GENERATOR_ROUTE, LISTENING_HISTORY_ROUTE, AppDestination.Map.route, MAP_PLACE_ROUTE ->
                     RouteHomePlaybackBar(playback, layout, controller, snackbar)
                 else -> PlaybackBar(playback)
             }
