@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.material3.Scaffold
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -34,6 +35,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.rememberNavController
 import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso.closeSoftKeyboard
+import androidx.test.espresso.Espresso.pressBack
 import androidx.test.platform.app.InstrumentationRegistry
 import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTheme
 import com.soundscape.app.core.domain.model.*
@@ -48,6 +50,7 @@ import com.soundscape.app.presentation.generation.PlaylistGeneratorScreen
 import com.soundscape.app.presentation.generation.PlaylistWorkshopViewModel
 import com.soundscape.app.presentation.generation.WorkshopState
 import com.soundscape.app.playback.PlaybackCoordinator
+import com.soundscape.app.presentation.R as PresentationR
 import java.io.File
 import java.util.UUID
 import kotlin.time.Duration
@@ -443,7 +446,7 @@ class PlaylistWorkshopNavigationTest {
         }
     }
 
-    @Test fun generatorReusesHomeMiniPlayerAndOpensFullPlayer() {
+    @Test fun generatorAndSearchReuseHomeMiniPlayerAndOpenFullPlayer() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val audio = File.createTempFile("ss14-player-", ".wav", context.cacheDir)
         try {
@@ -479,6 +482,19 @@ class PlaylistWorkshopNavigationTest {
                     compose.waitUntil(5_000) { player.state.value.status == PlaybackStatus.PAUSED }
                     compose.onNodeWithText(context.getString(R.string.playback_track)).performClick()
                     compose.onNodeWithTag("full-player").assertIsDisplayed()
+                    miniPlayer.assertDoesNotExist()
+                    compose.onNodeWithContentDescription(context.getString(R.string.full_player_collapse)).performClick()
+                    pressBack()
+
+                    val search = context.getString(PresentationR.string.home_search)
+                    home.performScrollToNode(hasText(search))
+                    compose.onNodeWithText(search).performClick()
+                    waitFor(context.getString(PresentationR.string.search_title))
+                    compose.onAllNodes(hasTestTag("home-mini-player")).assertCountEquals(1)
+                    miniPlayer.assertIsDisplayed()
+                    compose.onNodeWithText(context.getString(R.string.playback_track)).performClick()
+                    compose.onNodeWithTag("full-player").assertIsDisplayed()
+                    miniPlayer.assertDoesNotExist()
                 } finally {
                     runBlocking { player.restore(previous.queue, previous.position) }
                     scenario.onActivity { it.playbackConnection.disconnect() }

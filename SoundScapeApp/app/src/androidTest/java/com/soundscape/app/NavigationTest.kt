@@ -96,10 +96,15 @@ class NavigationTest {
             compose.onNodeWithText(text(PresentationR.string.settings_palette)).assertIsDisplayed()
             pressBack()
             compose.onNodeWithText(text(PresentationR.string.settings_cache)).performClick()
-            compose.onNodeWithText(text(R.string.offline_cache_clear)).assertIsEnabled()
+            compose.onNodeWithText(text(R.string.ss30_title)).assertIsDisplayed()
+            val cacheHeading = text(R.string.ss30_cache_title)
+            compose.waitUntil(10_000) {
+                compose.onAllNodes(hasText(cacheHeading)).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText(cacheHeading).performScrollTo().assertIsDisplayed()
             pressBack()
             compose.onNodeWithText(text(PresentationR.string.settings_device)).performClick()
-            compose.onNodeWithContentDescription(text(R.string.device_geofences)).assertIsEnabled().assertIsOff()
+            compose.onNodeWithText(text(R.string.device_zones_label)).performScrollTo().assertIsEnabled().assertIsOff()
             pressBack()
             pressBack()
             compose.onNodeWithText(text(PresentationR.string.profile_mine)).assertIsDisplayed()

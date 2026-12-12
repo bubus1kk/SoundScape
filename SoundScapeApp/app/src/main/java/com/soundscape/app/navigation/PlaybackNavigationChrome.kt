@@ -21,7 +21,6 @@ import com.soundscape.app.playback.HomeFavoriteViewModel
 import com.soundscape.app.playback.HomePlaybackBar
 import com.soundscape.app.playback.LocalOpenFullPlayer
 import com.soundscape.app.playback.LocalPlaybackFavorite
-import com.soundscape.app.playback.PlaybackBar
 import com.soundscape.app.playback.PlaybackViewModel
 import com.soundscape.app.presentation.home.HomeLayout
 import com.soundscape.app.presentation.settings.SettingsPage
@@ -44,20 +43,13 @@ internal fun DefaultBottomChrome(
     layout: HomeLayout, snackbar: SnackbarHostState,
 ) {
     val route = entry?.destination?.route
-    if (route == SettingsPage.Cache.route) {
-        Spacer(
-            Modifier.fillMaxWidth().windowInsetsBottomHeight(WindowInsets.navigationBars)
-                .background(SoundScapeTheme.colors.surface),
-        )
-        return
-    }
     Column {
-        if (playback != null) {
-            when (route) {
-                GENERATOR_ROUTE, LISTENING_HISTORY_ROUTE, AppDestination.Map.route, MAP_PLACE_ROUTE ->
-                    RouteHomePlaybackBar(playback, layout, controller, snackbar)
-                else -> PlaybackBar(playback)
-            }
+        if (playback != null) RouteHomePlaybackBar(playback, layout, controller, snackbar)
+        if (route == SettingsPage.Cache.route) {
+            Spacer(
+                Modifier.fillMaxWidth().windowInsetsBottomHeight(WindowInsets.navigationBars)
+                    .background(SoundScapeTheme.colors.surface),
+            )
         }
         if (showsBottomBar(route, generatorChrome)) {
             val selected = when (route) {

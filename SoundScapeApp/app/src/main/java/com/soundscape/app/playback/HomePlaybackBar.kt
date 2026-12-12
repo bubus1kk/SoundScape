@@ -37,6 +37,8 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.soundscape.app.R
 import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTheme
+import com.soundscape.app.core.domain.model.DomainError
+import com.soundscape.app.core.domain.model.PlaybackIssue
 import com.soundscape.app.core.domain.model.PlaybackState
 import com.soundscape.app.core.domain.model.PlaybackStatus
 import com.soundscape.app.presentation.R as PresentationR
@@ -220,4 +222,20 @@ private fun HomeProgress(state: PlaybackState, height: Dp) {
     Box(Modifier.fillMaxWidth().height(height).background(colors.playerTrack)) {
         Box(Modifier.fillMaxWidth(progress).height(height).background(colors.primary))
     }
+}
+
+private fun PlaybackState.message() = when (status) {
+    PlaybackStatus.BUFFERING -> R.string.playback_loading
+    PlaybackStatus.ENDED -> R.string.playback_finished
+    PlaybackStatus.FAILED -> when (issue) {
+        PlaybackIssue.AUDIO_FOCUS -> R.string.playback_focus
+        PlaybackIssue.SERVICE -> R.string.playback_service
+        PlaybackIssue.DECODING, PlaybackIssue.FORMAT -> R.string.playback_decoder
+        else -> when (error) {
+            DomainError.Network, DomainError.Timeout -> R.string.playback_network
+            is DomainError.RateLimited -> R.string.playback_rate_limit
+            else -> R.string.playback_unavailable
+        }
+    }
+    else -> null
 }

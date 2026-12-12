@@ -24,6 +24,7 @@ import com.soundscape.app.playback.PlaybackResources
 import com.soundscape.app.presentation.R as PresentationR
 import dagger.hilt.android.EntryPointAccessors
 import java.io.File
+import java.text.NumberFormat
 import java.util.UUID
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -49,11 +50,19 @@ class AudioStorageScreenTest {
         val audio = PlaybackSource.InApp(UUID.randomUUID(), file.toURI(), cacheAllowed = true, provider = "fixture")
         try {
             writePcmFixture(file)
-            fillFixture(cache, audio, file)
             ActivityScenario.launch(MainActivity::class.java).use {
                 compose.onNodeWithContentDescription(context.getString(PresentationR.string.home_profile)).performClick()
                 compose.onNodeWithContentDescription(context.getString(PresentationR.string.profile_settings)).performClick()
                 openStorage()
+                assertEmptyCache()
+                compose.onNodeWithContentDescription(context.getString(R.string.offline_back)).performClick()
+                fillFixture(cache, audio, file)
+
+                openStorage()
+                val cachedSize = NumberFormat.getNumberInstance(context.resources.configuration.locales[0])
+                    .apply { maximumFractionDigits = 2 }.format(file.length() / 1_000.0)
+                val sizeLabel = context.getString(R.string.ss30_size_kb, cachedSize)
+                compose.onNodeWithText(sizeLabel).assertIsDisplayed()
                 selectLimit(R.string.offline_cache_500)
                 capture("limit-500")
                 selectLimit(R.string.offline_cache_1000)
@@ -68,16 +77,19 @@ class AudioStorageScreenTest {
                 openConfirmation()
                 capture("clear-confirm")
                 compose.onNodeWithText(context.getString(R.string.ss30_cancel)).performClick()
+                compose.onNodeWithText(context.getString(R.string.ss30_confirm)).assertDoesNotExist()
+                compose.onNodeWithText(sizeLabel).performScrollTo().assertIsDisplayed()
                 assertEquals(file.length(), runBlocking { cache.bytes() })
 
                 openConfirmation()
                 compose.onNodeWithText(context.getString(R.string.ss30_confirm_clear)).performClick()
                 waitForText(R.string.ss30_cleared)
+                assertEmptyCache()
                 assertEquals(0L, runBlocking { cache.bytes() })
                 capture("clear-success")
                 compose.onNodeWithContentDescription(context.getString(R.string.offline_back)).performClick()
                 openStorage()
-                waitForText(R.string.ss30_empty)
+                assertEmptyCache()
                 capture("empty")
             }
         } finally {
@@ -94,6 +106,13 @@ class AudioStorageScreenTest {
         val label = context.getString(PresentationR.string.settings_cache)
         compose.onNodeWithText(label).performScrollTo().assertIsDisplayed().performClick()
         waitForText(R.string.ss30_used)
+    }
+
+    private fun assertEmptyCache() {
+        waitForText(R.string.ss30_empty)
+        compose.onNodeWithText(context.getString(R.string.ss30_empty)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.ss30_clear)).assertDoesNotExist()
+        compose.onNodeWithText(context.getString(R.string.ss30_zero_size)).performScrollTo().assertIsDisplayed()
     }
 
     private fun selectLimit(resource: Int) {
