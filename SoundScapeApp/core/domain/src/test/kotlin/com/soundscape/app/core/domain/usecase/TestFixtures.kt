@@ -61,6 +61,8 @@ internal class FakePlaces : MusicPlaceRepository {
     var linked: DomainResult<List<Track>> = DomainResult.Success(listOf(track()))
     var calls = 0
     var linkedCalls = 0
+    var revalidated: MapPlace? = null
+    var revalidations = 0
     var receivedBounds: GeoBounds? = null
     var page: PageRequest? = null
     var center: GeoPoint? = null
@@ -75,6 +77,10 @@ internal class FakePlaces : MusicPlaceRepository {
     }
     override suspend fun getDiscoveryCandidates(page: PageRequest): DomainResult<Page<MapPlace>> {
         calls++; this.page = page; before(); return result
+    }
+    override suspend fun revalidateDiscoveryCandidate(candidate: MapPlace): DomainResult<MapPlace?> {
+        revalidations++
+        return DomainResult.Success(revalidated)
     }
     override suspend fun getDiscoveryTracks(placeId: UUID, kind: MapPlaceKind): DomainResult<List<Track>> {
         linkedCalls++; linkedTarget = placeId to kind; before(); return linked

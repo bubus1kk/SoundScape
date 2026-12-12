@@ -56,13 +56,16 @@ class ApiCredentialsInterceptor(
 }
 class SafeNetworkLoggingInterceptor(private val sink: (String) -> Unit) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
+        val request = chain.request()
+        val operation = request.tag(retrofit2.Invocation::class.java)?.method()?.name
+        val label = operation?.let { " operation=$it" }.orEmpty()
         val start = System.nanoTime()
         return try {
-            val response = chain.proceed(chain.request())
-            sink("HTTP ${response.code} ${(System.nanoTime() - start) / 1_000_000}ms")
+            val response = chain.proceed(request)
+            sink("HTTP ${response.code} ${(System.nanoTime() - start) / 1_000_000}ms$label")
             response
         } catch (error: IOException) {
-            sink("HTTP transport failure")
+            sink("HTTP transport failure$label")
             throw error
         }
     }

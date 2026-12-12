@@ -5,6 +5,7 @@ import com.soundscape.app.core.domain.model.DomainResult
 import com.soundscape.app.core.domain.model.GeoBounds
 import com.soundscape.app.core.domain.model.GeoPoint
 import com.soundscape.app.core.domain.model.MapPlaceKind
+import com.soundscape.app.core.domain.model.MapPlace
 import com.soundscape.app.core.domain.model.MusicPlace
 import com.soundscape.app.core.domain.model.Page
 import com.soundscape.app.core.domain.model.PageRequest
@@ -22,6 +23,7 @@ import com.soundscape.app.core.domain.repository.TrackMetadataReader
 import com.soundscape.app.core.domain.repository.TrackSearcher
 import com.soundscape.app.core.domain.repository.VisiblePlacesReader
 import com.soundscape.app.core.network.MapContentApi
+import com.soundscape.app.core.network.DiscoveryCandidatesDto
 import com.soundscape.app.core.network.NearbyPlacesDto
 import com.soundscape.app.core.network.PlaceFeatureDto
 import com.soundscape.app.core.network.PlacePageDto
@@ -64,7 +66,40 @@ class RemoteMusicPlaces @Inject constructor(
             result.toDomain()
         }
 
-    override suspend fun getDiscoveryCandidates(page: PageRequest) = visible.getVisible(WORLD, page)
+    override suspend fun getDiscoveryCandidates(page: PageRequest): DomainResult<Page<MapPlace>> {
+        val result = discoveryPage(DiscoveryCandidatesDto(page.limit, page.offset))
+        // Older deployments retain the original music-required discovery contract.
+        return if (result is DomainResult.Failure && result.error == DomainError.NotFound) {
+            visible.getVisible(WORLD, page)
+        } else result
+    }
+
+    override suspend fun revalidateDiscoveryCandidate(candidate: MapPlace): DomainResult<MapPlace?> {
+        val result = discoveryPage(DiscoveryCandidatesDto(1, 0, candidate.id.toString()))
+        if (result is DomainResult.Failure && result.error == DomainError.NotFound) {
+            return DomainResult.Success(null)
+        }
+        return result.map { page ->
+            page.items.singleOrNull()?.takeIf { fresh -> fresh.id == candidate.id && fresh.kind == candidate.kind }
+        }
+    }
+
+    private suspend fun discoveryPage(request: DiscoveryCandidatesDto) =
+        remote.execute({ api.get().discoveryCandidates(request) }) {
+            require(it.limit == request.limit && it.offset == request.offset && it.items.size <= request.limit)
+            it.toDomain()
+        }
+
+    override suspend fun getCandidateTracks(candidate: MapPlace): DomainResult<List<Track>> {
+        val linked = candidate.discoveryTrackIds
+        return when {
+            candidate.isEditorialCity && candidate.kind == MapPlaceKind.CITY ->
+                candidate.playlistId?.let { discoverPlaylistTracks(candidate.id, it) }
+                    ?: DomainResult.Success(emptyList())
+            candidate.kind == MapPlaceKind.PIN && linked != null -> resolveTracks(linked.shuffled(), limit = 1)
+            else -> getDiscoveryTracks(candidate.id, candidate.kind)
+        }
+    }
 
     override suspend fun getDiscoveryTracks(
         placeId: UUID, kind: MapPlaceKind,
@@ -82,11 +117,14 @@ class RemoteMusicPlaces @Inject constructor(
         getPlace(placeId).flatMap { place ->
             val playlistId = place.playlistId
             if (playlistId == null) DomainResult.Success(emptyList())
-            else playlists.get(playlistId).flatMap { playlist ->
+            else discoverPlaylistTracks(placeId, playlistId)
+        }
+
+    private suspend fun discoverPlaylistTracks(placeId: UUID, playlistId: UUID) =
+        playlists.get(playlistId).flatMap { playlist ->
                 if (playlist.visibility == Visibility.PUBLIC && playlist.placeId == placeId && playlist.isEditorial) {
                     resolveTracks(playlist.items.map { it.track.id })
                 } else DomainResult.Success(emptyList())
-            }
         }
 
     private suspend fun discoverPinTracks(placeId: UUID) = pins.get(placeId).flatMap { pin ->
@@ -94,13 +132,16 @@ class RemoteMusicPlaces @Inject constructor(
         else resolveTracks(pin.trackIds)
     }
 
-    private suspend fun resolveTracks(ids: List<UUID>): DomainResult<List<Track>> {
+    private suspend fun resolveTracks(
+        ids: List<UUID>, limit: Int = MAX_DISCOVERY_TRACK_REVIEW,
+    ): DomainResult<List<Track>> {
         val result = mutableListOf<Track>()
         for (id in ids.distinct().take(MAX_DISCOVERY_TRACK_REVIEW)) {
             when (val track = tracks.getTrack(id)) {
                 is DomainResult.Failure -> if (track.error !in UNPLAYABLE_DISCOVERY_TRACK) return track
                 is DomainResult.Success -> result += track.value
             }
+            if (result.size >= limit) break
         }
         return DomainResult.Success(result)
     }

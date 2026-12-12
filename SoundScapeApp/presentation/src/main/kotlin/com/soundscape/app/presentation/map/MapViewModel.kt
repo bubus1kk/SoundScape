@@ -105,6 +105,7 @@ class MapViewModel @Inject constructor(
 
     fun select(id: UUID?) {
         selectionJob?.cancel()
+        discovery.music.cancel()
         if (id != null) discovery.cancelRandom()
         val current = mutableState.value
         val results = discovery.nearbyPlaces.value.resultMarkers() ?: current.places

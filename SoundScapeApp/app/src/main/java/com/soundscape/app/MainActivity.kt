@@ -13,6 +13,7 @@ import com.soundscape.app.core.domain.model.MapPlaceKind
 import java.util.UUID
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.luminance
 import androidx.core.view.WindowCompat
 import androidx.activity.ComponentActivity
@@ -31,9 +32,11 @@ import coil3.ImageLoader
 import com.soundscape.app.core.domain.repository.ProfileSession
 import com.soundscape.app.core.network.ConnectivityChecker
 import com.soundscape.app.media.EditorialMediaImages
+import com.soundscape.app.device.AndroidHaptics
 import com.soundscape.app.playback.PlaybackConnection
 import com.soundscape.app.playback.PlaybackCoordinator
 import com.soundscape.app.presentation.settings.SettingsViewModel
+import com.soundscape.app.presentation.haptics.LocalHapticFeedbackController
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import kotlinx.coroutines.flow.collectLatest
@@ -49,6 +52,7 @@ class MainActivity : ComponentActivity() {
     @Inject internal lateinit var playbackConnection: PlaybackConnection
     @Inject internal lateinit var playbackCoordinator: PlaybackCoordinator
     @Inject internal lateinit var deviceZones: DeviceZones
+    @Inject internal lateinit var haptics: AndroidHaptics
     @Inject internal lateinit var playlistLinks: PlaylistLinkStore
     private val notificationPlace = mutableStateOf<Pair<UUID, MapPlaceKind>?>(null)
     private val sharedPlaylist = mutableStateOf<PlaylistLinkRequest?>(null)
@@ -86,6 +90,16 @@ class MainActivity : ComponentActivity() {
         super.onStop()
     }
 
+    override fun onResume() {
+        super.onResume()
+        haptics.attach(window.decorView)
+    }
+
+    override fun onPause() {
+        haptics.detach(window.decorView)
+        super.onPause()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
@@ -117,11 +131,13 @@ class MainActivity : ComponentActivity() {
                             isAppearanceLightNavigationBars = lightBars
                         }
                     }
-                    SoundScapeNavHost(
-                        imageLoader = imageLoader, offline = offline, placeRequest = notificationPlace,
-                        consumePlace = { notificationPlace.value = null },
-                        sharedPlaylist = sharedPlaylist, consumeShare = { sharedPlaylist.value = null },
-                    )
+                    CompositionLocalProvider(LocalHapticFeedbackController provides haptics) {
+                        SoundScapeNavHost(
+                            imageLoader = imageLoader, offline = offline, placeRequest = notificationPlace,
+                            consumePlace = { notificationPlace.value = null },
+                            sharedPlaylist = sharedPlaylist, consumeShare = { sharedPlaylist.value = null },
+                        )
+                    }
                 }
             }
         }

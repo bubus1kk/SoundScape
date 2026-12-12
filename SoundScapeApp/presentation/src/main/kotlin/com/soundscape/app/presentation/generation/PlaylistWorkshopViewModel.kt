@@ -1,5 +1,7 @@
 package com.soundscape.app.presentation.generation
 
+import com.soundscape.app.presentation.haptics.HapticFeedbackController
+
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -143,6 +145,7 @@ class PlaylistWorkshopViewModel internal constructor(
     playlists: PlaylistRepository,
     catalog: GlobalSearchRepository,
     tracks: TrackMetadataReader,
+    haptics: HapticFeedbackController = HapticFeedbackController.None,
     private val now: () -> Long = System::currentTimeMillis,
 ) : ViewModel() {
     @Inject constructor(
@@ -152,13 +155,14 @@ class PlaylistWorkshopViewModel internal constructor(
         playlists: PlaylistRepository,
         catalog: GlobalSearchRepository,
         tracks: TrackMetadataReader,
-    ) : this(SavedWorkshopState(saved), session, generator, playlists, catalog, tracks)
+        haptics: HapticFeedbackController = HapticFeedbackController.None,
+    ) : this(SavedWorkshopState(saved), session, generator, playlists, catalog, tracks, haptics)
 
     private val generatePlaylist = GeneratePlaylistUseCase(session, generator)
     private val mutable = MutableStateFlow(WorkshopState(persistence.form, persistence.draft))
     val state = mutable.asStateFlow()
     internal val catalogActions = WorkshopCatalog(catalog, tracks, mutable, viewModelScope)
-    private val saveAction = WorkshopSave(session, playlists, mutable, viewModelScope, ::storeDraft)
+    private val saveAction = WorkshopSave(session, playlists, mutable, viewModelScope, ::storeDraft, haptics)
     private var quotaUntil = 0L
 
     init {

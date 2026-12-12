@@ -1,5 +1,7 @@
 package com.soundscape.app.presentation.editor
 
+import com.soundscape.app.presentation.haptics.rememberReorderHaptics
+
 import android.icu.text.PluralRules
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -126,14 +128,21 @@ private fun EditorDragHandle(title: String, index: Int, last: Int, enabled: Bool
     val rowHeight = with(LocalDensity.current) { 66.dp.toPx() }
     val up = stringResource(R.string.playlist_editor_move_up)
     val down = stringResource(R.string.playlist_editor_move_down)
-    val drag = if (enabled) Modifier.pointerInput(index, last, rowHeight) {
+    val haptics = rememberReorderHaptics()
+    val drag = if (enabled) Modifier.pointerInput(index, last, rowHeight, haptics) {
         var distance = 0f
-        detectDragGestures(onDragStart = { distance = 0f }, onDragEnd = {
-            val to = (index + (distance / rowHeight).roundToInt()).coerceIn(0, last)
+        fun target() = (index + (distance / rowHeight).roundToInt()).coerceIn(0, last)
+        detectDragGestures(onDragStart = {
+            distance = 0f
+            haptics.grab(index)
+        }, onDragEnd = {
+            val to = target()
+            haptics.release()
             if (to != index) latestMove.value(index, to)
-        }) { change, amount ->
+        }, onDragCancel = haptics::release) { change, amount ->
             change.consume()
             distance += amount.y
+            haptics.moveTo(target())
         }
     } else Modifier
     Box(Modifier.size(48.dp).then(drag).semantics {

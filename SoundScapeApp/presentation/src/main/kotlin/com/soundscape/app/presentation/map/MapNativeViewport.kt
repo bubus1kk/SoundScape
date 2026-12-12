@@ -36,14 +36,15 @@ internal fun MapNativeViewport(
 ) {
     var mapState by rememberSaveable { mutableStateOf<Bundle?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
-    var status by remember(attempt) { mutableStateOf(BaseMapStatus.Loading) }
     val colors = SoundScapeTheme.colors
     val markerColor = (if (layer == MapLayer.Own) colors.success else colors.primary).toArgb()
+    var status by remember(attempt, markerColor, colors.surfaceAlt, apiKey) { mutableStateOf(BaseMapStatus.Loading) }
     val tilesMissing = offline && (status == BaseMapStatus.Failed || apiKey.isEmpty())
     LaunchedEffect(status, offline) {
-        if (status == BaseMapStatus.Loading && offline) {
-            delay(OFFLINE_TILE_GRACE_MS)
+        if (status == BaseMapStatus.Loading) {
+            delay(if (offline) OFFLINE_TILE_GRACE_MS else ONLINE_TILE_GRACE_MS)
             status = BaseMapStatus.Failed
+            shakeDebug { "base map load timed out (offline=$offline)" }
         }
     }
     Box(modifier.background(colors.surfaceAlt), contentAlignment = Alignment.Center) {
@@ -90,3 +91,4 @@ private fun Modifier.mapZoomActions(zoom: MapZoomControls): Modifier {
 }
 
 private const val OFFLINE_TILE_GRACE_MS = 4_000L
+private const val ONLINE_TILE_GRACE_MS = 15_000L

@@ -1,5 +1,7 @@
 package com.soundscape.app.presentation.generation
 
+import com.soundscape.app.presentation.haptics.rememberReorderHaptics
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -110,7 +112,8 @@ private fun ColumnScope.GeneratorBody(
     val colors = SoundScapeTheme.colors
     val form = state.form
     val scroll = rememberScrollState()
-    val drag = remember(scroll) { JourneyDragState(scroll) }
+    val haptics = rememberReorderHaptics()
+    val drag = remember(scroll, haptics) { JourneyDragState(scroll, haptics) }
     Column(Modifier.weight(1f).onGloballyPositioned {
         drag.viewportTop = it.positionInRoot().y
         drag.viewportHeight = it.size.height

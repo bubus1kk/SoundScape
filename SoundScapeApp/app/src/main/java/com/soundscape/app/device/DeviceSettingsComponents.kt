@@ -58,7 +58,7 @@ internal fun DeviceGestureSection(
         DeviceFeatureRow(
             PresentationR.drawable.ic_vibrate, R.string.device_haptics,
             stringResource(R.string.device_haptics_hint), 81.dp, current.hapticsEnabled, enabled,
-        ) { value -> model.change { it.copy(hapticsEnabled = value) } }
+        ) { value -> model.setHaptics(value) }
     }
     if (sensorMissing) {
         Spacer(Modifier.height(8.dp))

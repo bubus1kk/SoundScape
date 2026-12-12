@@ -1,5 +1,7 @@
 package com.soundscape.app.playback
 
+import com.soundscape.app.presentation.haptics.rememberReorderHaptics
+
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -122,17 +124,27 @@ private fun QueueGrip(index: Int, first: Int, last: Int, move: (Int) -> Unit) {
     val latest by rememberUpdatedState(move)
     val up = stringResource(R.string.playback_move_up)
     val down = stringResource(R.string.playback_move_down)
+    val haptics = rememberReorderHaptics()
     val accessibility = buildList {
         if (index > first) add(CustomAccessibilityAction(up) { latest(index - 1); true })
         if (index < last) add(CustomAccessibilityAction(down) { latest(index + 1); true })
     }
     Box(Modifier.size(48.dp).semantics { customActions = accessibility }
-        .pointerInput(index, first, last, rowHeight) {
+        .pointerInput(index, first, last, rowHeight, haptics) {
             var delta = 0f
-            detectDragGestures(onDragStart = { delta = 0f }, onDragEnd = {
-                val target = (index + (delta / rowHeight).roundToInt()).coerceIn(first, last)
-                if (target != index) latest(target)
-            }) { change, amount -> change.consume(); delta += amount.y }
+            fun target() = (index + (delta / rowHeight).roundToInt()).coerceIn(first, last)
+            detectDragGestures(onDragStart = {
+                delta = 0f
+                haptics.grab(index)
+            }, onDragEnd = {
+                val destination = target()
+                haptics.release()
+                if (destination != index) latest(destination)
+            }, onDragCancel = haptics::release) { change, amount ->
+                change.consume()
+                delta += amount.y
+                haptics.moveTo(target())
+            }
         }, contentAlignment = Alignment.Center) {
         Icon(painterResource(Art.drawable.ic_grip_vertical), stringResource(R.string.full_player_reorder),
             Modifier.size(20.dp), SoundScapeTheme.colors.textMuted)

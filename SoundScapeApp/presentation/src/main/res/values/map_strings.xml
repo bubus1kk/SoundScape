@@ -33,7 +33,7 @@
     <string name="map_play">Слушать</string>
     <string name="map_track_duration">%1$d:%2$02d</string>
     <string name="map_random">Случайное место</string>
-    <string name="map_random_empty">В доступной выборке нет мест с подходящим треком.</string>
+    <string name="map_random_empty">В доступной выборке нет подходящих публичных мест.</string>
     <string name="map_random_failed">Не удалось загрузить места. Проверьте подключение и попробуйте ещё раз.</string>
     <string name="map_zoom_increase">Увеличить масштаб</string>
     <string name="map_zoom_decrease">Уменьшить масштаб</string>
@@ -59,6 +59,8 @@
     <string name="map_card_open">Открыть место</string>
     <string name="map_card_music">Связанная музыка</string>
     <string name="map_card_no_playlist">Публичного плейлиста пока нет.</string>
+    <string name="map_card_music_loading">Загружаем музыку…</string>
+    <string name="map_card_music_failed">Не удалось загрузить музыку.</string>
     <string name="map_card_playlist">Место связано с плейлистом. Просмотр пока недоступен.</string>
     <string name="map_permission_explain_message">Для поиска музыкальных мест рядом нужно определить твоё местоположение.</string>
     <string name="map_permission_explain_detail">Если откажешь, карта останется доступна для самостоятельного просмотра.</string>

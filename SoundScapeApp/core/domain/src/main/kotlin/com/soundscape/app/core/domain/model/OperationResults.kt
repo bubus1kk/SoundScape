@@ -9,4 +9,6 @@ sealed interface PlayTrackResult {
 }
 
 /** A randomly selected music place and one eligible linked track. */
-data class Discovery(val place: MapPlace, val track: Track)
+data class Discovery(val place: MapPlace, val track: Track?) {
+    init { require(track != null || (place.kind == MapPlaceKind.CITY && place.isEditorialCity)) }
+}

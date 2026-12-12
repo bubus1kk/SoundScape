@@ -11,6 +11,8 @@ import com.soundscape.app.core.domain.repository.LocalContentDrafts
 import com.soundscape.app.core.domain.repository.PlaylistReader
 import com.soundscape.app.core.domain.repository.ProfileSession
 import com.soundscape.app.offline.OfflineWork
+import com.soundscape.app.presentation.haptics.HapticEffect
+import com.soundscape.app.presentation.haptics.HapticFeedbackController
 import java.util.UUID
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
@@ -19,6 +21,10 @@ internal sealed interface EditorDeliveryResult {
     data class Failed(val draft: LocalContentDraft? = null, val conflict: Playlist? = null) : EditorDeliveryResult
     data class Queued(val draft: LocalContentDraft, val operation: SyncOperation) : EditorDeliveryResult
     data object Saved : EditorDeliveryResult
+}
+
+internal suspend fun EditorDeliveryResult.confirmSave(haptics: HapticFeedbackController) {
+    if (this is EditorDeliveryResult.Saved || this is EditorDeliveryResult.Queued) haptics.play(HapticEffect.Success)
 }
 
 internal class PlaylistEditorDelivery @Inject constructor(

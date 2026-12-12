@@ -8,6 +8,7 @@ import com.soundscape.app.core.domain.model.SocialState
 import com.soundscape.app.core.domain.model.SocialTarget
 import com.soundscape.app.core.domain.repository.ProfileSession
 import com.soundscape.app.core.domain.repository.SocialRepository
+import com.soundscape.app.presentation.haptics.HapticFeedbackController
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.util.UUID
 import javax.inject.Inject
@@ -30,6 +31,7 @@ internal data class HomeFavorite(
 internal class HomeFavoriteViewModel @Inject constructor(
     private val profile: ProfileSession,
     private val social: SocialRepository,
+    private val haptics: HapticFeedbackController = HapticFeedbackController.None,
 ) : ViewModel() {
     val account = profile.accountId
     val identity = profile.signInIdentity
@@ -67,6 +69,7 @@ internal class HomeFavoriteViewModel @Inject constructor(
                     HomeFavorite(key, previous)
                 }
             }
+            if (result is DomainResult.Success) haptics.confirmTrackFavorite(target, previous, desired, result.value)
         }
     }
 

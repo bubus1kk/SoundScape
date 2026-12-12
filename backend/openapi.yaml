@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: SoundScape — серверные HTTP-контракты
-  version: 1.5.2
+  version: 1.6.0
   description: |
     Контракт HTTP API SoundScape (Supabase/PostgreSQL/PostGIS/Auth/Storage/Edge). Спецификация включает локальные изменения BE-02. Доступность каждой операции в облаке зависит от применённых миграций и развёрнутых функций.
 
@@ -498,6 +498,24 @@ paths:
         '400': {$ref: '#/components/responses/RpcError'}
         '401': {$ref: '#/components/responses/RpcError'}
         '403': {$ref: '#/components/responses/RpcError'}
+        '429': {$ref: '#/components/responses/RpcError'}
+        '500': {$ref: '#/components/responses/RpcError'}
+  /rest/v1/rpc/get_discovery_candidates:
+    post:
+      tags: [Geography]
+      summary: Получить кандидатов для случайного поиска на карте
+      operationId: getDiscoveryCandidates
+      description: |
+        Гость и авторизованный пользователь получают одну публичную выборку. Опубликованный редакционный город доступен без плейлиста. Прочий опубликованный город должен иметь доступную редакционную подборку. Публичная отметка должна иметь связанный трек с верифицированным источником. Сначала возвращаются редакционные города, затем остальные кандидаты в стабильном порядке. Случайный выбор выполняет Android-клиент.
+        Передайте placeId для перепроверки сохранённого кандидата. Если место больше не соответствует правилам, items пуст. Приватные отметки исключаются для всех пользователей, включая владельца. Неопубликованные города исключаются.
+      security: [{PublishableKey: []}, {PublishableKey: [], UserJwt: []}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/DiscoveryCandidatesRequest'}}}}
+      responses:
+        '200': {description: Страница пригодных кандидатов, content: {application/json: {schema: {$ref: '#/components/schemas/DiscoveryCandidatesPage'}}}}
+        '400': {$ref: '#/components/responses/RpcError'}
+        '401': {$ref: '#/components/responses/RpcError'}
+        '403': {$ref: '#/components/responses/RpcError'}
+        '404': {$ref: '#/components/responses/RpcError'}
         '429': {$ref: '#/components/responses/RpcError'}
         '500': {$ref: '#/components/responses/RpcError'}
   /rest/v1/rpc/list_playlists:
@@ -1075,6 +1093,27 @@ components:
         offset: {type: integer, minimum: 0}
         hasMore: {type: boolean}
       required: [items, limit, offset, hasMore]
+    DiscoveryCandidate:
+      allOf:
+        - $ref: '#/components/schemas/PlaceSummary'
+        - type: object
+          properties:
+            isEditorialCity: {type: boolean, description: Город входит в публичный редакционный реестр.}
+            discoveryTrackIds:
+              type: array
+              nullable: true
+              maxItems: 12
+              description: До 12 треков отметки с верифицированными источниками в порядке позиции. Для города значение null.
+              items: {type: string, format: uuid}
+          required: [isEditorialCity, discoveryTrackIds]
+    DiscoveryCandidatesPage:
+      allOf:
+        - $ref: '#/components/schemas/PlacePage'
+        - type: object
+          properties:
+            items:
+              type: array
+              items: {$ref: '#/components/schemas/DiscoveryCandidate'}
     TrackView:
       type: object
       properties:
@@ -1307,6 +1346,13 @@ components:
         success: {type: boolean}
         id: {type: string, format: uuid}
       required: [success, id]
+    DiscoveryCandidatesRequest:
+      type: object
+      properties:
+        limit: {type: integer, minimum: 1, maximum: 100}
+        offset: {type: integer, minimum: 0}
+        placeId: {type: string, format: uuid, nullable: true, description: ID кандидата для перепроверки.}
+      required: [limit, offset]
     VisiblePlacesRequest:
       type: object
       properties:
