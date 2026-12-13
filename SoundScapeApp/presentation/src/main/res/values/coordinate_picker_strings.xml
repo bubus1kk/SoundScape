@@ -1,0 +1,24 @@
+<resources>
+    <string name="coordinate_picker_title">Выбор координат</string>
+    <string name="coordinate_picker_step">1 / 2</string>
+    <string name="coordinate_picker_locate">Моё местоположение</string>
+    <string name="coordinate_picker_selection">Выбранная точка</string>
+    <string name="coordinate_picker_latitude">ШИРОТА</string>
+    <string name="coordinate_picker_longitude">ДОЛГОТА</string>
+    <string name="coordinate_picker_continue">Продолжить</string>
+    <string name="coordinate_picker_loading">Загружаем карту</string>
+    <string name="coordinate_picker_failed">Карта недоступна</string>
+    <string name="coordinate_picker_failed_detail">Проверь подключение к интернету и попробуй ещё раз.</string>
+    <string name="coordinate_picker_loading_detail">Подготавливаем карту для выбора точки.</string>
+    <string name="coordinate_picker_location_loading">Определяем местоположение</string>
+    <string name="coordinate_picker_location_found">Точка найдена</string>
+    <string name="coordinate_picker_offline">Нет подключения к интернету</string>
+    <string name="coordinate_picker_location_settings">Геолокация отключена</string>
+    <string name="coordinate_picker_location_settings_detail">Можешь продолжить выбор вручную или добровольно включить доступ в настройках.</string>
+    <string name="coordinate_picker_open_settings">Открыть настройки</string>
+    <string name="coordinate_picker_manual">Продолжить вручную</string>
+    <string name="coordinate_picker_location_denied">Доступ к геолокации закрыт. Выберите точку вручную.</string>
+    <string name="coordinate_picker_location_unavailable">Местоположение недоступно. Выберите точку вручную.</string>
+    <string name="coordinate_picker_degrees">%1$.4f° %2$c</string>
+    <string name="coordinate_picker_empty">—</string>
+</resources>

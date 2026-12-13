@@ -25,6 +25,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
+import com.soundscape.app.BuildConfig
 import com.soundscape.app.core.domain.model.MapPlaceKind
 import com.soundscape.app.core.domain.model.MediaImageRequest
 import com.soundscape.app.core.domain.model.MediaObjectType
@@ -49,7 +50,9 @@ internal fun NavGraphBuilder.installMapRoutes(
     controller: NavHostController, offline: Flow<Boolean>?, mapTilerKey: String, playback: PlaybackViewModel?,
     imageLoader: ImageLoader?,
 ) {
-    composable(AppDestination.Map.route) { MapRoute(controller, offline, mapTilerKey, playback, imageLoader) }
+    composable(AppDestination.Map.route) {
+        MapRoute(controller, offline, mapTilerKey, playback, imageLoader)
+    }
     composable(MAP_PLACE_ROUTE, arguments = listOf(
         navArgument("placeId") { type = NavType.StringType },
         navArgument("targetKind") {
@@ -66,6 +69,7 @@ internal fun NavGraphBuilder.installMapRoutes(
         val kind = it.arguments?.getString("targetKind")?.let(MapPlaceKind::valueOf) ?: MapPlaceKind.CITY
         MapRoute(controller, offline, mapTilerKey, playback, imageLoader, placeId, musicOnly, kind)
     }
+    if (BuildConfig.DEBUG && playback != null) installCoordinatePicker(controller, mapTilerKey.trim(), offline)
 }
 
 @Composable
@@ -84,6 +88,7 @@ private fun MapRoute(
     val layout = currentHomeLayout()
     val discoveryPlayback = if (playback == null) null else hiltViewModel<DiscoveryPlayback>()
     val snackbar = remember { SnackbarHostState() }
+    val coordinatePicker = debugCoordinatePicker(controller, playback)
     val unavailable = stringResource(R.string.map_discovery_unavailable)
     LaunchedEffect(discoveryPlayback) {
         discoveryPlayback?.failures?.collect { snackbar.showSnackbar(unavailable) }
@@ -117,11 +122,19 @@ private fun MapRoute(
                 onSignIn = { controller.openProfileRoute(ProfileNavigation.SignIn) },
                 permissionDialogVisible = dialog,
                 openPlaylist = { controller.navigate(playlistViewerRoute(it, AppDestination.Map.route)) },
+                openCoordinatePicker = coordinatePicker,
             )
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
             }
         }
     }
+}
+
+private fun debugCoordinatePicker(
+    controller: NavHostController, playback: PlaybackViewModel?,
+): (() -> Unit)? {
+    if (!BuildConfig.DEBUG || playback == null) return null
+    return { controller.openCoordinatePicker() }
 }
 
 

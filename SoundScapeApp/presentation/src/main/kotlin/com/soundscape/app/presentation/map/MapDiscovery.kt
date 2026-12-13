@@ -5,6 +5,7 @@ import com.soundscape.app.core.domain.model.Discovery
 import com.soundscape.app.core.domain.model.DiscoveryPreferences
 import com.soundscape.app.core.domain.model.DomainError
 import com.soundscape.app.core.domain.model.DomainResult
+import com.soundscape.app.core.domain.model.GeoPoint
 import com.soundscape.app.core.domain.model.MapPlace
 import com.soundscape.app.core.domain.model.PageRequest
 import com.soundscape.app.core.domain.model.Track
@@ -15,10 +16,12 @@ import com.soundscape.app.core.domain.usecase.GetNearbyPlacesUseCase
 import com.soundscape.app.core.domain.usecase.ShakeDiscoveryUseCase
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlin.time.TimeSource
 
@@ -58,6 +61,8 @@ internal class MapDiscovery(
     val randomPlace = random.asStateFlow()
     private val nearbyState = MutableStateFlow<NearbyPlaces>(NearbyPlaces.Idle)
     val nearbyPlaces = nearbyState.asStateFlow()
+    private val nearbyFocus = Channel<GeoPoint>(Channel.CONFLATED)
+    val nearbyFocusRequests = nearbyFocus.receiveAsFlow()
     val discoveryPreferences = settings?.preferences
     private var nearbyJob: Job? = null
     private var randomJob: Job? = null
@@ -155,7 +160,10 @@ internal class MapDiscovery(
         showCard(null, null)
         nearbyState.value = NearbyPlaces.Loading
         nearbyJob = scope.launch {
-            val result = useCase(NEARBY_RADIUS_METERS, PageRequest(PAGE_SIZE, 0))
+            val result = useCase(NEARBY_RADIUS_METERS, PageRequest(PAGE_SIZE, 0)) { position ->
+                ensureActive()
+                nearbyFocus.trySend(position)
+            }
             ensureActive()
             nearbyState.value = when (result) {
                 is DomainResult.Success -> NearbyPlaces.Results(result.value.items, result.value.hasMore)
@@ -168,6 +176,7 @@ internal class MapDiscovery(
         nearbyJob?.cancel()
         nearbyJob = null
         nearbyState.value = NearbyPlaces.Idle
+        nearbyFocus.tryReceive()
     }
 
     internal fun cancelRandom() {

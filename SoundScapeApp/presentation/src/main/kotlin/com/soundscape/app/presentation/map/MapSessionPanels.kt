@@ -75,6 +75,14 @@ private fun MapActionSheet(
     }
 }
 
+internal fun openAccountMapPanel(
+    requested: MapPanel, model: MapViewModel, random: RandomPlace,
+    picker: (() -> Unit)?, account: MapAccount?, open: (MapPanel) -> Unit,
+) {
+    if (requested == MapPanel.AddPin && account != null && picker != null) picker()
+    else openMapPanel(requested, model, random, open)
+}
+
 internal fun openMapPanel(panel: MapPanel, model: MapViewModel, random: RandomPlace, open: (MapPanel) -> Unit) {
     if (panel == MapPanel.Random && random.busy) return
     model.discovery.cancelRandom()

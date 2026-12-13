@@ -1,6 +1,5 @@
 package com.soundscape.app.presentation.map
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -70,6 +68,7 @@ fun MapScreen(
     onSignIn: () -> Unit = {},
     layout: HomeLayout = HomeLayout.Portrait,
     artwork: @Composable (MapPlace, Modifier) -> Unit = { _, _ -> },
+    openCoordinatePicker: (() -> Unit)? = null,
 
 
 ) {
@@ -87,7 +86,7 @@ fun MapScreen(
             } else {
                 ConfiguredMap(apiKey.trim(), model, offline, accountModel, MapDeviceActions(
                     placeId, requestNearby, playTrack, permissionDialogVisible, requireMusicPlaylist, targetKind,
-                    openPlaylist, locationEnabled, onSignIn, layout, artwork,
+                    openPlaylist, locationEnabled, onSignIn, layout, artwork, openCoordinatePicker,
                 ))
             }
         }
@@ -163,21 +162,22 @@ private fun AccountMap(
     val retry = if (markerLayer == MapLayer.Own) own.retry else model::retry
     val modal = panel != null || actions.permissionDialogVisible ||
         (actions.layout == HomeLayout.Portrait && places.selected != null)
+    val openPanel = { requested: MapPanel ->
+        openAccountMapPanel(requested, model, random, actions.openCoordinatePicker, account) { panel = it }
+    }
     NearbyCancellation(model.discovery)
     MapViewportLayout(actions.layout, details = {
         MapWidePlace(places.selected, places.discoveryTrack, actions.playTrack, actions.openPlaylist, music) {
-            panel = MapPanel.AddPin
+            openPanel(MapPanel.AddPin)
         }
     }) { viewport ->
         MapNativeViewport(apiKey, model, viewport, offline, markerLayer, zoom, markers, focus, select) {
                 status, tilesMissing, retryTiles ->
-            RandomPlaceEffects(model.discovery, random, zoom, status)
+            MapDiscoveryCameraEffects(model.discovery, random, zoom, status)
             MapLoadingEffects(status, actions, model)
             val shakeBlock = mapShakeBlock(modal || places.selected != null, ownLayer, nearby, random, status)
             ShakeEffect(model.discovery, shakeBlock)
-            MapControls(layer, actions.layout == HomeLayout.Landscape, actions.requestNearby) {
-                openMapPanel(it, model, random) { panel = it }
-            }
+            MapControls(layer, actions.layout == HomeLayout.Landscape, actions.requestNearby, openPanel)
             if (!modal) MapContentOverlay(
                 status, places, nearby, random, actions, retry, model, offline, tilesMissing, markers.isEmpty(),
                 retryTiles,
@@ -256,6 +256,7 @@ private data class MapDeviceActions(
     val onSignIn: () -> Unit,
     val layout: HomeLayout,
     val artwork: @Composable (MapPlace, Modifier) -> Unit,
+    val openCoordinatePicker: (() -> Unit)?,
 )
 
 @Composable
@@ -356,27 +357,22 @@ internal fun BoxScope.MapAttribution() {
         shape = MaterialTheme.shapes.extraSmall,
         color = colors.surface,
     ) {
-        Column(Modifier.padding(horizontal = 4.dp, vertical = 2.dp)) {
-            Image(
-                painterResource(R.drawable.maptiler_logo),
-                stringResource(R.string.map_attribution_logo),
-                Modifier.clickable { uri.openUri("https://www.maptiler.com/") }
-                    .heightIn(min = 20.dp).width(64.dp),
+        Row(
+            Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                stringResource(R.string.map_attribution_provider),
+                Modifier.clickable { uri.openUri("https://www.maptiler.com/copyright/") },
+                style = label,
+                color = colors.text,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    stringResource(R.string.map_attribution_provider),
-                    Modifier.clickable { uri.openUri("https://www.maptiler.com/copyright/") },
-                    style = label,
-                    color = colors.text,
-                )
-                Text(
-                    stringResource(R.string.map_attribution_osm),
-                    Modifier.clickable { uri.openUri("https://www.openstreetmap.org/copyright") },
-                    style = label,
-                    color = colors.text,
-                )
-            }
+            Text(
+                stringResource(R.string.map_attribution_osm),
+                Modifier.clickable { uri.openUri("https://www.openstreetmap.org/copyright") },
+                style = label,
+                color = colors.text,
+            )
         }
     }
 }

@@ -26,12 +26,14 @@ import com.soundscape.app.core.domain.model.Track
 import com.soundscape.app.core.domain.model.TrackAvailability
 import com.soundscape.app.core.domain.repository.DiscoveryDeviceAccess
 import com.soundscape.app.core.domain.repository.DiscoverySettings
+import com.soundscape.app.core.domain.repository.LocationProvider
 import com.soundscape.app.core.domain.repository.MusicPlaceRepository
 import com.soundscape.app.core.domain.repository.RandomSource
 import com.soundscape.app.core.domain.repository.ShakeGestureSource
 import com.soundscape.app.core.domain.repository.VisiblePlacesCache
 import com.soundscape.app.core.domain.usecase.DiscoverRandomPlaceTrackUseCase
 import com.soundscape.app.core.domain.usecase.GetVisiblePlacesUseCase
+import com.soundscape.app.core.domain.usecase.GetNearbyPlacesUseCase
 import com.soundscape.app.core.domain.usecase.ObserveVisiblePlacesUseCase
 import com.soundscape.app.core.domain.usecase.RefreshVisiblePlacesUseCase
 import com.soundscape.app.core.domain.usecase.ShakeDiscoveryUseCase
@@ -56,6 +58,67 @@ import org.maplibre.android.maps.MapView
 
 class MapDiscoveryScreenTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test fun nearbyCentersOnTheFixWithoutShowingALoadingPanel() {
+        val source = DiscoveryFixture()
+        val position = source.places.last().coordinates
+        val store = ViewModelStore()
+        val model = compose.runOnUiThread { source.model(position).also { store.put("discovery", it) } }
+        try {
+            compose.setContent {
+                SoundScapeTheme {
+                    CompositionLocalProvider(LocalHapticFeedbackController provides HapticFeedbackController {}) {
+                        MapScreen(
+                            apiKey = "", model = model, offline = false, onSearch = {}, onProfile = {},
+                            requestNearby = model::loadNearby,
+                        )
+                    }
+                }
+            }
+            val map = requireNotNull(nativeMap())
+            compose.onNodeWithContentDescription(text(PresentationR.string.map_nearby)).performClick()
+            compose.waitUntil(10_000) {
+                compose.runOnUiThread {
+                    val camera = map.cameraPosition
+                    val target = camera.target
+                    target != null && kotlin.math.abs(target.latitude - position.latitude) < 0.01 &&
+                        kotlin.math.abs(target.longitude - position.longitude) < 0.01 && camera.zoom in 9.0..11.0
+                }
+            }
+            compose.onNodeWithText(text(PresentationR.string.map_nearby_close)).assertDoesNotExist()
+            source.nearbyResults.complete(Unit)
+            val empty = text(PresentationR.string.map_nearby_empty_title)
+            compose.waitUntil(10_000) { compose.onAllNodes(hasText(empty)).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText(empty).assertIsDisplayed()
+            compose.onNodeWithText(text(PresentationR.string.map_nearby_close)).assertDoesNotExist()
+        } finally {
+            compose.runOnUiThread { store.clear() }
+        }
+    }
+
+    @Test fun guestAddPinStillOpensTheSignInAction() {
+        val store = ViewModelStore()
+        val model = compose.runOnUiThread { DiscoveryFixture().model().also { store.put("discovery", it) } }
+        var signIns = 0
+        try {
+            compose.setContent {
+                SoundScapeTheme {
+                    CompositionLocalProvider(LocalHapticFeedbackController provides HapticFeedbackController {}) {
+                        MapScreen(
+                            apiKey = "", model = model, offline = false, onSearch = {}, onProfile = {},
+                            onSignIn = { signIns++ },
+                            openCoordinatePicker = { error("Guests must be offered the existing sign-in flow") },
+                        )
+                    }
+                }
+            }
+            compose.onNodeWithContentDescription(text(PresentationR.string.map_add_pin)).performClick()
+            compose.onNodeWithText(text(PresentationR.string.map_sign_in)).assertIsDisplayed().performClick()
+            compose.runOnIdle { assertEquals(1, signIns) }
+        } finally {
+            compose.runOnUiThread { store.clear() }
+        }
+    }
 
     @Test fun manualAndShakeFocusThePublicPlaceAndOpenItsCard() {
         val source = DiscoveryFixture()
@@ -107,7 +170,10 @@ class MapDiscoveryScreenTest {
 
     private fun nativeMap(): MapLibreMap? {
         var map: MapLibreMap? = null
-        compose.runOnUiThread { findMap(compose.activity.window.decorView)?.getMapAsync { map = it } }
+        compose.waitUntil(10_000) {
+            compose.runOnUiThread { findMap(compose.activity.window.decorView) != null }
+        }
+        compose.runOnUiThread { requireNotNull(findMap(compose.activity.window.decorView)).getMapAsync { map = it } }
         compose.waitUntil(10_000) { compose.runOnUiThread { map != null } }
         return map
     }
@@ -125,6 +191,7 @@ private class DiscoveryFixture : MusicPlaceRepository, VisiblePlacesCache, Shake
     DiscoverySettings {
     val places = listOf(place("Париж", 48.86, 2.35), place("Осло", 59.91, 10.75))
     val music = CompletableDeferred<Unit>()
+    val nearbyResults = CompletableDeferred<Unit>()
     val revalidations = AtomicInteger()
     val poolReads = AtomicInteger()
     override val events = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
@@ -134,7 +201,7 @@ private class DiscoveryFixture : MusicPlaceRepository, VisiblePlacesCache, Shake
     private val track = Track(UUID.randomUUID(), "Fixture track", "Fixture artist", 30.seconds,
         TrackAvailability.EXTERNAL_ONLY)
 
-    fun model(): MapViewModel {
+    fun model(position: GeoPoint? = null): MapViewModel {
         val random = object : RandomSource {
             private var next = 0
             override fun nextIndex(upperBoundExclusive: Int) =
@@ -143,6 +210,11 @@ private class DiscoveryFixture : MusicPlaceRepository, VisiblePlacesCache, Shake
         return MapViewModel(
             GetVisiblePlacesUseCase(this), ObserveVisiblePlacesUseCase(this), RefreshVisiblePlacesUseCase(this),
             shake = ShakeDiscoveryUseCase(DiscoverRandomPlaceTrackUseCase(this, random)),
+            nearby = position?.let {
+                GetNearbyPlacesUseCase(object : LocationProvider {
+                    override suspend fun currentLocation() = DomainResult.Success(it)
+                }, this)
+            },
             settings = this, motion = this, deviceAccess = this,
         )
     }
@@ -163,7 +235,10 @@ private class DiscoveryFixture : MusicPlaceRepository, VisiblePlacesCache, Shake
     override suspend fun getVisible(bounds: GeoBounds, page: PageRequest) = DomainResult.Success(Page(places, false))
     override fun observe(bounds: GeoBounds, page: PageRequest) = flowOf(CachedPageState<MapPlace>(null))
     override suspend fun refresh(bounds: GeoBounds, page: PageRequest) = DomainResult.Success(Unit)
-    override suspend fun getNearby(center: GeoPoint, radiusMeters: Int, page: PageRequest) = error("GPS was requested")
+    override suspend fun getNearby(center: GeoPoint, radiusMeters: Int, page: PageRequest): DomainResult<Page<MapPlace>> {
+        nearbyResults.await()
+        return DomainResult.Success(Page(emptyList(), false))
+    }
     override suspend fun update(preferences: DiscoveryPreferences) = error("Unexpected preferences change")
     override suspend fun setHapticsEnabled(enabled: Boolean) = error("Unexpected haptics change")
 }

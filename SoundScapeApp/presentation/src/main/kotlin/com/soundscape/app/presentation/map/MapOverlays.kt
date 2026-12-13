@@ -89,7 +89,7 @@ internal fun BoxScope.MapControls(
 }
 
 @Composable
-private fun MapTool(@DrawableRes icon: Int, description: Int, enabled: Boolean = true,
+internal fun MapTool(@DrawableRes icon: Int, description: Int, enabled: Boolean = true,
                     accent: Boolean = false, compact: Boolean = false, action: () -> Unit) {
     val colors = SoundScapeTheme.colors
     Surface(

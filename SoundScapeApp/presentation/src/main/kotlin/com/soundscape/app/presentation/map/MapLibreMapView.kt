@@ -19,6 +19,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.soundscape.app.core.domain.model.GeoBounds
 import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTheme
 import com.soundscape.app.core.domain.model.MapPlace
+import com.soundscape.app.core.domain.model.GeoPoint
 import java.util.UUID
 import kotlin.coroutines.resume
 import kotlin.math.pow
@@ -49,6 +50,7 @@ internal fun MapLibreMapView(
     markerColor: Int,
     zoom: MapZoomControls,
     modifier: Modifier = Modifier,
+    pickerStart: GeoPoint? = null,
 ) {
     val owner = LocalLifecycleOwner.current
     val currentCallbacks = rememberUpdatedState(callbacks)
@@ -64,7 +66,7 @@ internal fun MapLibreMapView(
                 .attributionEnabled(false)
                 .rotateGesturesEnabled(false)
                 .tiltGesturesEnabled(false)
-                .camera(initialMapCamera)
+                .camera(initialCamera(pickerStart, callbacks.pickerCenter != null))
             val view = MapView(context, options)
             val binding = MapViewLifecycle(view, owner, markerColor, selectedColor, zoom) { currentCallbacks.value }
             view.tag = binding
@@ -113,6 +115,21 @@ internal class MapZoomControls {
         if (target != start) current.animateCamera(CameraUpdateFactory.zoomTo(target), ZOOM_DURATION_MS)
     }
 
+    fun centerOn(point: GeoPoint) {
+        map?.animateCamera(CameraUpdateFactory.newLatLngZoom(
+            LatLng(point.latitude, point.longitude), PICKER_ZOOM,
+        ), ZOOM_DURATION_MS)
+    }
+
+    fun centerOnNearby(point: GeoPoint) {
+        val current = map ?: return
+        val zoom = current.cameraPosition.zoom.coerceIn(NEARBY_MIN_ZOOM, NEARBY_MAX_ZOOM)
+            .coerceIn(current.minZoomLevel, current.maxZoomLevel)
+        current.animateCamera(CameraUpdateFactory.newLatLngZoom(
+            LatLng(point.latitude, point.longitude), zoom,
+        ), ZOOM_DURATION_MS)
+    }
+
     suspend fun flyTo(place: MapPlace): Boolean {
         val current = map ?: return false
         val start = current.cameraPosition
@@ -143,6 +160,8 @@ internal class MapZoomControls {
 
     private companion object {
         const val ZOOM_DURATION_MS = 250
+        const val NEARBY_MIN_ZOOM = 9.0
+        const val NEARBY_MAX_ZOOM = 11.0
         const val FLIGHT_ZOOM_OUT_MS = 250
         const val FLIGHT_PAN_MS = 500
         const val FLIGHT_ZOOM_IN_MS = 400
@@ -178,9 +197,17 @@ internal data class NativeMapCallbacks(
     val cameraMoving: () -> Unit,
     val viewportReady: (GeoBounds?) -> Unit,
     val select: (UUID?) -> Unit,
+    val pickerCenter: ((GeoPoint?) -> Unit)? = null,
+    val pickerGesture: () -> Unit = {},
 )
 
 private val initialMapCamera = CameraPosition.Builder().target(LatLng(48.8566, 2.3522)).zoom(4.0).build()
+private const val PICKER_ZOOM = 14.0
+private fun initialCamera(point: GeoPoint?, picker: Boolean): CameraPosition {
+    if (!picker) return initialMapCamera
+    val target = point?.let { LatLng(it.latitude, it.longitude) } ?: requireNotNull(initialMapCamera.target)
+    return CameraPosition.Builder().target(target).zoom(PICKER_ZOOM).build()
+}
 
 private fun mapStyle(apiKey: String, backgroundColor: Int): Style.Builder {
     if (apiKey.isBlank()) {
@@ -245,9 +272,13 @@ private class MapViewLifecycle(
     }
     private val cameraIdle = MapLibreMap.OnCameraIdleListener {
         saveState()
+        reportPickerCenter()
         if (!zoom.isFlightOverview) reportViewport()
     }
-    private val cameraMoving = MapLibreMap.OnCameraMoveStartedListener { callbacks().cameraMoving() }
+    private val cameraMoving = MapLibreMap.OnCameraMoveStartedListener { reason ->
+        callbacks().cameraMoving()
+        if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) callbacks().pickerGesture()
+    }
     private val mapLoaded = MapView.OnDidFinishLoadingMapListener { callbacks().baseLoaded() }
     private val mapFailed = MapView.OnDidFailLoadingMapListener { callbacks().baseFailed() }
     private val click = MapLibreMap.OnMapClickListener { coordinate ->
@@ -270,11 +301,13 @@ private class MapViewLifecycle(
                 ready.addOnMapClickListener(click)
                 ready.setStyle(style) { loaded ->
                     if (!lifecycle.released) {
-                        markers = MapMarkers(loaded, view.context, markerColor, selectedColor).also {
-                            it.update(places)
-                            it.select(selected)
-                        }
-                        reportViewport()
+                        if (callbacks().pickerCenter == null) {
+                            markers = MapMarkers(loaded, view.context, markerColor, selectedColor).also {
+                                it.update(places)
+                                it.select(selected)
+                            }
+                            reportViewport()
+                        } else reportPickerCenter()
                     }
                 }
             }
@@ -318,6 +351,12 @@ private class MapViewLifecycle(
 
     private fun saveState() {
         if (map != null) callbacks().saveState(Bundle().also(view::onSaveInstanceState))
+    }
+
+    private fun reportPickerCenter() {
+        val report = callbacks().pickerCenter ?: return
+        val target = map?.cameraPosition?.target
+        report(target?.let { coordinatePickerPoint(it.latitude, it.longitude) })
     }
 
     fun setPlaces(places: List<MapPlace>, selected: MapPlace?) {

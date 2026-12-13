@@ -22,7 +22,7 @@ internal enum class DiscoveryNotice(
     LocationDisabled(R.string.map_location_notice_title, R.string.map_location_disabled_description,
         R.drawable.ic_locate_off),
     NearbyEmpty(R.string.map_nearby_empty_title, R.string.map_nearby_empty_description,
-        R.drawable.ic_map_pin_off, top = 130),
+        R.drawable.ic_map_pin_off, top = 64),
     RandomFailed(R.string.map_random_failed_title, R.string.map_random_failed_description, R.drawable.ic_alert),
     RandomEmpty(R.string.map_random, R.string.map_random_empty, R.drawable.ic_map_pin_off),
     PlaceUnavailable(R.string.map_title, R.string.map_discovery_unavailable, R.drawable.ic_alert),
@@ -49,7 +49,7 @@ internal fun discoveryNotice(
     }
 }
 
-/** Only an active Nearby panel blocks Shake. Informational banners have no dismiss action. */
+/** A pending search or active results panel blocks Shake. */
 internal val NearbyPlaces.blocksShake: Boolean
     get() = this != NearbyPlaces.Idle && discoveryNotice(this, RandomPlace.Idle) { true } == null
 
@@ -59,5 +59,6 @@ internal fun BoxScope.MapDiscoveryNotice(notice: DiscoveryNotice) {
         notice.title, notice.icon,
         Modifier.align(Alignment.TopStart).padding(start = 12.dp, end = 72.dp, top = notice.top.dp),
         notice.description,
+        compact = notice == DiscoveryNotice.NearbyEmpty,
     )
 }

@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -116,18 +115,17 @@ internal fun BoxScope.NearbyPanel(
     close: () -> Unit,
     select: (UUID) -> Unit,
 ) {
+    if (nearby == NearbyPlaces.Loading || nearby == NearbyPlaces.Idle) return
     Surface(Modifier.align(Alignment.BottomStart).fillMaxWidth(NEARBY_PANEL_WIDTH).heightIn(max = 180.dp)) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(8.dp)) {
             TextButton(onClick = close) { Text(stringResource(R.string.map_nearby_close)) }
             when (nearby) {
-                NearbyPlaces.Loading -> CircularProgressIndicator()
                 is NearbyPlaces.Results -> {
-                    if (nearby.places.isEmpty()) Text(stringResource(R.string.map_nearby_empty))
                     nearby.places.forEach { place -> TextButton({ select(place.id) }) { Text(place.title) } }
                     if (nearby.hasMore) Text(stringResource(R.string.map_nearby_limited))
                 }
                 is NearbyPlaces.Failed -> MapMessage(stringResource(nearby.error.nearbyMessage()), retry)
-                NearbyPlaces.Idle -> Unit
+                NearbyPlaces.Loading, NearbyPlaces.Idle -> Unit
             }
         }
     }
@@ -141,13 +139,16 @@ private fun DomainError.nearbyMessage() = when (this) {
 }
 
 @Composable
-internal fun RandomPlaceEffects(
+internal fun MapDiscoveryCameraEffects(
     model: MapDiscovery,
     random: RandomPlace,
     zoom: MapZoomControls,
     status: BaseMapStatus,
 ) {
     DisposableEffect(model) { onDispose(model::cancelRandom) }
+    LaunchedEffect(model, zoom, status) {
+        if (status == BaseMapStatus.Ready) model.nearbyFocusRequests.collect(zoom::centerOnNearby)
+    }
     val latestStatus = rememberUpdatedState(status)
     LaunchedEffect(random == RandomPlace.Loading) {
         if (random == RandomPlace.Loading) model.trace("UiFeedbackShown")

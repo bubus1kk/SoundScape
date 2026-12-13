@@ -5,7 +5,6 @@
     <string name="map_retry">Повторить</string>
     <string name="map_search_unavailable">Поиск по карте недоступен</string>
     <string name="map_open_profile">Мой профиль</string>
-    <string name="map_attribution_logo">MapTiler</string>
     <string name="map_attribution_provider">© MapTiler</string>
     <string name="map_attribution_osm">© OpenStreetMap contributors</string>
     <string name="map_tiles_offline">Картографическая подложка не сохранена</string>
@@ -21,7 +20,6 @@
     <string name="map_globe_unavailable">Глобус недоступен</string>
     <string name="map_nearby">Места рядом</string>
     <string name="map_nearby_close">Вернуться к карте</string>
-    <string name="map_nearby_empty">В радиусе 5 км нет доступных музыкальных мест.</string>
     <string name="map_nearby_limited">Показаны ближайшие 100 мест.</string>
     <string name="map_nearby_permission">Разрешение на геолокацию не выдано.</string>
     <string name="map_nearby_location">Координаты недоступны. Проверьте геолокацию и сервисы Google Play.</string>
@@ -77,7 +75,7 @@
     <string name="map_location_notice_description">Не удалось определить ваше местоположение. Попробуйте ещё раз</string>
     <string name="map_location_disabled_description">Геолокация выключена. Включите её в настройках Android и попробуйте ещё раз.</string>
     <string name="map_nearby_empty_title">Поблизости ничего не найдено</string>
-    <string name="map_nearby_empty_description">В этом районе пока нет музыкальных мест. Продолжите исследование карты</string>
+    <string name="map_nearby_empty_description">В этом районе пока нет музыкальных мест.</string>
     <string name="map_random_failed_title">Не удалось открыть случайное место</string>
     <string name="map_random_failed_description">Попробуйте ещё раз</string>
     <string name="map_layer_requires_sign_in">Чтобы открыть свои отметки, войди в аккаунт.</string>

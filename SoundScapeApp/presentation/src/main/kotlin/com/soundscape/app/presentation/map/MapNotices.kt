@@ -110,6 +110,7 @@ internal fun OfflineMapPlaceholder() {
 @Composable
 internal fun MapNotice(
     message: Int, @DrawableRes icon: Int, modifier: Modifier, description: Int? = null,
+    compact: Boolean = false,
 ) {
     val spacing = SoundScapeTheme.spacing
     val colors = SoundScapeTheme.colors
@@ -118,12 +119,15 @@ internal fun MapNotice(
         color = colors.surface, shape = MaterialTheme.shapes.medium,
     ) {
         Row(
-            Modifier.heightIn(min = if (description == null) 0.dp else 75.dp).padding(spacing.space12),
+            Modifier.heightIn(min = if (description == null || compact) 0.dp else 75.dp).padding(spacing.space12),
             horizontalArrangement = Arrangement.spacedBy(spacing.space8),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(painterResource(icon), null, Modifier.size(spacing.space20), tint = colors.primary)
-            Column {
+            Column(
+                modifier = if (description == null) Modifier else Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(if (compact) spacing.space4 else 0.dp),
+            ) {
                 Text(
                     stringResource(message), style = MaterialTheme.typography.labelMedium, color = colors.text,
                     fontWeight = if (description == null) FontWeight.Normal else FontWeight.SemiBold,
