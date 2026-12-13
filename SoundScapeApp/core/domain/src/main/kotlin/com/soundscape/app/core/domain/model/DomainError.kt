@@ -31,6 +31,12 @@ sealed interface DomainError {
     data object Unauthenticated : DomainError
     /** The credentials did not authenticate the user. */
     data object InvalidCredentials : DomainError
+
+    /** The submitted credentials require an email confirmation before a password grant can succeed. */
+    data object EmailNotConfirmed : DomainError
+
+    /** Credentials were accepted, but their profile could not be established. */
+    data object SignInProfileUnavailable : DomainError
     /** The user is authenticated but lacks permission for the requested action. */
     data object Forbidden : DomainError
     /** The requested resource could not be found in the caller's access context. */

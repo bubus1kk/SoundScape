@@ -11,7 +11,6 @@ import com.soundscape.app.core.domain.model.UserProfile
 import com.soundscape.app.core.domain.model.profileNameError
 import com.soundscape.app.core.domain.repository.ProfileRepository
 import com.soundscape.app.core.domain.repository.ProfileSession
-import com.soundscape.app.core.domain.usecase.SignInUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.util.UUID
 import javax.inject.Inject
@@ -63,16 +62,12 @@ class ProfileViewModel @Inject constructor(
     private val mutablePublic = MutableStateFlow<ProfileLoad<PublicProfile>>(ProfileLoad.Loading)
     private val mutableMaterial = MutableStateFlow<ProfileLoad<ProfileMaterial>>(ProfileLoad.Loading)
     private val mutableEditor = MutableStateFlow<ProfileEditorState?>(null)
-    private val mutableSignIn = MutableStateFlow<DomainResult<UserProfile>?>(null)
-    private val mutableSigningIn = MutableStateFlow(false)
     private var saveJob: Job? = null
 
     val own = mutableOwn.asStateFlow()
     val public = mutablePublic.asStateFlow()
     val material = mutableMaterial.asStateFlow()
     val editor = mutableEditor.asStateFlow()
-    val signInResult = mutableSignIn.asStateFlow()
-    val signingIn = mutableSigningIn.asStateFlow()
 
     init {
         viewModelScope.launch {
@@ -223,19 +218,6 @@ class ProfileViewModel @Inject constructor(
         viewModelScope.launch {
             session.signOut()
             onComplete()
-        }
-    }
-
-    fun signIn(email: String, password: String) {
-        if (mutableSigningIn.value) return
-        mutableSigningIn.value = true
-        mutableSignIn.value = null
-        viewModelScope.launch {
-            try {
-                mutableSignIn.value = SignInUseCase(session)(email.trim(), password)
-            } finally {
-                mutableSigningIn.value = false
-            }
         }
     }
 

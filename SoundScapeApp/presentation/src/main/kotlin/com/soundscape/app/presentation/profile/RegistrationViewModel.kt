@@ -37,7 +37,7 @@ data class RegistrationState(
     override fun toString() = "RegistrationState($phase)"
 }
 
-class PendingConfirmation(val email: String, val sentAt: Long) {
+class PendingConfirmation(val email: String, val sentAt: Long? = null) {
     val route = "profile/confirm-email"
 }
 

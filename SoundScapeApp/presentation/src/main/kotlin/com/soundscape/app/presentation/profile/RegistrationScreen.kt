@@ -123,18 +123,23 @@ private val LoadingBackground = Color(0xFFA5B5CE)
 @Composable
 private fun RegistrationSubmit(form: RegistrationState, submit: () -> Unit) {
     if (form.phase == RegistrationPhase.Submitting) {
-        Button(
-            onClick = {}, enabled = false,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-            shape = MaterialTheme.shapes.medium,
-            colors = ButtonDefaults.buttonColors(
-                disabledContainerColor = LoadingBackground, disabledContentColor = Color.White,
-            ),
-        ) { Text(stringResource(R.string.registration_loading)) }
+        AccountLoadingButton(stringResource(R.string.registration_loading))
     } else {
         SoundScapeButton(stringResource(R.string.registration_submit), submit,
             Modifier.fillMaxWidth(), enabled = !form.locked)
     }
+}
+
+@Composable
+internal fun AccountLoadingButton(label: String) {
+    Button(
+        onClick = {}, enabled = false,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        shape = MaterialTheme.shapes.medium,
+        colors = ButtonDefaults.buttonColors(
+            disabledContainerColor = LoadingBackground, disabledContentColor = Color.White,
+        ),
+    ) { Text(label) }
 }
 
 @Composable
@@ -189,7 +194,7 @@ private fun RegistrationFailure() {
 }
 
 @Composable
-private fun VisibilityButton(visible: Boolean, toggle: () -> Unit) {
+internal fun VisibilityButton(visible: Boolean, toggle: () -> Unit) {
     IconButton(toggle) {
         val icon = if (visible) R.drawable.ic_ss25_eye_off else R.drawable.ic_ss25_eye
         val label = if (visible) R.string.registration_hide else R.string.registration_show

@@ -24,7 +24,10 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.composable
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
-import com.soundscape.app.core.domain.model.DomainResult
+import com.soundscape.app.presentation.profile.EmailConfirmation
+import com.soundscape.app.presentation.profile.SignInActions
+import com.soundscape.app.presentation.profile.SignInPhase
+import com.soundscape.app.presentation.profile.SignInViewModel
 import com.soundscape.app.presentation.R
 import com.soundscape.app.presentation.profile.PersonalProfileActions
 import com.soundscape.app.presentation.profile.PersonalProfileScreen
@@ -46,6 +49,7 @@ internal object ProfileNavigation {
     const val Confirm = "profile/confirm-email"
     const val Register = "profile/register"
     const val SignIn = "profile/sign-in"
+    const val Recovery = "profile/recovery"
     const val Section = "profile/section/{section}"
 
     fun public(id: UUID) = "profile/public/$id"
@@ -110,7 +114,7 @@ internal fun NavGraphBuilder.installProfileRoutes(
             back()
         }
     }
-    installAccountRoutes(controller, back)
+    installAccountRoutes(controller)
     composable(ProfileNavigation.Section) { entry ->
         val name = entry.arguments?.getString("section")
         val section = ProfileSection.entries.firstOrNull { it.name == name }
@@ -159,15 +163,20 @@ private fun EditProfileRoute(imageLoader: ImageLoader?, back: () -> Unit, signIn
     }
 }
 
-private fun NavGraphBuilder.installAccountRoutes(controller: NavHostController, back: () -> Unit) {
-    composable(ProfileNavigation.SignIn) {
-        ProfileSignInRoute(back) { controller.openProfileRoute(ProfileNavigation.Register) }
+internal fun NavGraphBuilder.installAccountRoutes(
+    controller: NavHostController,
+    signIn: @Composable (NavBackStackEntry) -> SignInViewModel = { hiltViewModel(it) },
+    registration: @Composable (NavBackStackEntry) -> RegistrationViewModel = { hiltViewModel(it) },
+) {
+    composable(ProfileNavigation.SignIn) { entry ->
+        ProfileSignInRoute(controller, signIn(entry))
     }
-    installRegistrationRoutes(controller) { hiltViewModel(it) }
+    installRegistrationRoutes(controller, { signIn(it).confirmation }, registration)
 }
 
 internal fun NavGraphBuilder.installRegistrationRoutes(
     controller: NavHostController,
+    signInConfirmation: (@Composable (NavBackStackEntry) -> EmailConfirmation)? = null,
     registration: @Composable (NavBackStackEntry) -> RegistrationViewModel,
 ) {
     composable(ProfileNavigation.Register) { entry ->
@@ -181,15 +190,25 @@ internal fun NavGraphBuilder.installRegistrationRoutes(
         }
     }
     composable(ProfileNavigation.Confirm) { entry ->
-        val parent = remember(entry) { controller.getBackStackEntry(ProfileNavigation.Register) }
-        val model = registration(parent)
-        EmailConfirmationScreen(model.confirmation) { destination ->
-            if (controller.currentDestination?.route == ProfileNavigation.Confirm) {
-                model.confirmation.clear()
-                when (destination) {
-                    ConfirmationExit.Edit -> controller.popBackStack()
-                    ConfirmationExit.Login -> controller.popBackStack(ProfileNavigation.SignIn, false)
-                    ConfirmationExit.Finished -> controller.popBackStack(ProfileNavigation.SignIn, true)
+        val parent = remember(entry) { controller.previousBackStackEntry }
+        val confirmation = when (parent?.destination?.route) {
+            ProfileNavigation.Register -> registration(parent).confirmation
+            ProfileNavigation.SignIn -> signInConfirmation?.invoke(parent)
+            else -> null
+        }
+        if (confirmation == null) {
+            LaunchedEffect(entry) {
+                if (controller.currentBackStackEntry == entry) controller.popBackStack()
+            }
+        } else {
+            EmailConfirmationScreen(confirmation) { destination ->
+                if (controller.currentBackStackEntry == entry) {
+                    confirmation.clear()
+                    when (destination) {
+                        ConfirmationExit.Edit -> controller.popBackStack()
+                        ConfirmationExit.Login -> controller.popBackStack(ProfileNavigation.SignIn, false)
+                        ConfirmationExit.Finished -> controller.popBackStack(ProfileNavigation.SignIn, true)
+                    }
                 }
             }
         }
@@ -197,12 +216,43 @@ internal fun NavGraphBuilder.installRegistrationRoutes(
 }
 
 @Composable
-private fun ProfileSignInRoute(back: () -> Unit, register: (() -> Unit)?) {
-    val model: ProfileViewModel = hiltViewModel()
-    val result by model.signInResult.collectAsStateWithLifecycle()
-    val loading by model.signingIn.collectAsStateWithLifecycle()
-    LaunchedEffect(result) {
-        if (result is DomainResult.Success) back()
+private fun ProfileSignInRoute(controller: NavHostController, model: SignInViewModel) {
+    val form by model.state.collectAsStateWithLifecycle()
+    val exit = {
+        if (controller.currentDestination?.route == ProfileNavigation.SignIn) {
+            model.clear()
+            controller.popBackStack()
+        }
+        Unit
     }
-    ProfileSignInScreen(back, model::signIn, loading, (result as? DomainResult.Failure)?.error, register)
+    LaunchedEffect(form.phase) {
+        if (form.phase == SignInPhase.SignedIn) exit()
+    }
+    ProfileSignInScreen(form, SignInActions(
+        back = exit,
+        editEmail = model::editEmail,
+        editPassword = model::editPassword,
+        togglePassword = model::togglePassword,
+        submit = model::submit,
+        register = {
+            if (controller.currentDestination?.route == ProfileNavigation.SignIn) {
+                model.clear()
+                controller.openProfileRoute(ProfileNavigation.Register)
+            }
+        },
+        confirm = {
+            if (controller.currentDestination?.route == ProfileNavigation.SignIn && model.prepareConfirmation()) {
+                controller.openProfileRoute(ProfileNavigation.Confirm)
+            }
+        },
+        recover = {
+            if (controller.graph.findNode(ProfileNavigation.Recovery) == null) {
+                model.showRecoveryNotice(true)
+            } else {
+                model.clear()
+                controller.openProfileRoute(ProfileNavigation.Recovery)
+            }
+        },
+        dismissRecovery = { model.showRecoveryNotice(false) },
+    ))
 }

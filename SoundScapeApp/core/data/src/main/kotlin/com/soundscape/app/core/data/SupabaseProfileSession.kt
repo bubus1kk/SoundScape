@@ -42,6 +42,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
@@ -85,8 +87,26 @@ class SupabaseProfileSession @Inject constructor(
 
     override suspend fun signIn(email: String, password: String): DomainResult<UserProfile> {
         val ticket = storage.startSignIn()
-        return remote.execute({ api.get().signIn(PasswordGrant(email, password)) }, ::toSession).flatMap { tokens ->
-            storage.completeSignIn(ticket, tokens).flatMap { readUser(it, checkAuth = false) }
+        return remote.execute({ api.get().signIn(PasswordGrant(email, password)) }) { response ->
+            require(response.user.email?.equals(email, ignoreCase = true) != false)
+            toSession(response)
+        }.flatMap { tokens -> finishPasswordSignIn(ticket, tokens) }
+    }
+
+    private suspend fun finishPasswordSignIn(ticket: Any, tokens: StoredSession): DomainResult<UserProfile> {
+        val credential = SessionCredential(tokens.access)
+        val profile = remote.execute({ profileApi.get().own(JsonObject(emptyMap()), credential) }) {
+            it.toProfile(tokens.id) to AccountRole.valueOf(it.role)
+        }
+        return when (profile) {
+            is DomainResult.Success -> {
+                val (user, role) = profile.value
+                storage.completePasswordSignIn(ticket, tokens, role).map { user }
+            }
+            is DomainResult.Failure -> when (profile.error) {
+                DomainError.Network, DomainError.Timeout, is DomainError.RateLimited -> profile
+                else -> DomainResult.Failure(DomainError.SignInProfileUnavailable)
+            }
         }
     }
 
@@ -167,6 +187,21 @@ class SessionState internal constructor(private val store: SessionStorage) {
             install(session, AccountSession.Guest)
             DomainResult.Success(session)
         }
+
+    internal suspend fun completePasswordSignIn(
+        ticket: Any, tokens: StoredSession, role: AccountRole,
+    ): DomainResult<Unit> = mutex.withLock {
+        currentCoroutineContext().ensureActive()
+        if (transition !== ticket) return@withLock unauthenticated()
+        withContext(NonCancellable + Dispatchers.IO) {
+            if (runCatching { store.write(tokens) }.isFailure) {
+                DomainResult.Failure(DomainError.Unexpected)
+            } else {
+                publish(BoundSession(tokens, role = role), AccountSession.Guest)
+                DomainResult.Success(Unit)
+            }
+        }
+    }
 
     internal suspend fun updateRole(session: BoundSession, role: AccountRole): DomainResult<Unit> = mutex.withLock {
         val active = matching(session) ?: return@withLock unauthenticated()
@@ -319,9 +354,10 @@ private fun DomainResult<*>.isTransportFailure(): Boolean =
     this is DomainResult.Failure && (error == DomainError.Network || error == DomainError.Timeout)
 
 internal fun toSession(tokens: AuthTokens): StoredSession {
-    require(tokens.access.isNotBlank() && tokens.refresh.isNotBlank() && tokens.expiresIn > 0)
+    val now = nowSeconds()
+    require(tokens.access.isNotBlank() && tokens.refresh.isNotBlank() && tokens.expiresIn in 1..Long.MAX_VALUE - now)
     return StoredSession(
-        tokens.user.id.toUuid(), tokens.access, tokens.refresh, nowSeconds() + tokens.expiresIn,
+        tokens.user.id.toUuid(), tokens.access, tokens.refresh, now + tokens.expiresIn,
     )
 }
 

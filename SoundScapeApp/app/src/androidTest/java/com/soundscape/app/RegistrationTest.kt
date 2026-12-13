@@ -13,7 +13,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.soundscape.app.navigation.ProfileNavigation
-import com.soundscape.app.navigation.installRegistrationRoutes
+import com.soundscape.app.navigation.installAccountRoutes
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.performTextClearance
 import com.soundscape.app.core.domain.model.DomainResult
@@ -21,6 +21,10 @@ import com.soundscape.app.core.network.ProfileApi
 import com.soundscape.app.presentation.profile.ConfirmationPhase
 import com.soundscape.app.presentation.profile.EmailConfirmationScreen
 import com.soundscape.app.presentation.profile.ProfileSignInScreen
+import com.soundscape.app.presentation.profile.SignInActions
+import com.soundscape.app.presentation.profile.SignInPhase
+import com.soundscape.app.presentation.profile.SignInState
+import com.soundscape.app.presentation.profile.SignInViewModel
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -40,6 +44,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.isDisplayed
@@ -101,17 +106,21 @@ class RegistrationTest {
     private val args = InstrumentationRegistry.getArguments()
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private lateinit var model: RegistrationViewModel
+    private lateinit var signInModel: SignInViewModel
     private lateinit var account: RemoteAccountRepository
     private val accepted = mutableListOf<PendingConfirmation>()
     private lateinit var mailbox: OkHttpClient
     private lateinit var reopen: () -> RemoteAccountRepository
     private val stage = mutableStateOf("register")
     private var exits = 0
+    private var signInOpened = false
 
     @After fun close() {
         if (::model.isInitialized) compose.runOnIdle {
             model.confirmation.clear()
             model.clearForm()
+            signInModel.confirmation.clear()
+            signInModel.clear()
         }
         if (::model.isInitialized) server.shutdown()
     }
@@ -148,6 +157,7 @@ class RegistrationTest {
         }
         account = reopen()
         model = RegistrationViewModel(account)
+        signInModel = SignInViewModel(account)
         compose.setContent {
             val mode = if (dark) SoundScapeMode.Dark else SoundScapeMode.Light
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale)) {
@@ -353,17 +363,18 @@ class RegistrationTest {
                     if (account.session.value is AccountSession.Active) {
                         check(controller.previousBackStackEntry == null)
                         stage.value = "done"
-                    } else {
+                    } else if (!signInOpened) {
+                        signInOpened = true
                         controller.navigate(ProfileNavigation.SignIn)
+                    } else {
+                        stage.value = "guest"
                     }
                 }
             }
-            composable(ProfileNavigation.SignIn) {
-                ProfileSignInScreen({}, { _, _ -> error("Unexpected") }, false, null) {
-                    controller.navigate(ProfileNavigation.Register)
-                }
-            }
-            installRegistrationRoutes(controller) { model }
+            installAccountRoutes(
+                controller, signIn = { signInModel },
+                registration = { model },
+            )
         }
     }
 
@@ -415,24 +426,174 @@ class RegistrationTest {
         }
     }
 
+    @Test fun localPasswordSignInAfterWrongPassword() {
+        val bridge = args.getString("ss25LocalCertificate")
+        assumeNotNull(bridge)
+        assumeFalse(File(context.noBackupFilesDir, "soundscape-session").exists())
+        stage.value = "login"
+        open(bridge = bridge)
+        val email = "android-${UUID.randomUUID()}@example.test"
+        val password = UUID.randomUUID().toString()
+        val enrolled = runBlocking {
+            assertTrue(account.register(email, password) is DomainResult.Success)
+            val proof = EmailVerificationProof.Code(email, delivery(email))
+            assertTrue(account.verifyEmail(EmailVerificationPurpose.SIGN_UP, proof) is DomainResult.Success)
+            val id = (account.session.value as AccountSession.Active).userId
+            account.logout()
+            id
+        }
+        enterSignIn(email, "wrong")
+        compose.waitUntil(15000) { displays("Проверь email и пароль.") }
+        capture("ss24-invalid-credentials-local")
+        assertEquals(AccountSession.Guest, account.session.value)
+        enterSignIn(email, password)
+        compose.waitUntil(15000) { stage.value == "done" }
+        assertEquals(enrolled, (account.session.value as AccountSession.Active).userId)
+        if (args.getString("ss26Restart") == "prepare") return
+        runBlocking {
+            val restored = reopen()
+            assertEquals(enrolled, (restored.currentUser() as DomainResult.Success).value?.id)
+            restored.logout()
+            assertEquals(AccountSession.Guest, restored.session.value)
+        }
+    }
+
+    @Test fun localUnconfirmedPasswordSignInReturnsThroughConfirmation() {
+        val bridge = args.getString("ss25LocalCertificate")
+        assumeNotNull(bridge)
+        assumeFalse(File(context.noBackupFilesDir, "soundscape-session").exists())
+        stage.value = "login"
+        open(bridge = bridge)
+        val email = "android-${UUID.randomUUID()}@example.test"
+        val password = UUID.randomUUID().toString()
+        runBlocking { assertTrue(account.register(email, password) is DomainResult.Success) }
+        val originalCode = delivery(email)
+        enterSignIn(email, password)
+        compose.waitUntil(15000) { displays("Перейти к подтверждению") }
+        capture("ss24-email-not-confirmed-local")
+        assertEquals(AccountSession.Guest, account.session.value)
+        compose.onNodeWithText("Перейти к подтверждению").performScrollTo().performClick()
+        compose.waitUntil(15000) { signInModel.confirmation.state.value.email == email }
+        val otp = compose.onNodeWithTag("Otp")
+        otp.performScrollTo().assertIsDisplayed()
+        assertTrue(delivery(email) == originalCode)
+        otp.performClick().performTextReplacement(originalCode)
+        compose.waitUntil(10000) { signInModel.confirmation.state.value.ready }
+        compose.onNodeWithText("Подтвердить").performScrollTo().assertIsEnabled()
+            .performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitUntil(15000) { stage.value == "done" }
+        assertTrue(account.session.value is AccountSession.Active)
+        runBlocking { account.logout() }
+    }
+
+    @Test fun passwordFormValidationRecoveryRegistrationAndGuest() {
+        stage.value = "login"
+        open()
+        capture("ss24-main")
+        compose.onNodeWithText("Войти").performScrollTo().performClick()
+        compose.onNodeWithText("Укажи адрес электронной почты").assertIsDisplayed()
+        compose.onNodeWithTag("SignInEmail").performTextReplacement("incorrect-address")
+        compose.onNodeWithText("Войти").performScrollTo().performClick()
+        compose.onNodeWithText("Введи корректный адрес электронной почты").assertIsDisplayed()
+        capture("ss24-invalid-fields")
+        compose.onNodeWithTag("SignInPassword").performTextInput(" x ")
+        compose.onNodeWithContentDescription("Показать пароль").performClick()
+        compose.onNodeWithContentDescription("Скрыть пароль").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Скрыть пароль").performClick()
+        compose.onNodeWithText("Забыли пароль?").performScrollTo().performClick()
+        compose.onNodeWithText("Восстановление пароля в приложении пока недоступно.").assertIsDisplayed()
+        compose.onNodeWithText("Понятно").performClick()
+        compose.onNodeWithText("Зарегистрироваться").performScrollTo().performClick()
+        compose.waitUntil(5000) { displays("Создать аккаунт") }
+        compose.onNodeWithContentDescription("Назад").performClick()
+        compose.onNodeWithText("Продолжить без аккаунта").performScrollTo().performClick()
+        compose.waitUntil(5000) { stage.value == "guest" }
+        assertEquals(0, server.requestCount)
+        assertEquals(AccountSession.Guest, account.session.value)
+    }
+
+    @Test fun passwordScreenStatePreviews() {
+        if (args.getString("ss25") != "1") return
+        val form = mutableStateOf(SignInState(email = "demo@example.test", password = "synthetic"))
+        compose.setContent {
+            SoundScapeTheme {
+                Box(Modifier.background(SoundScapeTheme.colors.surface).systemBarsPadding()) {
+                    ProfileSignInScreen(form.value, snapshotActions())
+                }
+            }
+        }
+        val states = mapOf(
+            "loading" to SignInPhase.SigningIn,
+            "invalid-credentials" to SignInPhase.InvalidCredentials,
+            "offline" to SignInPhase.Offline,
+            "expired" to SignInPhase.Expired,
+            "revoked" to SignInPhase.Revoked,
+            "email-not-confirmed" to SignInPhase.EmailNotConfirmed,
+        )
+        for ((name, phase) in states) {
+            compose.runOnIdle { form.value = form.value.copy(phase = phase) }
+            capture("ss24-$name")
+        }
+    }
+
+    @Test fun passwordScreenLongEmailLargeTypeAndKeyboard() {
+        stage.value = "login"
+        open(scale = 1.5f, dark = true)
+        val email = compose.onNodeWithTag("SignInEmail")
+        email.performScrollTo().performClick().performTextInput(
+            "very.long.address.for.registration.qa@example.test",
+        )
+        capture("ss24-large-dark")
+        if (args.getString("ss25") == "1") {
+            val window = compose.activity.window
+            compose.runOnIdle { window.insetsController?.show(WindowInsets.Type.ime()) }
+            compose.waitUntil(10000) { window.decorView.rootWindowInsets.isVisible(WindowInsets.Type.ime()) }
+            val file = File(context.getExternalFilesDir("ss25"), "ss24-keyboard.png")
+            val display = checkNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
+            file.outputStream().use { check(display.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+        }
+        compose.onNodeWithText("Войти").performScrollTo().assertIsDisplayed()
+    }
+
+    private fun snapshotActions() = SignInActions({}, {}, {}, {}, {}, {}, {}, {}, {})
+
+    private fun enterSignIn(email: String, password: String) {
+        compose.onNodeWithTag("SignInEmail").performTextReplacement(email)
+        compose.onNodeWithTag("SignInPassword").performTextReplacement(password)
+        compose.onNodeWithText("Войти").performScrollTo().performClick()
+    }
+
+    private fun displays(text: String) = compose.onNodeWithText(text).isDisplayed()
+
     @Test fun localRestoreAfterRestart() {
         val bridge = args.getString("ss25LocalCertificate")
         assumeNotNull(bridge)
         org.junit.Assume.assumeTrue(args.getString("ss26Restart") == "restore")
+        stage.value = "restore"
         open(bridge = bridge)
-        runBlocking {
+        val email = "android-${UUID.randomUUID()}@example.test"
+        val password = UUID.randomUUID().toString()
+        val secondId = runBlocking {
             val owner = checkNotNull((account.currentUser() as? DomainResult.Success)?.value)
             assertTrue(account.session.value is AccountSession.Active)
             account.logout()
             assertEquals(AccountSession.Guest, account.session.value)
-            val email = "android-${UUID.randomUUID()}@example.test"
-            assertTrue(account.register(email, UUID.randomUUID().toString()) is DomainResult.Success)
+            assertTrue(account.register(email, password) is DomainResult.Success)
             assertEquals(AccountSession.Guest, account.session.value)
             val proof = EmailVerificationProof.Code(email, delivery(email))
             assertTrue(account.verifyEmail(EmailVerificationPurpose.SIGN_UP, proof) is DomainResult.Success)
             val second = checkNotNull((account.currentUser() as? DomainResult.Success)?.value)
             assertTrue(second.id != owner.id)
-            assertEquals(second.id, (account.session.value as AccountSession.Active).userId)
+            account.logout()
+            assertEquals(AccountSession.Guest, account.session.value)
+            second.id
+        }
+        compose.runOnIdle { stage.value = "login" }
+        enterSignIn(email, password)
+        compose.waitUntil(15000) { stage.value == "done" }
+        assertEquals(secondId, (account.session.value as AccountSession.Active).userId)
+        runBlocking {
+            assertEquals(secondId, (account.currentUser() as DomainResult.Success).value?.id)
             account.logout()
             assertEquals(AccountSession.Guest, account.session.value)
         }

@@ -119,6 +119,82 @@ class NetworkDataContractTest {
         }
     }
 
+    @Test fun `password grant sends exact password and publishes only a validated profile`() = runTest {
+        Fixture().use { f ->
+            f.server.enqueue(json(f.tokens(OTHER, "access-b", "refresh-b")))
+            f.server.enqueue(json(f.profile(OTHER)))
+            val result = f.account.signIn("second@example.test", " x ")
+            assertEquals(OTHER, (result as DomainResult.Success).value.id)
+            val grant = f.request()
+            assertEquals("POST", grant.method)
+            assertEquals("/auth/v1/token?grant_type=password", grant.path)
+            assertEquals("sb_publishable_fixture", grant.getHeader("apikey"))
+            assertNull(grant.getHeader("Authorization"))
+            assertEquals("""{"email":"second@example.test","password":" x "}""", grant.body.readUtf8())
+            assertEquals("Bearer access-b", f.request().getHeader("Authorization"))
+            assertEquals(AccountSession.Active(OTHER), f.account.session.value)
+            assertEquals(OTHER, f.memory.session?.id)
+        }
+    }
+
+    @Test fun `password grant failures leave guest state and preserve typed errors`() = runTest {
+        Fixture(guest = true).use { f ->
+            val failures = listOf(
+                json("""{"error_code":"invalid_credentials"}""", 400) to DomainError.InvalidCredentials,
+                json("""{"error_code":"email_not_confirmed"}""", 400) to DomainError.EmailNotConfirmed,
+                json("{}", 429).setHeader("Retry-After", "90") to DomainError.RateLimited(90.seconds),
+                json("{}", 503) to DomainError.Server,
+                json("""{"access_token":"unexpected"}""") to DomainError.Unexpected,
+            )
+            for ((response, error) in failures) {
+                f.server.enqueue(response)
+                assertEquals(error, (f.account.signIn("a@example.test", "x") as DomainResult.Failure).error)
+                assertEquals(AccountSession.Guest, f.account.session.value)
+                assertNull(f.memory.session)
+            }
+            assertEquals(failures.size, f.server.requestCount)
+        }
+    }
+
+    @Test fun `wrong profile identity cannot install new credentials`() = runTest {
+        Fixture().use { f ->
+            f.server.enqueue(json(f.tokens(OTHER, "access-b", "refresh-b")))
+            f.server.enqueue(json(f.profile(OWNER)))
+            val result = f.account.signIn("second@example.test", "x")
+            assertEquals(DomainResult.Failure(DomainError.SignInProfileUnavailable), result)
+            assertEquals(AccountSession.Active(OWNER), f.account.session.value)
+            assertEquals(OWNER, f.memory.session?.id)
+        }
+    }
+
+    @Test fun `logout while sign-in reads a profile invalidates the password grant`() = runTest {
+        Fixture(guest = true).use { f ->
+            val release = CountDownLatch(1)
+            f.server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                    "/auth/v1/token?grant_type=password" -> json(f.tokens(OTHER, "access-b", "refresh-b"))
+                    "/rest/v1/rpc/get_my_profile" -> {
+                        release.await(5, SECONDS)
+                        json(f.profile(OTHER))
+                    }
+                    else -> json("{}", 500)
+                }
+            }
+            val pending = async { f.account.signIn("second@example.test", "x") }
+            try {
+                assertEquals("/auth/v1/token?grant_type=password", f.request().path)
+                assertEquals("/rest/v1/rpc/get_my_profile", f.request().path)
+                assertEquals(AccountSession.Guest, f.account.session.value)
+                assertEquals(DomainResult.Success(Unit), f.account.logout())
+            } finally {
+                release.countDown()
+            }
+            assertEquals(DomainResult.Failure(DomainError.Unauthenticated), pending.await())
+            assertEquals(AccountSession.Guest, f.account.session.value)
+            assertNull(f.memory.session)
+        }
+    }
+
     @Test fun `late authorization rejection does not retry a mutation as another account`() = runTest {
         Fixture().use { f ->
             val release = CountDownLatch(1)

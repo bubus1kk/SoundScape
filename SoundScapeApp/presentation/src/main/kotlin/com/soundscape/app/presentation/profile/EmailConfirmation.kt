@@ -53,7 +53,7 @@ class EmailConfirmation internal constructor(
     fun begin(pending: PendingConfirmation) {
         clear()
         mutable.value = ConfirmationState(email = pending.email)
-        countdown(pending.sentAt + COOLDOWN)
+        pending.sentAt?.let { countdown(it + COOLDOWN) }
     }
 
     private fun countdown(until: Long) {
@@ -153,6 +153,7 @@ class EmailConfirmation internal constructor(
         timer?.cancel()
         request?.cancel()
         verified = null
+        deadline = 0L
         mutable.value = ConfirmationState()
     }
 }
