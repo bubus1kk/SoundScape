@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -24,15 +23,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -246,40 +242,6 @@ private fun nameError(error: DomainError?): Int? = when {
     error is DomainError.Validation && error.reason == "required" -> R.string.profile_name_required
     error is DomainError.Validation && error.reason == "max_40" -> R.string.profile_name_too_long
     else -> null
-}
-
-@Composable
-fun ProfileSignInScreen(back: () -> Unit, signIn: (String, String) -> Unit, loading: Boolean, error: DomainError?) {
-    var email by rememberSaveable { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    val spacing = SoundScapeTheme.spacing
-    Column(Modifier.fillMaxSize().imePadding()) {
-        ProfileHeader(R.string.profile_sign_in, back)
-        Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(spacing.space16),
-            verticalArrangement = Arrangement.spacedBy(spacing.space12),
-        ) {
-            SoundScapeTextField(
-                email, { email = it }, stringResource(R.string.profile_email), Modifier.fillMaxWidth(),
-                singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                enabled = !loading,
-            )
-            SoundScapeTextField(
-                password, { password = it }, stringResource(R.string.profile_password), Modifier.fillMaxWidth(),
-                singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                visualTransformation = PasswordVisualTransformation(), enabled = !loading,
-            )
-            if (error != null) {
-                ProfileStatus(
-                    if (error == DomainError.InvalidCredentials || error is DomainError.Validation)
-                        R.string.profile_sign_in_invalid else R.string.profile_sign_in_failed,
-                    danger = true,
-                )
-            }
-            SoundScapeButton(stringResource(R.string.profile_sign_in), { signIn(email, password) },
-                Modifier.fillMaxWidth(), loading = loading)
-        }
-    }
 }
 
 @Preview(locale = "ru", showBackground = true)

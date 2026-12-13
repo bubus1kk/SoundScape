@@ -67,6 +67,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import kotlin.time.Duration.Companion.seconds
 import org.junit.Test
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
@@ -115,6 +116,82 @@ class NetworkDataContractTest {
             assertEquals(DomainResult.Failure(DomainError.Unauthenticated), pending.await())
             assertNull(f.memory.session)
             assertEquals(2, f.server.requestCount)
+        }
+    }
+
+    @Test fun `password grant sends exact password and publishes only a validated profile`() = runTest {
+        Fixture().use { f ->
+            f.server.enqueue(json(f.tokens(OTHER, "access-b", "refresh-b")))
+            f.server.enqueue(json(f.profile(OTHER)))
+            val result = f.account.signIn("second@example.test", " x ")
+            assertEquals(OTHER, (result as DomainResult.Success).value.id)
+            val grant = f.request()
+            assertEquals("POST", grant.method)
+            assertEquals("/auth/v1/token?grant_type=password", grant.path)
+            assertEquals("sb_publishable_fixture", grant.getHeader("apikey"))
+            assertNull(grant.getHeader("Authorization"))
+            assertEquals("""{"email":"second@example.test","password":" x "}""", grant.body.readUtf8())
+            assertEquals("Bearer access-b", f.request().getHeader("Authorization"))
+            assertEquals(AccountSession.Active(OTHER), f.account.session.value)
+            assertEquals(OTHER, f.memory.session?.id)
+        }
+    }
+
+    @Test fun `password grant failures leave guest state and preserve typed errors`() = runTest {
+        Fixture(guest = true).use { f ->
+            val failures = listOf(
+                json("""{"error_code":"invalid_credentials"}""", 400) to DomainError.InvalidCredentials,
+                json("""{"error_code":"email_not_confirmed"}""", 400) to DomainError.EmailNotConfirmed,
+                json("{}", 429).setHeader("Retry-After", "90") to DomainError.RateLimited(90.seconds),
+                json("{}", 503) to DomainError.Server,
+                json("""{"access_token":"unexpected"}""") to DomainError.Unexpected,
+            )
+            for ((response, error) in failures) {
+                f.server.enqueue(response)
+                assertEquals(error, (f.account.signIn("a@example.test", "x") as DomainResult.Failure).error)
+                assertEquals(AccountSession.Guest, f.account.session.value)
+                assertNull(f.memory.session)
+            }
+            assertEquals(failures.size, f.server.requestCount)
+        }
+    }
+
+    @Test fun `wrong profile identity cannot install new credentials`() = runTest {
+        Fixture().use { f ->
+            f.server.enqueue(json(f.tokens(OTHER, "access-b", "refresh-b")))
+            f.server.enqueue(json(f.profile(OWNER)))
+            val result = f.account.signIn("second@example.test", "x")
+            assertEquals(DomainResult.Failure(DomainError.SignInProfileUnavailable), result)
+            assertEquals(AccountSession.Active(OWNER), f.account.session.value)
+            assertEquals(OWNER, f.memory.session?.id)
+        }
+    }
+
+    @Test fun `logout while sign-in reads a profile invalidates the password grant`() = runTest {
+        Fixture(guest = true).use { f ->
+            val release = CountDownLatch(1)
+            f.server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                    "/auth/v1/token?grant_type=password" -> json(f.tokens(OTHER, "access-b", "refresh-b"))
+                    "/rest/v1/rpc/get_my_profile" -> {
+                        release.await(5, SECONDS)
+                        json(f.profile(OTHER))
+                    }
+                    else -> json("{}", 500)
+                }
+            }
+            val pending = async { f.account.signIn("second@example.test", "x") }
+            try {
+                assertEquals("/auth/v1/token?grant_type=password", f.request().path)
+                assertEquals("/rest/v1/rpc/get_my_profile", f.request().path)
+                assertEquals(AccountSession.Guest, f.account.session.value)
+                assertEquals(DomainResult.Success(Unit), f.account.logout())
+            } finally {
+                release.countDown()
+            }
+            assertEquals(DomainResult.Failure(DomainError.Unauthenticated), pending.await())
+            assertEquals(AccountSession.Guest, f.account.session.value)
+            assertNull(f.memory.session)
         }
     }
 
@@ -238,6 +315,55 @@ class NetworkDataContractTest {
         }
     }
 
+    @Test fun signupFailuresKeepGuestSession() = runTest {
+        Fixture(guest = true).use { f ->
+            val cases = listOf(
+                json("""{"error_code":"weak_password"}""", 422) to DomainError.Validation("password", "weak_password"),
+                json("""{"error_code":"user_already_exists"}""", 422) to DomainError.Unexpected,
+                json("{}", 429).setHeader("Retry-After", "12") to DomainError.RateLimited(12.seconds),
+                json("{}", 503) to DomainError.Server,
+                json("{}") to DomainError.Unexpected,
+            )
+            for ((response, error) in cases) {
+                f.server.enqueue(response)
+                assertEquals(DomainResult.Failure(error), f.account.register("test@example.test", "synthetic"))
+                assertEquals(AccountSession.Guest, f.account.session.value)
+            }
+        }
+    }
+
+    @Test fun signupCodeAndResendUsePublicRequests() = runTest {
+        Fixture(guest = true).use { f ->
+            val email = "test@example.test"
+            f.server.enqueue(json("{}"))
+            assertEquals(DomainResult.Success(Unit), f.account.resendSignup(email))
+            val resend = f.request()
+            assertEquals("/auth/v1/resend", resend.path)
+            assertNull(resend.getHeader("Authorization"))
+            assertEquals("""{"email":"$email","type":"signup"}""", resend.body.readUtf8())
+            val proof = EmailVerificationProof.Code(email, "012345")
+            val purpose = EmailVerificationPurpose.SIGN_UP
+            f.server.enqueue(json("""{"error_code":"otp_expired"}""").setResponseCode(403))
+            assertTrue((f.account.verifyEmail(purpose, proof) as DomainResult.Failure).error is DomainError.Validation)
+            val verify = f.request()
+            assertNull(verify.getHeader("Authorization"))
+            assertEquals("""{"type":"email","email":"$email","token":"012345"}""", verify.body.readUtf8())
+            for (bad in listOf("{}", f.tokens(OWNER, "", "refresh"), f.tokens(OWNER, "access", ""))) {
+                f.server.enqueue(json(bad))
+                assertTrue(f.account.verifyEmail(purpose, proof) is DomainResult.Failure)
+                assertEquals(AccountSession.Guest, f.account.session.value)
+            }
+            val valid = f.tokens(OWNER, "access", "refresh").replace(
+                """"user":{""", """"user":{"email":"$email",""",
+            )
+            f.server.enqueue(json(valid.replace(email, "other@example.test")))
+            assertTrue(f.account.verifyEmail(purpose, proof) is DomainResult.Failure)
+            assertEquals(AccountSession.Guest, f.account.session.value)
+            f.server.enqueue(json(valid))
+            assertEquals(DomainResult.Success(AccountSession.Active(OWNER)), f.account.verifyEmail(purpose, proof))
+        }
+    }
+
     @Test fun `email challenge signup and password recovery use distinct safe request bodies`() = runTest {
         Fixture(guest = true).use { f ->
             f.server.enqueue(json("""{"id":"$OWNER"}"""))
@@ -246,28 +372,104 @@ class NetworkDataContractTest {
             val signup = f.request()
             assertEquals("/auth/v1/signup", signup.path)
             assertNull(signup.getHeader("Authorization"))
+            assertEquals("POST", signup.method)
+            assertEquals("""{"email":"test@example.test","password":"synthetic"}""", signup.body.readUtf8())
+            f.server.enqueue(json("""{"id":"$OWNER","access_token":"unexpected"}"""))
+            assertTrue(f.account.register("test@example.test", "synthetic") is DomainResult.Failure)
+            f.request()
+            assertTrue(f.account.session.value is AccountSession.Guest)
             f.server.enqueue(MockResponse().setResponseCode(204))
             assertEquals(DomainResult.Success(Unit), f.account.recover("test@example.test"))
             val recover = f.request()
             assertEquals("/auth/v1/recover", recover.path)
             assertEquals("""{"email":"test@example.test"}""", recover.body.readUtf8())
 
-            f.server.enqueue(json(f.tokens(OWNER, "recovery-token", "rotating-refresh")))
             val result = f.account.verifyEmail(
                 EmailVerificationPurpose.RECOVERY, EmailVerificationProof.LinkHash("otp"),
             )
-            assertEquals(DomainResult.Success(AccountSession.Active(OWNER)), result)
+            assertTrue(result is DomainResult.Failure)
+            assertEquals(AccountSession.Guest, f.account.session.value)
+            assertEquals(3, f.server.requestCount)
+        }
+    }
+
+    @Test fun recoveryRequestsUseOnlyTheTemporaryCredentialAndKeepTheOrdinaryAccount() = runTest {
+        Fixture().use { f ->
+            f.session.restore()
+            val email = "other@example.test"
+            val original = f.memory.session
+            val recovery = f.recovery.open(email)
+            val tokens = f.tokens(ITEM, "recovery-token", "rotating-refresh").replace(
+                """"user":{""", """"user":{"email":"$email",""",
+            )
+            f.server.enqueue(json("{}"))
+            assertEquals(DomainResult.Success(Unit), recovery.sendCode())
+            val recover = f.request()
+            assertEquals("/auth/v1/recover", recover.path)
+            assertNull(recover.getHeader("Authorization"))
+            assertEquals("""{"email":"$email"}""", recover.body.readUtf8())
+            f.server.enqueue(json("{}", 429).setHeader("Retry-After", "90"))
+            assertEquals(DomainResult.Failure(DomainError.RateLimited(90.seconds)), recovery.sendCode())
+            assertEquals("/auth/v1/recover", f.request().path)
+            f.server.enqueue(json("""{"error_code":"otp_expired"}""", 403))
+            assertTrue(recovery.verify("012345") is DomainResult.Failure)
+            f.request()
+            f.server.enqueue(json(tokens.replace(email, "different@example.test")))
+            assertTrue(recovery.verify("012345") is DomainResult.Failure)
+            f.request()
+            f.server.enqueue(json(tokens))
+            assertEquals(DomainResult.Success(Unit), recovery.verify("012345"))
             val verify = f.request()
             assertEquals("/auth/v1/verify", verify.path)
-            assertEquals("""{"type":"recovery","token_hash":"otp"}""", verify.body.readUtf8())
+            assertNull(verify.getHeader("Authorization"))
+            assertEquals("""{"type":"recovery","email":"$email","token":"012345"}""", verify.body.readUtf8())
+            assertEquals(AccountSession.Active(OWNER), f.account.session.value)
+            assertTrue(f.memory.session === original)
+            assertEquals("access-a", f.session.currentAccessToken())
 
-            f.server.enqueue(json("""{"id":"$OWNER"}"""))
-            assertEquals(DomainResult.Success(Unit), f.account.changePassword("new-synthetic"))
+            f.server.enqueue(json("""{"error_code":"same_password"}""", 422))
+            assertEquals(DomainResult.Failure(DomainError.Validation("password", "same_password")),
+                recovery.changePassword("new-synthetic"))
+            f.request()
+            f.server.enqueue(json("""{"id":"$ITEM"}"""))
+            f.server.enqueue(json("{}", 503))
+            assertEquals(DomainResult.Success(Unit), recovery.changePassword("new-synthetic"))
             val password = f.request()
             assertEquals("PUT", password.method)
             assertEquals("/auth/v1/user", password.path)
             assertEquals("Bearer recovery-token", password.getHeader("Authorization"))
+            assertEquals("""{"password":"new-synthetic"}""", password.body.readUtf8())
+            val logout = f.request()
+            assertEquals("POST", logout.method)
+            assertEquals("/auth/v1/logout?scope=local", logout.path)
+            assertEquals("Bearer recovery-token", logout.getHeader("Authorization"))
+            assertTrue(recovery.invalidated.value)
+            assertTrue(recovery.changePassword("new-synthetic") is DomainResult.Failure)
+            assertTrue(f.memory.session === original)
+            assertEquals(AccountSession.Active(OWNER), f.account.session.value)
             assertFalse(f.messages.any { "recovery-token" in it || "new-synthetic" in it })
+        }
+    }
+
+    @Test fun cancelledRecoveryRevokesLateVerificationAndDoesNotInstallCredentials() = runTest {
+        Fixture(guest = true).use { f ->
+            val email = "other@example.test"
+            val recovery = f.recovery.open(email)
+            val tokens = f.tokens(ITEM, "late-recovery", "late-refresh").replace(
+                """"user":{""", """"user":{"email":"$email",""",
+            )
+            f.server.enqueue(json(tokens).setBodyDelay(300, java.util.concurrent.TimeUnit.MILLISECONDS))
+            f.server.enqueue(MockResponse().setResponseCode(204))
+            val verify = async { recovery.verify("012345") }
+            assertEquals("/auth/v1/verify", f.request().path)
+            recovery.close()
+            assertTrue(verify.await() is DomainResult.Failure)
+            val logout = f.request()
+            assertEquals("/auth/v1/logout?scope=local", logout.path)
+            assertEquals("Bearer late-recovery", logout.getHeader("Authorization"))
+            assertEquals(AccountSession.Guest, f.account.session.value)
+            assertNull(f.memory.session)
+            assertNull(f.session.currentAccessToken())
         }
     }
 
@@ -441,6 +643,7 @@ class NetworkDataContractTest {
         private val authorization = SessionAuthorization(authApi, remote, state)
         val session = SupabaseProfileSession(authApi, api(ProfileApi::class.java), remote, state, authorization)
         val account = RemoteAccountRepository(authApi, remote, session, jsonParser, authorization)
+        val recovery = SupabasePasswordRecovery(authApi, remote, state)
         val diary = RemoteMusicDiary(api(DiaryApi::class.java), session, remote)
         val shares = RemoteShares(api(ShareApi::class.java), session, remote)
 

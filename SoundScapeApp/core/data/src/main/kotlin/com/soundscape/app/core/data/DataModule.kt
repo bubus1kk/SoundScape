@@ -10,6 +10,7 @@ import com.soundscape.app.core.domain.repository.TrackSearchCache
 import com.soundscape.app.core.domain.repository.PlaylistLibrary
 import com.soundscape.app.core.domain.repository.PlaylistReader
 import com.soundscape.app.core.domain.repository.AccountRepository
+import com.soundscape.app.core.domain.usecase.PasswordRecovery
 import com.soundscape.app.core.domain.repository.AuthRepository
 import com.soundscape.app.core.domain.repository.PlaylistGenerator
 import com.soundscape.app.core.domain.repository.PlaylistRepository
@@ -63,6 +64,7 @@ abstract class AccountDataModule {
 
     /** Exposes the full account lifecycle while sharing the existing profile session. */
     @Binds abstract fun account(repository: RemoteAccountRepository): AccountRepository
+    @Binds abstract fun passwordRecovery(repository: SupabasePasswordRecovery): PasswordRecovery
     @Binds abstract fun auth(session: SupabaseProfileSession): AuthRepository
     @Binds abstract fun profileRepository(repository: RemoteProfileRepository): ProfileRepository
     @Binds abstract fun session(session: SupabaseProfileSession): ProfileSession
