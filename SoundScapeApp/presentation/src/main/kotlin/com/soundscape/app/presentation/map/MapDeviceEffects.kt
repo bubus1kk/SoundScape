@@ -190,13 +190,15 @@ internal suspend fun finishCameraFlight(status: BaseMapStatus, fly: suspend () -
 @Composable
 internal fun MapDialogs(
     places: MapPlacesState, play: ((Track) -> Unit)?, openPlaylist: ((UUID) -> Unit)?,
-    artwork: @Composable (MapPlace, Modifier) -> Unit, music: DiscoveryMusic?, close: () -> Unit,
+    artwork: @Composable (MapPlace, Modifier) -> Unit, music: DiscoveryMusic?,
+    editPin: ((UUID) -> Unit)?, close: () -> Unit,
 ) {
     places.selected?.let { place ->
         val playlist = place.playlistId
         val open = if (playlist != null && place.kind == MapPlaceKind.CITY && openPlaylist != null) {
             { openPlaylist(playlist) }
         } else null
-        MapPlaceCard(place, places.discoveryTrack, play, open, artwork, close, music)
+        val edit = editPin?.takeIf { place.kind == MapPlaceKind.PIN }?.let { { it(place.id) } }
+        MapPlaceCard(place, places.discoveryTrack, play, open, artwork, close, music, edit)
     }
 }

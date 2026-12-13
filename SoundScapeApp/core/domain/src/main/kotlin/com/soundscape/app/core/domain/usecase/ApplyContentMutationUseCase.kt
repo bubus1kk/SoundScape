@@ -4,6 +4,7 @@ import com.soundscape.app.core.domain.model.DiaryInput
 import com.soundscape.app.core.domain.model.DomainResult
 import com.soundscape.app.core.domain.model.invalid
 import com.soundscape.app.core.domain.model.JourneyInput
+import com.soundscape.app.core.domain.model.LocalContentInput
 import com.soundscape.app.core.domain.model.MAX_CONTENT_TRACKS
 import com.soundscape.app.core.domain.model.MAX_DIARY_PHOTOS
 import com.soundscape.app.core.domain.model.MAX_JOURNEY_STOPS
@@ -87,6 +88,21 @@ internal fun validatePlaylist(input: PlaylistInput): DomainResult<Unit> = valida
 
 internal fun validatePin(input: MusicPinInput): DomainResult<Unit> =
     validateTitle(input.title).flatMap { validateAttachments(input.trackIds, input.photos, MAX_PIN_PHOTOS) }
+
+/** Validates the incomplete editor draft before converting it to a writable pin. */
+fun LocalContentInput.Pin.validatedInput(): DomainResult<MusicPinInput> {
+    val point = coordinates ?: return invalid("coordinates", "required")
+    val input = MusicPinInput(
+        title = title,
+        coordinates = point,
+        trackIds = trackIds,
+        visibility = visibility,
+        photos = photos,
+        description = description,
+        visitDate = visitDate,
+    )
+    return validatePin(input).flatMap { DomainResult.Success(input) }
+}
 
 internal fun validateDiary(input: DiaryInput): DomainResult<Unit> = validateTitle(input.title).flatMap {
     when {

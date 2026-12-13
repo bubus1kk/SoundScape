@@ -176,7 +176,7 @@ private fun TrackPickerRoute(
     LaunchedEffect(Unit) { search.query("") }
     val visible = if (results.query.isBlank()) results.copy(results = snapshot.form.tracks.values.toList()) else results
     EditorTrackPicker(visible, snapshot.form.input.trackIds, offline, search::query,
-        { model.change { form -> form.add(it) } }, search::more, close)
+        { model.change { form -> form.add(it) } }, search::more, close = close)
 }
 
 @Composable

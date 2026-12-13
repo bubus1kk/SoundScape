@@ -37,7 +37,7 @@ import java.util.UUID
 
 /** Minimal editor and sync controls in the existing Settings navigation. */
 @Composable
-internal fun OfflineDataRoute(back: () -> Unit, diary: () -> Unit, offline: Boolean) {
+internal fun OfflineDataRoute(back: () -> Unit, diary: () -> Unit, offline: Boolean, pin: (UUID) -> Unit = {}) {
     val model: OfflineDataViewModel = hiltViewModel()
     val account by model.account.collectAsStateWithLifecycle()
     val loaded by model.state.collectAsStateWithLifecycle()
@@ -61,7 +61,12 @@ internal fun OfflineDataRoute(back: () -> Unit, diary: () -> Unit, offline: Bool
                     OfflineAction(kind.label) { model.create(scope, kind) }
                 }
             }
-            items(state.drafts, key = { "draft/${it.id}" }) { draft -> DraftEditor(draft, model) }
+            items(state.drafts, key = { "draft/${it.id}" }) { draft ->
+                if (draft.input is LocalContentInput.Pin && scope is LocalAccountScope.Account) {
+                    OfflineAction(com.soundscape.app.presentation.R.string.pin_open_draft) { pin(draft.id) }
+                }
+                DraftEditor(draft, model)
+            }
             if (scope is LocalAccountScope.Account) item {
                 OfflineAction(R.string.offline_sync_now) { model.sync(scope) }
                 OfflineAction(R.string.offline_attachment_cleanup) { model.cleanup(scope) }

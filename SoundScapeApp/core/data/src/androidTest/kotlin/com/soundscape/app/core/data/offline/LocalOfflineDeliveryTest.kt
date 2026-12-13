@@ -30,6 +30,7 @@ import com.soundscape.app.core.domain.model.DiaryInput
 import com.soundscape.app.core.domain.model.DomainError
 import com.soundscape.app.core.domain.model.DomainResult
 import com.soundscape.app.core.domain.model.GeoPoint
+import com.soundscape.app.core.domain.model.MediaReference
 import com.soundscape.app.core.domain.model.JourneyInput
 import com.soundscape.app.core.domain.model.JourneyStop
 import com.soundscape.app.core.domain.model.JourneyStopKind
@@ -184,6 +185,67 @@ class LocalOfflineDeliveryTest {
         val finished = restored.syncOperationDao().get(a.toString(), operation.identity.idempotencyKey.toString())
         assertEquals(COMPLETED, finished?.status)
         assertEquals(prepared, finished?.preparedPayload)
+    }
+
+    @Test fun pinCreateAndEditReplayWithOrderedPhotosOnRealBackend() = runBlocking {
+        val fixture = fixture()
+        val owner = fixture.signIn("a")
+        val scope = LocalAccountScope.Account(owner)
+        val room = open()
+        val files = DiaryDraftPhotoStore(context, room.diaryDraftDao())
+        val drafts = RoomContentDrafts(room, clock, files)
+        val outbox = RoomSyncOutbox(room, clock)
+        val engine = fixture.engine(room, outbox, files)
+        val pinId = UUID.randomUUID()
+        val track = UUID.fromString(configuration.getValue("track"))
+        val ordered = List(2) { files.importSource("image/png") { png().inputStream() } }
+        val attachments = ordered.map { MediaReference("$PIN_ATTACHMENT_PREFIX$it") }
+        val start = LocalContentInput.Pin("SS12 local fixture", GeoPoint.create(48.860614123, 2.337644567).value(),
+            listOf(track), Visibility.PRIVATE, attachments)
+        val initialDraft = drafts.save(scope, pinId, start, null, null).value()
+        val queued = engine.submit(initialDraft).value()
+        assertEquals(pinId, queued.identity.objectId)
+        assertEquals(null, queued.identity.expectedRevision)
+        fixture.drop("save_music_pin")
+        assertNotNull(engine.drain(owner).value())
+        val created = fixture.pins.get(pinId).value()
+        assertEquals(1L, created.revision)
+        assertEquals(start.coordinates, created.coordinates)
+        assertEquals(start.trackIds, created.trackIds)
+        assertEquals(ordered.map { "users/$owner/$it.png" }, created.photos.map { it.value })
+        clock.advance()
+        assertEquals(null, engine.drain(owner).value())
+        assertEquals(created, fixture.pins.get(pinId).value())
+        fixture.session.signOut()
+        assertTrue(fixture.pins.get(pinId) is DomainResult.Failure)
+        assertTrue(owner != fixture.signIn("b"))
+        assertTrue(fixture.pins.get(pinId) is DomainResult.Failure)
+        fixture.session.signOut()
+        assertEquals(owner, fixture.signIn("a"))
+
+        val local = drafts.observe(scope).first().single()
+        val edited = start.copy(title = "SS12 revised fixture", photos = created.photos.reversed(),
+            coordinates = GeoPoint.create(48.861234567, 2.338765432).value(),
+            visitDate = LocalDate.of(2026, 12, 14), description = "Synthetic atmosphere",
+            visibility = Visibility.PUBLIC)
+        val updated = drafts.save(scope, pinId, edited, local.revision, local.basedOnServerRevision).value()
+        assertEquals(1L, engine.submit(updated).value().identity.expectedRevision)
+        assertEquals(null, engine.drain(owner).value())
+        val saved = fixture.pins.get(pinId).value()
+        assertEquals(pinId, saved.id)
+        assertEquals(2L, saved.revision)
+        assertEquals(edited.coordinates, saved.coordinates)
+        assertEquals(edited.photos, saved.photos)
+        assertEquals(edited.visitDate, saved.visitDate)
+        assertEquals(edited.description, saved.description)
+        val applied = drafts.observe(scope).first().single()
+        val stale = drafts.save(scope, pinId, edited.copy(title = "Stale edit"), applied.revision, 1).value()
+        engine.submit(stale).value()
+        assertEquals(null, engine.drain(owner).value())
+        assertTrue(outbox.observe(owner).first().single().state is SyncOperationState.Conflict)
+        assertEquals(saved, fixture.pins.get(pinId).value())
+        fixture.session.signOut()
+        assertEquals(Visibility.PUBLIC, fixture.pins.get(pinId).value().visibility)
     }
 
     @Test fun delayedCommittedResponseCannotCrossAccountSwitchOrLoseThePreparedBody() = runBlocking {
@@ -471,7 +533,9 @@ class LocalOfflineDeliveryTest {
                 if (original.method == "POST" && targetName == blockedUpload) {
                     throw InterruptedIOException("Controlled upload failure before sending")
                 }
-                val request = original.newBuilder().url(original.url.newBuilder().scheme("http").build()).build()
+                val destination = original.url.newBuilder().scheme("http")
+                if (arguments.getString("offlineLocalReverse") == "true") destination.host("127.0.0.1")
+                val request = original.newBuilder().url(destination.build()).build()
                 if (targetName == "save_playlist") recordPlaylistRequest(original)
                 val response = chain.proceed(request)
                 if (targetName == "save_playlist" && response.isSuccessful) holdPlaylistReply()
@@ -498,6 +562,7 @@ class LocalOfflineDeliveryTest {
             remote, state, authorization)
         val playlist = RemotePlaylistReader(Lazy { retrofit.create(PlaylistsApi::class.java) }, remote, session)
         val diary = RemoteMusicDiary(Lazy { retrofit.create(DiaryApi::class.java) }, session, remote)
+        val pins = RemoteMusicPins(Lazy { retrofit.create(PinApi::class.java) }, session, remote)
         private val writer = RemoteMediaWriter(Lazy { retrofit.create(MediaWriteApi::class.java) },
             remote, authorization, state) { null }
 

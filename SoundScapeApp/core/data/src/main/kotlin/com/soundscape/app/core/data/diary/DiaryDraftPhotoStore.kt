@@ -40,20 +40,20 @@ class DiaryDraftPhotoStore @Inject constructor(
 
     private suspend fun initialize() { if (!initialized) reconcile() }
 
-    suspend fun import(uri: Uri): UUID = importSafely(
+    suspend fun import(uri: Uri, maxBytes: Long = MAX_BYTES): UUID = importSafely(
         mime = { context.contentResolver.getType(uri) },
-        open = { context.contentResolver.openInputStream(uri) })
+        open = { context.contentResolver.openInputStream(uri) }, maxBytes = maxBytes)
 
     internal suspend fun importSource(mime: String?, onCreated: suspend (UUID) -> Unit = {},
         open: () -> java.io.InputStream?): UUID = importSafely({ mime }, open, onCreated)
 
     @Suppress("TooGenericExceptionCaught")
     private suspend fun importSafely(mime: () -> String?, open: () -> java.io.InputStream?,
-        onCreated: suspend (UUID) -> Unit = {}): UUID {
+        onCreated: suspend (UUID) -> Unit = {}, maxBytes: Long = MAX_BYTES): UUID {
         var created: UUID? = null
         try {
             return withContext(Dispatchers.IO) {
-                copySource(mime(), open) { id -> created = id; onCreated(id) }
+                copySource(mime(), open, maxBytes) { id -> created = id; onCreated(id) }
             }
         } catch (error: Exception) {
             withContext(NonCancellable) {
@@ -64,7 +64,7 @@ class DiaryDraftPhotoStore @Inject constructor(
         }
     }
 
-    private suspend fun copySource(mime: String?, open: () -> java.io.InputStream?,
+    private suspend fun copySource(mime: String?, open: () -> java.io.InputStream?, maxBytes: Long,
         onCreated: suspend (UUID) -> Unit): UUID {
         return mutex.withLock {
             initialize()
@@ -82,7 +82,7 @@ class DiaryDraftPhotoStore @Inject constructor(
                             val count = input.read(buffer)
                             if (count < 0) break
                             bytes += count
-                            require(bytes <= MAX_BYTES)
+                            require(bytes <= maxBytes)
                             output.write(buffer, 0, count)
                         }
                         output.fd.sync()

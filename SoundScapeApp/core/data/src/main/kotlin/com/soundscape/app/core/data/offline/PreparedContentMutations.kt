@@ -92,6 +92,9 @@ internal class PreparedContentMutations @Inject constructor(
                     require(it["ownerId"]?.jsonPrimitive?.content?.toUuid() == operation.accountId)
                     val revision = it["revision"]?.jsonPrimitive?.longOrNull
                     require(revision != null && revision > 0)
+                    if (kind == ShareKind.MUSIC_PIN) {
+                        require(revision == (operation.identity.expectedRevision ?: 0L) + 1)
+                    }
                     revision
                 }
             }

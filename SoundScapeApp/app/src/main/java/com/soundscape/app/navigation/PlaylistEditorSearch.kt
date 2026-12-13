@@ -29,12 +29,14 @@ internal class PlaylistEditorSearch @Inject constructor(private val tracks: Trac
     private var request: Job? = null
     private var offset = 0
 
-    fun query(value: String) {
+    fun query(value: String) = query(value, browse = false)
+
+    fun query(value: String, browse: Boolean) {
         request?.cancel()
         offset = 0
         val query = value.take(MAX_SEARCH_QUERY)
         current.value = EditorTrackSearch(query)
-        if (query.isNotBlank()) load(delayed = true)
+        if (query.isNotBlank() || browse) load(delayed = query.isNotBlank())
     }
 
     fun more() {

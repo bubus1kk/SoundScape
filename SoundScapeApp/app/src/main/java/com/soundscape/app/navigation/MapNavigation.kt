@@ -9,7 +9,10 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
@@ -19,13 +22,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraphBuilder
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.navArgument
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
-import com.soundscape.app.BuildConfig
 import com.soundscape.app.core.domain.model.MapPlaceKind
 import com.soundscape.app.core.domain.model.MediaImageRequest
 import com.soundscape.app.core.domain.model.MediaObjectType
@@ -51,7 +55,7 @@ internal fun NavGraphBuilder.installMapRoutes(
     imageLoader: ImageLoader?,
 ) {
     composable(AppDestination.Map.route) {
-        MapRoute(controller, offline, mapTilerKey, playback, imageLoader)
+        MapRoute(controller, it, offline, mapTilerKey, playback, imageLoader)
     }
     composable(MAP_PLACE_ROUTE, arguments = listOf(
         navArgument("placeId") { type = NavType.StringType },
@@ -67,14 +71,16 @@ internal fun NavGraphBuilder.installMapRoutes(
         val placeId = it.arguments?.getString("placeId")?.let(UUID::fromString)
         val musicOnly = it.arguments?.getBoolean("musicOnly") == true
         val kind = it.arguments?.getString("targetKind")?.let(MapPlaceKind::valueOf) ?: MapPlaceKind.CITY
-        MapRoute(controller, offline, mapTilerKey, playback, imageLoader, placeId, musicOnly, kind)
+        MapRoute(controller, it, offline, mapTilerKey, playback, imageLoader, placeId, musicOnly, kind)
     }
-    if (BuildConfig.DEBUG && playback != null) installCoordinatePicker(controller, mapTilerKey.trim(), offline)
+    installCoordinatePicker(controller, mapTilerKey.trim(), offline)
+    installPinEditor(controller, offline, imageLoader)
 }
 
 @Composable
 private fun MapRoute(
-    controller: NavHostController, offline: Flow<Boolean>?, mapTilerKey: String, playback: PlaybackViewModel?,
+    controller: NavHostController, entry: NavBackStackEntry, offline: Flow<Boolean>?, mapTilerKey: String,
+    playback: PlaybackViewModel?,
     imageLoader: ImageLoader?,
     placeId: UUID? = null,
     musicOnly: Boolean = false,
@@ -88,7 +94,8 @@ private fun MapRoute(
     val layout = currentHomeLayout()
     val discoveryPlayback = if (playback == null) null else hiltViewModel<DiscoveryPlayback>()
     val snackbar = remember { SnackbarHostState() }
-    val coordinatePicker = debugCoordinatePicker(controller, playback)
+    val pinRefresh = MapPinEditorResults(controller, entry, snackbar)
+    LaunchedEffect(pinRefresh) { if (pinRefresh > 0) model?.retry() }
     val unavailable = stringResource(R.string.map_discovery_unavailable)
     LaunchedEffect(discoveryPlayback) {
         discoveryPlayback?.failures?.collect { snackbar.showSnackbar(unavailable) }
@@ -122,7 +129,9 @@ private fun MapRoute(
                 onSignIn = { controller.openProfileRoute(ProfileNavigation.SignIn) },
                 permissionDialogVisible = dialog,
                 openPlaylist = { controller.navigate(playlistViewerRoute(it, AppDestination.Map.route)) },
-                openCoordinatePicker = coordinatePicker,
+                openCoordinatePicker = { controller.openCoordinatePicker() },
+                editPin = { controller.navigate(pinEditorRoute(it, editing = true)) { launchSingleTop = true } },
+                pinRefresh = pinRefresh,
             )
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
             }
@@ -130,11 +139,28 @@ private fun MapRoute(
     }
 }
 
-private fun debugCoordinatePicker(
-    controller: NavHostController, playback: PlaybackViewModel?,
-): (() -> Unit)? {
-    if (!BuildConfig.DEBUG || playback == null) return null
-    return { controller.openCoordinatePicker() }
+@Composable
+private fun MapPinEditorResults(
+    controller: NavHostController, entry: NavBackStackEntry, snackbar: SnackbarHostState,
+): Int {
+    val point by entry.coordinatePickerResults().collectAsStateWithLifecycle()
+    val saved by entry.savedStateHandle.getStateFlow(PIN_EDITOR_SAVED, false).collectAsStateWithLifecycle()
+    val current by controller.currentBackStackEntryAsState()
+    var refresh by remember { mutableIntStateOf(0) }
+    val message = stringResource(R.string.pin_saved)
+    LaunchedEffect(point, current) {
+        if (point != null && current == entry) entry.takeCoordinatePickerResult()?.let {
+            controller.navigate(pinEditorRoute(it)) { launchSingleTop = true }
+        }
+    }
+    LaunchedEffect(saved, current) {
+        if (saved && current == entry) {
+            entry.savedStateHandle[PIN_EDITOR_SAVED] = false
+            refresh++
+        }
+    }
+    LaunchedEffect(refresh) { if (refresh > 0) snackbar.showSnackbar(message) }
+    return refresh
 }
 
 

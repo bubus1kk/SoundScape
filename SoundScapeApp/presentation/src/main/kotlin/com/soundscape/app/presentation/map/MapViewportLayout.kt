@@ -57,9 +57,20 @@ internal fun MapViewportLayout(
 }
 
 @Composable
+internal fun AccountMapDetails(
+    places: MapPlacesState, actions: MapDeviceActions, music: DiscoveryMusic?,
+    edit: ((UUID) -> Unit)?, openPanel: (MapPanel) -> Unit,
+) {
+    MapWidePlace(places.selected, places.discoveryTrack, actions.playTrack, actions.openPlaylist, music, edit) {
+        openPanel(MapPanel.AddPin)
+    }
+}
+
+@Composable
 internal fun MapWidePlace(
     place: MapPlace?, track: Track?, play: ((Track) -> Unit)?, openPlaylist: ((UUID) -> Unit)?,
     music: DiscoveryMusic? = null,
+    editPin: ((UUID) -> Unit)? = null,
     addPin: () -> Unit,
 ) {
     val colors = SoundScapeTheme.colors
@@ -72,6 +83,10 @@ internal fun MapWidePlace(
             place.description?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = colors.textMuted) }
             if (music != null) DiscoveryMusicNotice(music)
             MapWideMusicAction(place, track, play, openPlaylist)
+            if (place.kind == MapPlaceKind.PIN && editPin != null) {
+                SoundScapeButton(stringResource(R.string.pin_edit), { editPin(place.id) }, Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.small)
+            }
         } else {
             Text(stringResource(R.string.map_place_select_hint), style = MaterialTheme.typography.bodySmall,
                 color = colors.textMuted)

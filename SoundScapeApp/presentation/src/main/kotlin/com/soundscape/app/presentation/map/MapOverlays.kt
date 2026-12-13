@@ -158,6 +158,7 @@ private fun MapSheetContent(title: String, close: () -> Unit, content: @Composab
 internal fun MapPlaceCard(
     place: MapPlace, track: Track?, play: ((Track) -> Unit)?, openPlaylist: (() -> Unit)?,
     artwork: @Composable (MapPlace, Modifier) -> Unit, close: () -> Unit, music: DiscoveryMusic? = null,
+    edit: (() -> Unit)? = null,
 ) {
     val spacing = SoundScapeTheme.spacing
     val colors = SoundScapeTheme.colors
@@ -193,6 +194,8 @@ internal fun MapPlaceCard(
                     tint = colors.onPrimary)
             }
         }
+        if (edit != null) SoundScapeButton(stringResource(R.string.pin_edit), edit, Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.small)
     }
 }
 

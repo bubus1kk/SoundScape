@@ -68,6 +68,7 @@ internal fun NavGraphBuilder.installSettingsRoutes(controller: NavHostController
         OfflineDataRoute(
             back = { controller.popBackStack() },
             diary = { controller.navigate("settings/offline-diary") { launchSingleTop = true } },
+            pin = { controller.navigate(pinEditorRoute(it, editing = false)) { launchSingleTop = true } },
             offline = offline?.collectAsStateWithLifecycle(initialValue = false)?.value == true,
         )
     }

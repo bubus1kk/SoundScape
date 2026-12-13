@@ -15,6 +15,7 @@ import com.soundscape.app.core.domain.model.MutationIdentity
 import com.soundscape.app.core.domain.model.OfflineEdit
 import com.soundscape.app.core.domain.model.SyncOperation
 import com.soundscape.app.core.domain.usecase.validateForSync
+import com.soundscape.app.core.domain.usecase.validatedInput
 import java.util.UUID
 
 /** Freezes an editor revision and adds the corresponding operation within one transaction. */
@@ -67,7 +68,12 @@ internal class RoomDraftSubmission(private val database: SoundScapeDatabase) {
     }
 
     private fun proposedEdit(draft: LocalContentDraft): DomainResult<OfflineEdit> = try {
-        DomainResult.Success(draft.input.payload().toEdit())
+        val payload = draft.input.payload()
+        if (payload is LocalContentPayload.Pin) {
+            payload.draft().validatedInput().flatMap { DomainResult.Success(OfflineEdit.Pin(it)) }
+        } else {
+            DomainResult.Success(payload.toEdit())
+        }
     } catch (_: IllegalArgumentException) {
         invalidDraft()
     } catch (_: IllegalStateException) {

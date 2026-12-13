@@ -69,8 +69,8 @@ fun MapScreen(
     layout: HomeLayout = HomeLayout.Portrait,
     artwork: @Composable (MapPlace, Modifier) -> Unit = { _, _ -> },
     openCoordinatePicker: (() -> Unit)? = null,
-
-
+    editPin: ((UUID) -> Unit)? = null,
+    pinRefresh: Int = 0,
 ) {
     val colors = SoundScapeTheme.colors
     Column(Modifier.fillMaxSize()) {
@@ -86,7 +86,7 @@ fun MapScreen(
             } else {
                 ConfiguredMap(apiKey.trim(), model, offline, accountModel, MapDeviceActions(
                     placeId, requestNearby, playTrack, permissionDialogVisible, requireMusicPlaylist, targetKind,
-                    openPlaylist, locationEnabled, onSignIn, layout, artwork, openCoordinatePicker,
+                    openPlaylist, locationEnabled, onSignIn, layout, artwork, openCoordinatePicker, editPin, pinRefresh,
                 ))
             }
         }
@@ -149,7 +149,7 @@ private fun AccountMap(
     var layer by rememberSaveable { mutableStateOf(MapLayer.Public) }
     var panel by remember { mutableStateOf<MapPanel?>(null) }
     val ownLayer = layer == MapLayer.Own
-    val own = rememberOwnMap(account, accountModel, ownLayer)
+    val own = rememberOwnMap(account, accountModel, ownLayer, actions.pinRefresh)
     val markerLayer = layer.withNearbyResults(nearby)
     PrepareDiscovery(model.discovery, ownLayer, offline, account)
     val selection = if (markerLayer == MapLayer.Own) own.places else publicPlaces
@@ -167,9 +167,7 @@ private fun AccountMap(
     }
     NearbyCancellation(model.discovery)
     MapViewportLayout(actions.layout, details = {
-        MapWidePlace(places.selected, places.discoveryTrack, actions.playTrack, actions.openPlaylist, music) {
-            openPanel(MapPanel.AddPin)
-        }
+        AccountMapDetails(places, actions, music, actions.editOwnPin(ownLayer, account), openPanel)
     }) { viewport ->
         MapNativeViewport(apiKey, model, viewport, offline, markerLayer, zoom, markers, focus, select) {
                 status, tilesMissing, retryTiles ->
@@ -199,7 +197,8 @@ private fun AccountMap(
         },
     )
     if (actions.layout == HomeLayout.Portrait) {
-        MapDialogs(places, actions.playTrack, actions.openPlaylist, actions.artwork, music) { select(null) }
+        MapDialogs(places, actions.playTrack, actions.openPlaylist, actions.artwork, music,
+            actions.editOwnPin(ownLayer, account)) { select(null) }
     }
 }
 
@@ -244,7 +243,7 @@ private fun BoxScope.MapContentOverlay(
     }
 }
 
-private data class MapDeviceActions(
+internal data class MapDeviceActions(
     val placeId: UUID?,
     val requestNearby: (() -> Unit)?,
     val playTrack: ((Track) -> Unit)?,
@@ -257,7 +256,11 @@ private data class MapDeviceActions(
     val layout: HomeLayout,
     val artwork: @Composable (MapPlace, Modifier) -> Unit,
     val openCoordinatePicker: (() -> Unit)?,
-)
+    val editPin: ((UUID) -> Unit)?,
+    val pinRefresh: Int,
+) {
+    fun editOwnPin(ownLayer: Boolean, account: MapAccount?) = editPin.takeIf { ownLayer && account != null }
+}
 
 @Composable
 private fun MapLoadingEffects(

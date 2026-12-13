@@ -1,5 +1,6 @@
 package com.soundscape.app.core.data.offline
 
+import com.soundscape.app.core.data.MAX_UPLOAD_BYTES
 import com.soundscape.app.core.data.RemoteMediaWriter
 import com.soundscape.app.core.data.diary.DiaryDraftPhotoStore
 import com.soundscape.app.core.data.flatMap
@@ -83,11 +84,9 @@ internal class QueuedContentPhotos @Inject constructor(
         }
 }
 
-private const val MAX_ATTACHMENT_BYTES = 10L * 1024 * 1024
-
 private fun readPrivateFile(directory: File, name: String): ByteArray? {
     val file = File(directory, name).canonicalFile
-    return file.takeIf { it.parentFile == directory.canonicalFile && it.length() in 1..MAX_ATTACHMENT_BYTES }
+    return file.takeIf { it.parentFile == directory.canonicalFile && it.length() in 1..MAX_UPLOAD_BYTES }
         ?.readBytes()
 }
 

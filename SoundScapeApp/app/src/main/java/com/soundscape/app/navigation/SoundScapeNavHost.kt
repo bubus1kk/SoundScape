@@ -119,7 +119,8 @@ internal fun SoundScapeNavHost(
     }
     var generatorChrome by remember { mutableStateOf(true) }
     val route = entry?.destination?.route
-    val ownsTabChrome = routeOwnsTabChrome(route) || route == FULL_PLAYER_ROUTE || route == COORDINATE_PICKER_ROUTE ||
+    val ownsTabChrome = routeOwnsTabChrome(route) || route == FULL_PLAYER_ROUTE ||
+        route == COORDINATE_PICKER_ROUTE || route == PIN_EDITOR_ROUTE ||
         (layout != HomeLayout.Portrait && (route == AppDestination.Map.route || route == MAP_PLACE_ROUTE))
     PlaybackUiBindings(controller, playback) {
         Scaffold(

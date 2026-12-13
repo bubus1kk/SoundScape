@@ -22,6 +22,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -45,7 +46,7 @@ private const val PICKER_HEIGHT_FRACTION = 0.83f
 @Composable
 fun EditorTrackPicker(
     state: EditorTrackSearch, selected: List<UUID>, offline: Boolean, change: (String) -> Unit,
-    add: (EditorTrack) -> Unit, more: () -> Unit, close: () -> Unit,
+    add: (EditorTrack) -> Unit, more: () -> Unit, retry: (() -> Unit)? = null, close: () -> Unit,
 ) {
     val colors = SoundScapeTheme.colors
     ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -61,7 +62,10 @@ fun EditorTrackPicker(
                 }
                 item("state") {
                     if (state.more) LaunchedEffect(state.results.size) { more() }
-                    EditorPickerNotice(state, offline)
+                    EditorPickerNotice(state, offline, browse = retry != null)
+                    if (state.failed && retry != null) {
+                        TextButton(retry) { Text(stringResource(R.string.pin_retry)) }
+                    }
                 }
             }
             EditorButton(R.string.playlist_editor_done, close, Modifier.fillMaxWidth())
@@ -77,12 +81,12 @@ private fun EditorPickerHandle() {
 }
 
 @Composable
-private fun EditorPickerNotice(state: EditorTrackSearch, offline: Boolean) {
+private fun EditorPickerNotice(state: EditorTrackSearch, offline: Boolean, browse: Boolean) {
     when {
         state.loading -> EditorNotice(R.drawable.ic_ss03_loader_circle, R.string.playlist_editor_loading)
         state.failed && offline -> EditorNotice(R.drawable.ic_offline, R.string.playlist_editor_offline)
         state.failed -> EditorNotice(R.drawable.ic_cloud_off, R.string.playlist_editor_load_error, error = true)
-        state.query.isNotBlank() && state.results.isEmpty() ->
+        (state.query.isNotBlank() || browse) && state.results.isEmpty() ->
             EditorNotice(R.drawable.ic_search, R.string.playlist_editor_no_results)
     }
 }

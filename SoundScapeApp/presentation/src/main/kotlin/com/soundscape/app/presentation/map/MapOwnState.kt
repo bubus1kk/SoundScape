@@ -18,12 +18,12 @@ internal data class MapOwnState(
 
 @Composable
 internal fun rememberOwnMap(
-    account: MapAccount?, model: MapAccountViewModel?, enabled: Boolean,
+    account: MapAccount?, model: MapAccountViewModel?, enabled: Boolean, refresh: Int,
 ): MapOwnState {
     var state by remember(account, enabled) { mutableStateOf(MapPlacesState()) }
     var selectedId by remember(account, enabled) { mutableStateOf<UUID?>(null) }
     var attempt by remember(account, enabled) { mutableIntStateOf(0) }
-    LaunchedEffect(account, model, enabled, attempt) {
+    LaunchedEffect(account, model, enabled, attempt, refresh) {
         if (enabled && account != null && model != null) {
             state = state.copy(load = MapPlacesLoad.Initial, error = null)
             state = model.load(account)
@@ -32,7 +32,7 @@ internal fun rememberOwnMap(
     val selected = state.places.firstOrNull { it.id == selectedId }
     val selectedPlace = selected?.id
     var track by remember(account, selectedPlace) { mutableStateOf<Track?>(null) }
-    LaunchedEffect(account, model, selectedPlace) {
+    LaunchedEffect(account, model, selectedPlace, refresh) {
         if (account != null && model != null && selectedPlace != null) track = model.track(account, selectedPlace)
     }
     return MapOwnState(state.copy(selected = selected, discoveryTrack = track), { selectedId = it }, { attempt++ })

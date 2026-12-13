@@ -24,7 +24,7 @@ import okio.Buffer
 import okio.source
 
 private const val IMAGE_CHUNK_BYTES = 8192L
-private const val MAX_IMAGE_BYTES = 10L * 1024 * 1024
+internal const val MAX_UPLOAD_BYTES = 10L * 1024 * 1024
 private const val MAX_CLEANUP_BATCH = 20
 private val assetFilename = Regex("[a-zA-Z0-9_-]+[.](?:jpg|jpeg|png|webp)")
 
@@ -62,7 +62,7 @@ class RemoteMediaWriter internal constructor(
 
     /** Resumes an immutable upload under the original owner and attachment identity. */
     suspend fun uploadQueued(owner: UUID, attachment: UUID, bytes: ByteArray): DomainResult<String> {
-        val image = bytes.takeIf { it.size.toLong() <= MAX_IMAGE_BYTES }?.let(::imageType) ?: return invalidImage()
+        val image = bytes.takeIf { it.size.toLong() <= MAX_UPLOAD_BYTES }?.let(::imageType) ?: return invalidImage()
         val filename = "$attachment.${image.second}"
         val path = "users/$owner/$filename"
         return state.withSession(owner) { session ->
@@ -130,9 +130,9 @@ class RemoteMediaWriter internal constructor(
         try {
             openImage(reference)?.source()?.use { source ->
                 val buffer = Buffer()
-                while (buffer.size <= MAX_IMAGE_BYTES) {
+                while (buffer.size <= MAX_UPLOAD_BYTES) {
                     ensureActive()
-                    if (source.read(buffer, minOf(IMAGE_CHUNK_BYTES, MAX_IMAGE_BYTES + 1 - buffer.size)) == -1L) break
+                    if (source.read(buffer, minOf(IMAGE_CHUNK_BYTES, MAX_UPLOAD_BYTES + 1 - buffer.size)) == -1L) break
                 }
                 buffer.toPreparedImage()
             } ?: invalidImage()
@@ -145,7 +145,7 @@ class RemoteMediaWriter internal constructor(
 }
 
 private fun Buffer.toPreparedImage(): DomainResult<PreparedImage> {
-    if (size > MAX_IMAGE_BYTES) return invalidImage()
+    if (size > MAX_UPLOAD_BYTES) return invalidImage()
     val bytes = readByteArray()
     return imageType(bytes)?.let { (mime, extension) ->
         DomainResult.Success(PreparedImage(bytes.toRequestBody(mime.toMediaType()), extension))
