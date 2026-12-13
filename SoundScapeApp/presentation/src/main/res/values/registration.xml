@@ -1,0 +1,23 @@
+<resources>
+    <string name="registration_link">Зарегистрироваться</string>
+    <string name="registration_title">Регистрация</string>
+    <string name="registration_brand">SoundScape</string>
+    <string name="registration_tagline">Музыка, места и воспоминания</string>
+    <string name="registration_heading">Создай аккаунт</string>
+    <string name="registration_description">Сохраняй плейлисты, воспоминания\nи музыкальные маршруты в профиле.</string>
+    <string name="registration_repeat">Повтори пароль</string>
+    <string name="registration_email_hint">you@example.com</string>
+    <string name="registration_password_hint">Введите пароль</string>
+    <string name="registration_repeat_hint">Повторите пароль</string>
+    <string name="registration_show">Показать пароль</string>
+    <string name="registration_hide">Скрыть пароль</string>
+    <string name="registration_email_error">Введи корректный email</string>
+    <string name="registration_required">Укажи пароль</string>
+    <string name="registration_policy">Пароль не соответствует требованиям безопасности</string>
+    <string name="registration_mismatch">Пароли не совпадают</string>
+    <string name="registration_submit">Создать аккаунт</string>
+    <string name="registration_loading">Создаём аккаунт…</string>
+    <string name="registration_existing">Уже есть аккаунт?</string>
+    <string name="registration_failure">Не удалось создать аккаунт</string>
+    <string name="registration_retry">Проверь подключение и повтори попытку</string>
+</resources>

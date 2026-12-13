@@ -18,11 +18,12 @@ import com.soundscape.app.core.domain.repository.ProfileEditor
 class ManageAccountUseCase(private val account: AccountRepository) {
     /** Registers a new account using the server's password policy. */
     suspend fun register(email: String, password: String): DomainResult<RegistrationStatus> {
-        val error = emailError(email)
+        val error = registrationEmailError(email)
         return when {
             error != null -> DomainResult.Failure(error)
             password.isEmpty() -> invalid("password", "required")
-            else -> account.register(email, password)
+            !validRegistrationLength(password) -> invalid("password", "too_short")
+            else -> account.register(email.trim(), password)
         }
     }
 
@@ -64,6 +65,24 @@ class EditProfileUseCase(private val editor: ProfileEditor) {
         if (nameError != null) return DomainResult.Failure(nameError)
         return editor.update(edit.copy(displayName = edit.displayName.trim()))
     }
+}
+
+private const val MIN_PASSWORD = 8
+
+/** Counts Unicode code points without trimming or changing the password. */
+fun validRegistrationLength(password: String): Boolean =
+    password.codePointCount(0, password.length) >= MIN_PASSWORD
+
+/** Validates signup addresses without altering sign-in or recovery. */
+fun registrationEmailError(input: String): DomainError.Validation? {
+    val email = input.trim()
+    val local = email.substringBefore('@')
+    val malformed = local.startsWith('.') || local.endsWith('.') || ".." in email
+    val invalid = malformed || local.any { it.isISOControl() || it in "(),:;<>[]\\\"" } ||
+        email.substringAfter('@').split('.').any { label ->
+            label.startsWith('-') || label.endsWith('-') || label.any { !it.isLetterOrDigit() && it != '-' }
+        }
+    return if (invalid) DomainError.Validation("email", "invalid_email") else emailError(email)
 }
 
 /** Matches the existing email input validation for both sign-in and recovery. */

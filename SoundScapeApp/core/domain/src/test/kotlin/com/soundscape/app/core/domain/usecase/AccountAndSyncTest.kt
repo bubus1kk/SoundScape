@@ -15,6 +15,7 @@ class AccountAndSyncTest {
         val repository = object : AccountRepository, AuthRepository by auth {
             override val session = MutableStateFlow<AccountSession>(AccountSession.Guest)
             override suspend fun register(email: String, password: String): DomainResult<RegistrationStatus> {
+                if (email == "unavailable@example.test") return DomainResult.Failure(DomainError.Network)
                 calls.add(email)
                 return DomainResult.Success(RegistrationStatus.CONFIRMATION_REQUIRED)
             }
@@ -38,7 +39,10 @@ class AccountAndSyncTest {
             }
         }
         val account = ManageAccountUseCase(repository)
-        assertValidation(account.register("bad", "secret"))
+        listOf("", "bad", "a..b@test.net", "a@-test.net", "a@b..net").forEach {
+            assertValidation(account.register(it, "abcdefgh"))
+        }
+        assertValidation(account.register("owner@example.test", "1234567"))
         assertValidation(account.register("owner@example.test", ""))
         assertValidation(account.recover("bad"))
         assertValidation(account.verify(EmailVerificationPurpose.SIGN_UP, EmailVerificationProof.LinkHash(" ")))
@@ -46,7 +50,9 @@ class AccountAndSyncTest {
         assertValidation(account.delete(false))
         assertTrue(calls.isEmpty())
         assertEquals(DomainResult.Success(RegistrationStatus.CONFIRMATION_REQUIRED),
-            account.register("owner@example.test", "secret"))
+            account.register(" owner@example.test ", "abcdefgh"))
+        assertEquals(DomainResult.Failure(DomainError.Network),
+            account.register("unavailable@example.test", "longer than eight"))
         assertSuccess(account.recover("owner@example.test"))
         assertEquals(DomainResult.Success(AccountSession.Active(id)), account.verify(EmailVerificationPurpose.RECOVERY, EmailVerificationProof.Code("owner@example.test", "otp")))
         assertSuccess(account.changePassword("new secret"))

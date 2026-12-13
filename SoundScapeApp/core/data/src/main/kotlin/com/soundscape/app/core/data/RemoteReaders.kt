@@ -128,6 +128,8 @@ class NetworkErrorMapper @Inject constructor(private val json: Json) {
     private fun validationError(code: String?, message: String?): DomainError =
         if (code == "NO_CANDIDATES") DomainError.NoCandidates
         else if (code == "invalid_credentials") DomainError.InvalidCredentials
+        else if (code == "weak_password") DomainError.Validation("password", "weak_password")
+        else if (code == "email_address_invalid") DomainError.Validation("email", "invalid_email")
         else if (code in requestValidationCodes || code == "PT422" && message != null)
             DomainError.Validation("request", "invalid_request")
         else DomainError.Unexpected

@@ -11,7 +11,6 @@ import com.soundscape.app.core.domain.model.EmailVerificationProof
 import com.soundscape.app.core.domain.model.EmailVerificationPurpose
 import com.soundscape.app.core.domain.model.RegistrationStatus
 import com.soundscape.app.core.domain.repository.AccountRepository
-import com.soundscape.app.core.network.AuthTokens
 import com.soundscape.app.core.network.AuthUser
 import com.soundscape.app.core.network.DeleteAccountRequest
 import com.soundscape.app.core.network.PasswordChange
@@ -40,17 +39,11 @@ class RemoteAccountRepository @Inject constructor(
     override suspend fun signIn(email: String, password: String) = profileSession.signIn(email, password)
 
     override suspend fun register(email: String, password: String): DomainResult<RegistrationStatus> {
-        val ticket = profileSession.storage.startSignIn()
-        return remote.execute({ api.get().register(PasswordGrant(email, password)) }) { body ->
-            if ("access_token" in body || "refresh_token" in body) {
-                toSession(json.decodeFromJsonElement(AuthTokens.serializer(), body))
-            } else {
-                UUID.fromString(json.decodeFromJsonElement(AuthUser.serializer(), body).id)
-                null
-            }
-        }.flatMap { tokens ->
-            if (tokens == null) DomainResult.Success(RegistrationStatus.CONFIRMATION_REQUIRED)
-            else profileSession.storage.completeSignIn(ticket, tokens).map { RegistrationStatus.SIGNED_IN }
+        return remote.executeStatus({ api.get().register(PasswordGrant(email, password)) }) { status, body ->
+            require(status == java.net.HttpURLConnection.HTTP_OK && "access_token" !in body &&
+                "refresh_token" !in body && "session" !in body)
+            UUID.fromString(json.decodeFromJsonElement(AuthUser.serializer(), body).id)
+            RegistrationStatus.CONFIRMATION_REQUIRED
         }
     }
 

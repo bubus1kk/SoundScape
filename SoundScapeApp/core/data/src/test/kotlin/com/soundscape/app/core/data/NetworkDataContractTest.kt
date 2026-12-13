@@ -67,6 +67,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import kotlin.time.Duration.Companion.seconds
 import org.junit.Test
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
@@ -238,6 +239,23 @@ class NetworkDataContractTest {
         }
     }
 
+    @Test fun signupFailuresKeepGuestSession() = runTest {
+        Fixture(guest = true).use { f ->
+            val cases = listOf(
+                json("""{"error_code":"weak_password"}""", 422) to DomainError.Validation("password", "weak_password"),
+                json("""{"error_code":"user_already_exists"}""", 422) to DomainError.Unexpected,
+                json("{}", 429).setHeader("Retry-After", "12") to DomainError.RateLimited(12.seconds),
+                json("{}", 503) to DomainError.Server,
+                json("{}") to DomainError.Unexpected,
+            )
+            for ((response, error) in cases) {
+                f.server.enqueue(response)
+                assertEquals(DomainResult.Failure(error), f.account.register("test@example.test", "synthetic"))
+                assertEquals(AccountSession.Guest, f.account.session.value)
+            }
+        }
+    }
+
     @Test fun `email challenge signup and password recovery use distinct safe request bodies`() = runTest {
         Fixture(guest = true).use { f ->
             f.server.enqueue(json("""{"id":"$OWNER"}"""))
@@ -246,6 +264,12 @@ class NetworkDataContractTest {
             val signup = f.request()
             assertEquals("/auth/v1/signup", signup.path)
             assertNull(signup.getHeader("Authorization"))
+            assertEquals("POST", signup.method)
+            assertEquals("""{"email":"test@example.test","password":"synthetic"}""", signup.body.readUtf8())
+            f.server.enqueue(json("""{"id":"$OWNER","access_token":"unexpected"}"""))
+            assertTrue(f.account.register("test@example.test", "synthetic") is DomainResult.Failure)
+            f.request()
+            assertTrue(f.account.session.value is AccountSession.Guest)
             f.server.enqueue(MockResponse().setResponseCode(204))
             assertEquals(DomainResult.Success(Unit), f.account.recover("test@example.test"))
             val recover = f.request()

@@ -249,7 +249,9 @@ private fun nameError(error: DomainError?): Int? = when {
 }
 
 @Composable
-fun ProfileSignInScreen(back: () -> Unit, signIn: (String, String) -> Unit, loading: Boolean, error: DomainError?) {
+fun ProfileSignInScreen(back: () -> Unit, signIn: (String, String) -> Unit, loading: Boolean, error: DomainError?,
+    register: (() -> Unit)? = null,
+) {
     var email by rememberSaveable { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     val spacing = SoundScapeTheme.spacing
@@ -278,6 +280,11 @@ fun ProfileSignInScreen(back: () -> Unit, signIn: (String, String) -> Unit, load
             }
             SoundScapeButton(stringResource(R.string.profile_sign_in), { signIn(email, password) },
                 Modifier.fillMaxWidth(), loading = loading)
+            if (register != null) {
+                TextButton({ password = ""; register() }, Modifier.fillMaxWidth(), enabled = !loading) {
+                    Text(stringResource(R.string.registration_link))
+                }
+            }
         }
     }
 }

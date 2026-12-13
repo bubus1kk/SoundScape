@@ -43,6 +43,7 @@ internal fun DefaultBottomChrome(
     layout: HomeLayout, snackbar: SnackbarHostState,
 ) {
     val route = entry?.destination?.route
+    if (route == ProfileNavigation.Register) return
     Column {
         if (playback != null) RouteHomePlaybackBar(playback, layout, controller, snackbar)
         if (route == SettingsPage.Cache.route) {

@@ -63,6 +63,18 @@ import retrofit2.converter.kotlinx.serialization.asConverterFactory
 
 /** Opt-in acceptance against the dedicated loopback stack on 55321 and Mailpit on 55324. */
 class LocalNetworkDataTest {
+    @Test fun signupPendingConfirmation() {
+        val key = localKey()
+        runBlocking {
+            val client = Client(key)
+            val email = "registration-${UUID.randomUUID()}@example.test"
+            val result = client.account.register(email, UUID.randomUUID().toString())
+            assertEquals(RegistrationStatus.CONFIRMATION_REQUIRED, result.success())
+            assertTrue(client.account.session.value is AccountSession.Guest)
+            assertTrue(mailToken(email).isNotEmpty())
+        }
+    }
+
     @Test fun `real Auth Mailpit PostgREST and RLS with two isolated client sessions`() {
         val key = localKey()
         runBlocking {

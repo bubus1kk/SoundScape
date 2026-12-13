@@ -1,6 +1,8 @@
 package com.soundscape.app.navigation
 
 import android.net.Uri
+import com.soundscape.app.BuildConfig
+import com.soundscape.app.presentation.profile.RegistrationScreen
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -37,6 +39,7 @@ internal object ProfileNavigation {
     const val Edit = "profile/edit"
     const val Public = "profile/public/{profileId}"
     const val Material = "profile/public/{profileId}/{kind}/{materialId}"
+    const val Register = "profile/register"
     const val SignIn = "profile/sign-in"
     const val Section = "profile/section/{section}"
 
@@ -102,7 +105,7 @@ internal fun NavGraphBuilder.installProfileRoutes(
             back()
         }
     }
-    composable(ProfileNavigation.SignIn) { ProfileSignInRoute(back) }
+    installAccountRoutes(controller, back)
     composable(ProfileNavigation.Section) { entry ->
         val name = entry.arguments?.getString("section")
         val section = ProfileSection.entries.firstOrNull { it.name == name }
@@ -151,13 +154,28 @@ private fun EditProfileRoute(imageLoader: ImageLoader?, back: () -> Unit, signIn
     }
 }
 
+private fun NavGraphBuilder.installAccountRoutes(controller: NavHostController, back: () -> Unit) {
+    composable(ProfileNavigation.SignIn) {
+        ProfileSignInRoute(back, if (BuildConfig.DEBUG) {
+            { controller.openProfileRoute(ProfileNavigation.Register) }
+        } else null)
+    }
+    if (BuildConfig.DEBUG) {
+        composable(ProfileNavigation.Register) {
+            RegistrationScreen(hiltViewModel(), {
+                if (controller.currentDestination?.route == ProfileNavigation.Register) back()
+            })
+        }
+    }
+}
+
 @Composable
-private fun ProfileSignInRoute(back: () -> Unit) {
+private fun ProfileSignInRoute(back: () -> Unit, register: (() -> Unit)?) {
     val model: ProfileViewModel = hiltViewModel()
     val result by model.signInResult.collectAsStateWithLifecycle()
     val loading by model.signingIn.collectAsStateWithLifecycle()
     LaunchedEffect(result) {
         if (result is DomainResult.Success) back()
     }
-    ProfileSignInScreen(back, model::signIn, loading, (result as? DomainResult.Failure)?.error)
+    ProfileSignInScreen(back, model::signIn, loading, (result as? DomainResult.Failure)?.error, register)
 }
