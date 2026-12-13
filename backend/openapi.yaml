@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: SoundScape — серверные HTTP-контракты
-  version: 1.6.0
+  version: 1.7.0
   description: |
     Контракт HTTP API SoundScape (Supabase/PostgreSQL/PostGIS/Auth/Storage/Edge). Спецификация включает локальные изменения BE-02. Доступность каждой операции в облаке зависит от применённых миграций и развёрнутых функций.
 
@@ -367,12 +367,24 @@ paths:
         '422': {$ref: '#/components/responses/AuthError'}
         '429': {$ref: '#/components/responses/AuthError'}
         '500': {$ref: '#/components/responses/AuthError'}
+  /auth/v1/resend:
+    post:
+      tags: [Auth]
+      operationId: resendSignup
+      summary: Повторить отправку кода регистрации
+      security: [{PublishableKey: []}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ResendSignup'}}}}
+      responses:
+        '200': {description: 'Запрос принят, доставка не гарантирована'}
+        '400': {$ref: '#/components/responses/AuthError'}
+        '422': {$ref: '#/components/responses/AuthError'}
+        '429': {description: Ограничение отправки, headers: {Retry-After: {schema: {type: string}}}}
   /auth/v1/verify:
     post:
       tags: [Auth]
       summary: Подтвердить email или код восстановления
       operationId: verifyAuthOtp
-      description: В почтовом сценарии Android может получить токены через разрешённый redirect.
+      description: Для регистрации Android передаёт type=email, email и шестизначный token без token_hash. Ошибка 403 otp_expired также возможна при неверном или использованном коде.
       security: [{PublishableKey: []}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/AuthVerify'}}}}
       responses:
@@ -1864,6 +1876,13 @@ components:
         properties:
           auth_code: {type: string, writeOnly: true}
           code_verifier: {type: string, writeOnly: true}
+    ResendSignup:
+      type: object
+      required: [type, email]
+      additionalProperties: false
+      properties:
+        type: {type: string, enum: [signup]}
+        email: {type: string, format: email}
     AuthVerify:
       type: object
       required: [type]
@@ -1874,7 +1893,18 @@ components:
         token_hash: {type: string, writeOnly: true}
       oneOf:
       - required: [email, token]
+        not: {required: [token_hash]}
+        properties:
+          type: {enum: [email, recovery]}
+        allOf:
+        - anyOf:
+          - properties: {type: {enum: [recovery]}}
+          - properties: {token: {type: string, pattern: '^[0-9]{6}$'}}
       - required: [token_hash]
+        not:
+          anyOf:
+          - required: [email]
+          - required: [token]
     AuthUser:
       type: object
       required: [id]
@@ -1884,11 +1914,11 @@ components:
         email_confirmed_at: {type: string, format: date-time}
     AuthSession:
       type: object
-      required: [access_token, refresh_token, user]
+      required: [access_token, refresh_token, expires_in, user]
       properties:
-        access_token: {type: string}
-        refresh_token: {type: string}
-        expires_in: {type: integer, minimum: 0}
+        access_token: {type: string, minLength: 1}
+        refresh_token: {type: string, minLength: 1}
+        expires_in: {type: integer, minimum: 1}
         token_type: {type: string}
         user: {$ref: '#/components/schemas/AuthUser'}
     AuthSignup:

@@ -1,6 +1,30 @@
 package com.soundscape.app
 
 import android.graphics.Bitmap
+import android.content.ClipData
+import android.content.ClipboardManager
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.performSemanticsAction
+import com.soundscape.app.core.domain.model.EmailVerificationProof
+import com.soundscape.app.core.domain.model.EmailVerificationPurpose
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import com.soundscape.app.navigation.ProfileNavigation
+import com.soundscape.app.navigation.installRegistrationRoutes
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.performTextClearance
+import com.soundscape.app.core.domain.model.DomainResult
+import com.soundscape.app.core.network.ProfileApi
+import com.soundscape.app.presentation.profile.ConfirmationPhase
+import com.soundscape.app.presentation.profile.EmailConfirmationScreen
+import com.soundscape.app.presentation.profile.ProfileSignInScreen
+import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.junit.Assume.assumeFalse
 import android.os.Bundle
 import android.os.Parcel
 import androidx.compose.foundation.background
@@ -79,10 +103,16 @@ class RegistrationTest {
     private lateinit var model: RegistrationViewModel
     private lateinit var account: RemoteAccountRepository
     private val accepted = mutableListOf<PendingConfirmation>()
+    private lateinit var mailbox: OkHttpClient
+    private lateinit var reopen: () -> RemoteAccountRepository
+    private val stage = mutableStateOf("register")
     private var exits = 0
 
     @After fun close() {
-        if (::model.isInitialized) compose.runOnIdle { model.clearForm() }
+        if (::model.isInitialized) compose.runOnIdle {
+            model.confirmation.clear()
+            model.clearForm()
+        }
         if (::model.isInitialized) server.shutdown()
     }
 
@@ -104,17 +134,30 @@ class RegistrationTest {
                 .create(SessionApi::class.java)
         }
         val remote = RemoteCall(config, ConnectivityChecker { false }, NetworkErrorMapper(json))
-        val state = SessionState(EncryptedSessionStore(context, config))
-        val auth = SessionAuthorization(api, remote, state)
-        val session = SupabaseProfileSession(api, Lazy { error("Unexpected profile") }, remote, state, auth)
-        account = RemoteAccountRepository(api, remote, session, json, auth)
+        mailbox = OkHttpClient.Builder().sslSocketFactory(tls.sslSocketFactory(), tls.trustManager).build()
+        val profiles = Lazy {
+            Retrofit.Builder().baseUrl(config.url).client(client)
+                .addConverterFactory(json.asConverterFactory("application/json".toMediaType())).build()
+                .create(ProfileApi::class.java)
+        }
+        reopen = {
+            val state = SessionState(EncryptedSessionStore(context, config))
+            val auth = SessionAuthorization(api, remote, state)
+            val session = SupabaseProfileSession(api, profiles, remote, state, auth)
+            RemoteAccountRepository(api, remote, session, json, auth)
+        }
+        account = reopen()
         model = RegistrationViewModel(account)
         compose.setContent {
             val mode = if (dark) SoundScapeMode.Dark else SoundScapeMode.Light
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale)) {
                 SoundScapeTheme(ThemeOptions(mode = mode)) {
                     Box(Modifier.background(SoundScapeTheme.colors.surface).systemBarsPadding()) {
-                        RegistrationScreen(model, { exits++ }) { accepted.add(it) }
+                        when (stage.value) {
+                            "login" -> LocalRegistrationGraph()
+                            "confirm" -> EmailConfirmationScreen(model.confirmation) { stage.value = it.name }
+                            "register" -> RegistrationScreen(model, { exits++ }) { accepted.add(it) }
+                        }
                     }
                 }
             }
@@ -131,8 +174,7 @@ class RegistrationTest {
 
     private fun submit() = compose.onNodeWithText("Создать аккаунт").performScrollTo().performClick()
 
-    private fun fill(email: String = "demo@example.test") {
-        val password = UUID.randomUUID().toString().take(8)
+    private fun fill(email: String = "demo@example.test", password: String = UUID.randomUUID().toString().take(8)) {
         compose.onNodeWithTag("Email").performTextReplacement(email)
         compose.onNodeWithTag("Password").performTextReplacement(password)
         compose.onNodeWithTag("Repeat").performTextReplacement(password)
@@ -236,6 +278,164 @@ class RegistrationTest {
         compose.waitUntil(5000) { model.state.value.phase == RegistrationPhase.RateLimited }
         compose.onNodeWithText("Создать аккаунт").assertIsNotEnabled()
         capture("limited")
+    }
+
+    @Test fun confirmationStates() {
+        openConfirmation("demo@example.test")
+        capture("ss26-main")
+        val field = compose.onNodeWithTag("Otp")
+        field.performClick().performTextInput("001")
+        capture("ss26-partial")
+        if (args.getString("ss25") == "1") {
+            val image = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+            File(context.getExternalFilesDir("ss25"), "ss26-keyboard.png").outputStream().use {
+                check(image.compress(Bitmap.CompressFormat.PNG, 100, it))
+            }
+        }
+        val confirm = compose.onNodeWithText("Подтвердить")
+        confirm.assertIsNotEnabled()
+        field.performTextClearance()
+        val clipboard = context.getSystemService(ClipboardManager::class.java)
+        compose.runOnIdle { clipboard.setPrimaryClip(ClipData.newPlainText("fixture", "023456")) }
+        field.performSemanticsAction(SemanticsActions.PasteText)
+        compose.waitForIdle()
+        assertTrue(model.confirmation.state.value.code == "023456")
+        capture("ss26-ready")
+        assertEquals(0, server.requestCount)
+        server.enqueue(MockResponse().setResponseCode(403).setBody("""{"error_code":"otp_expired"}""")
+            .setBodyDelay(2, TimeUnit.SECONDS))
+        confirm.performScrollTo().performClick()
+        capture("ss26-checking")
+        compose.waitUntil(10000) { model.confirmation.state.value.phase == ConfirmationPhase.Invalid }
+        capture("ss26-invalid")
+        server.shutdown()
+        confirm.performScrollTo().performClick()
+        compose.waitUntil(10000) { model.confirmation.state.value.phase == ConfirmationPhase.Offline }
+        capture("ss26-offline")
+    }
+
+    private fun openConfirmation(email: String, dark: Boolean = false, scale: Float = 1f, age: Long = 0) {
+        open(scale, dark)
+        compose.runOnIdle {
+            model.confirmation.begin(PendingConfirmation(email, android.os.SystemClock.elapsedRealtime() - age))
+            stage.value = "confirm"
+        }
+        compose.waitForIdle()
+    }
+
+    @Test fun confirmationResend() {
+        openConfirmation("demo@example.test", age = 61000)
+        capture("ss26-resend")
+        server.enqueue(MockResponse().setBody("{}"))
+        compose.onNodeWithText("Отправить код повторно").performScrollTo().performClick()
+        compose.waitUntil(10000) { model.confirmation.state.value.phase == ConfirmationPhase.Sent }
+        capture("ss26-sent")
+        compose.onNodeWithText("Изменить почту").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals("Edit", stage.value) }
+    }
+
+    @Test fun confirmationDark() {
+        openConfirmation("demo@example.test", dark = true)
+        capture("ss26-dark")
+    }
+
+    @Test fun confirmationLarge() {
+        openConfirmation("long-address-for-layout-tests-123456789@subdomain.example.test", scale = 1.5f)
+        capture("ss26-large")
+    }
+
+    @Composable
+    private fun LocalRegistrationGraph() {
+        val controller = rememberNavController()
+        NavHost(controller, startDestination = "goal") {
+            composable("goal") {
+                LaunchedEffect(Unit) {
+                    if (account.session.value is AccountSession.Active) {
+                        check(controller.previousBackStackEntry == null)
+                        stage.value = "done"
+                    } else {
+                        controller.navigate(ProfileNavigation.SignIn)
+                    }
+                }
+            }
+            composable(ProfileNavigation.SignIn) {
+                ProfileSignInScreen({}, { _, _ -> error("Unexpected") }, false, null) {
+                    controller.navigate(ProfileNavigation.Register)
+                }
+            }
+            installRegistrationRoutes(controller) { model }
+        }
+    }
+
+    @Test fun localConfirmation() {
+        val bridge = args.getString("ss25LocalCertificate")
+        assumeNotNull(bridge)
+        assumeFalse(File(context.noBackupFilesDir, "soundscape-session").exists())
+        stage.value = "login"
+        open(bridge = bridge)
+        compose.onNodeWithText("Зарегистрироваться").performScrollTo().performClick()
+        val email = "android-${UUID.randomUUID()}@example.test"
+        val password = UUID.randomUUID().toString()
+        fill(email, password)
+        submit()
+        compose.waitUntil(15000) { model.confirmation.state.value.email == email }
+        compose.waitForIdle()
+        assertEquals(AccountSession.Guest, account.session.value)
+        assertEquals(email, model.confirmation.state.value.email)
+        val code = delivery(email)
+        val otp = compose.onNodeWithTag("Otp")
+        otp.performTextInput(if (code == "000000") "111111" else "000000")
+        val confirm = compose.onNodeWithText("Подтвердить")
+        confirm.performScrollTo().performClick()
+        compose.waitUntil(10000) { model.confirmation.state.value.phase == ConfirmationPhase.Invalid }
+        otp.performTextClearance()
+        otp.performTextInput(code)
+        confirm.performScrollTo().performClick()
+        compose.waitUntil(15000) { stage.value == "done" }
+        assertTrue(model.confirmation.state.value.code.isEmpty())
+        assertTrue(model.confirmation.state.value.email.isEmpty())
+        if (args.getString("ss26Restart") == "prepare") return
+        runBlocking {
+            val owner = (account.session.value as AccountSession.Active).userId
+            val restored = reopen()
+            assertTrue((restored.currentUser() as? DomainResult.Success)?.value?.id == owner)
+            restored.logout()
+            assertTrue(restored.session.value == AccountSession.Guest)
+            assertTrue((restored.signIn(email, password) as? DomainResult.Success)?.value?.id == owner)
+            restored.logout()
+            assertTrue(restored.session.value == AccountSession.Guest)
+        }
+    }
+
+    private fun delivery(email: String): String {
+        val request = Request.Builder().url("https://localhost:55330/test-mail/$email").build()
+        return mailbox.newCall(request).execute().use {
+            check(it.isSuccessful)
+            it.body!!.string()
+        }
+    }
+
+    @Test fun localRestoreAfterRestart() {
+        val bridge = args.getString("ss25LocalCertificate")
+        assumeNotNull(bridge)
+        org.junit.Assume.assumeTrue(args.getString("ss26Restart") == "restore")
+        open(bridge = bridge)
+        runBlocking {
+            val owner = checkNotNull((account.currentUser() as? DomainResult.Success)?.value)
+            assertTrue(account.session.value is AccountSession.Active)
+            account.logout()
+            assertEquals(AccountSession.Guest, account.session.value)
+            val email = "android-${UUID.randomUUID()}@example.test"
+            assertTrue(account.register(email, UUID.randomUUID().toString()) is DomainResult.Success)
+            assertEquals(AccountSession.Guest, account.session.value)
+            val proof = EmailVerificationProof.Code(email, delivery(email))
+            assertTrue(account.verifyEmail(EmailVerificationPurpose.SIGN_UP, proof) is DomainResult.Success)
+            val second = checkNotNull((account.currentUser() as? DomainResult.Success)?.value)
+            assertTrue(second.id != owner.id)
+            assertEquals(second.id, (account.session.value as AccountSession.Active).userId)
+            account.logout()
+            assertEquals(AccountSession.Guest, account.session.value)
+        }
     }
 
     @Test fun localSignup() {

@@ -24,6 +24,9 @@ interface AccountRepository : AuthRepository {
         proof: EmailVerificationProof,
     ): DomainResult<AccountSession>
 
+    /** Sends a fresh registration challenge. */
+    suspend fun resendSignup(email: String): DomainResult<Unit>
+
     /** Requests account recovery. */
     suspend fun recover(email: String): DomainResult<Unit>
 

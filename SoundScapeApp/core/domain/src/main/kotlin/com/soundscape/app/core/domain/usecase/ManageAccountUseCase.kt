@@ -27,6 +27,10 @@ class ManageAccountUseCase(private val account: AccountRepository) {
         }
     }
 
+    /** Sends a new confirmation code without repeating registration. */
+    suspend fun resendSignup(email: String): DomainResult<Unit> =
+        registrationEmailError(email)?.let { DomainResult.Failure(it) } ?: account.resendSignup(email.trim())
+
     /** Requests password recovery at the given address. */
     suspend fun recover(email: String): DomainResult<Unit> =
         emailError(email)?.let { DomainResult.Failure(it) } ?: account.recover(email)
@@ -39,7 +43,9 @@ class ManageAccountUseCase(private val account: AccountRepository) {
         val validation = when (proof) {
             is EmailVerificationProof.LinkHash -> validateProof(proof.tokenHash)
             is EmailVerificationProof.Code -> emailError(proof.email)?.let { DomainResult.Failure(it) }
-                ?: validateProof(proof.code)
+                ?: if (purpose == EmailVerificationPurpose.SIGN_UP && !Regex("[0-9]{6}").matches(proof.code)) {
+                    invalid("proof", "invalid_code")
+                } else validateProof(proof.code)
         }
         if (validation is DomainResult.Failure) return validation
         return account.verifyEmail(purpose, proof)

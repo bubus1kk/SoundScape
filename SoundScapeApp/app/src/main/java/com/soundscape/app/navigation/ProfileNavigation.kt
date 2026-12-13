@@ -1,7 +1,11 @@
 package com.soundscape.app.navigation
 
 import android.net.Uri
-import com.soundscape.app.BuildConfig
+import androidx.compose.runtime.remember
+import androidx.navigation.NavBackStackEntry
+import com.soundscape.app.presentation.profile.ConfirmationExit
+import com.soundscape.app.presentation.profile.EmailConfirmationScreen
+import com.soundscape.app.presentation.profile.RegistrationViewModel
 import com.soundscape.app.presentation.profile.RegistrationScreen
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -39,6 +43,7 @@ internal object ProfileNavigation {
     const val Edit = "profile/edit"
     const val Public = "profile/public/{profileId}"
     const val Material = "profile/public/{profileId}/{kind}/{materialId}"
+    const val Confirm = "profile/confirm-email"
     const val Register = "profile/register"
     const val SignIn = "profile/sign-in"
     const val Section = "profile/section/{section}"
@@ -156,15 +161,37 @@ private fun EditProfileRoute(imageLoader: ImageLoader?, back: () -> Unit, signIn
 
 private fun NavGraphBuilder.installAccountRoutes(controller: NavHostController, back: () -> Unit) {
     composable(ProfileNavigation.SignIn) {
-        ProfileSignInRoute(back, if (BuildConfig.DEBUG) {
-            { controller.openProfileRoute(ProfileNavigation.Register) }
-        } else null)
+        ProfileSignInRoute(back) { controller.openProfileRoute(ProfileNavigation.Register) }
     }
-    if (BuildConfig.DEBUG) {
-        composable(ProfileNavigation.Register) {
-            RegistrationScreen(hiltViewModel(), {
-                if (controller.currentDestination?.route == ProfileNavigation.Register) back()
-            })
+    installRegistrationRoutes(controller) { hiltViewModel(it) }
+}
+
+internal fun NavGraphBuilder.installRegistrationRoutes(
+    controller: NavHostController,
+    registration: @Composable (NavBackStackEntry) -> RegistrationViewModel,
+) {
+    composable(ProfileNavigation.Register) { entry ->
+        val model = registration(entry)
+        RegistrationScreen(model, {
+            if (controller.currentDestination?.route == ProfileNavigation.Register) controller.popBackStack()
+        }) { pending ->
+            model.clearForm()
+            model.confirmation.begin(pending)
+            controller.openProfileRoute(ProfileNavigation.Confirm)
+        }
+    }
+    composable(ProfileNavigation.Confirm) { entry ->
+        val parent = remember(entry) { controller.getBackStackEntry(ProfileNavigation.Register) }
+        val model = registration(parent)
+        EmailConfirmationScreen(model.confirmation) { destination ->
+            if (controller.currentDestination?.route == ProfileNavigation.Confirm) {
+                model.confirmation.clear()
+                when (destination) {
+                    ConfirmationExit.Edit -> controller.popBackStack()
+                    ConfirmationExit.Login -> controller.popBackStack(ProfileNavigation.SignIn, false)
+                    ConfirmationExit.Finished -> controller.popBackStack(ProfileNavigation.SignIn, true)
+                }
+            }
         }
     }
 }

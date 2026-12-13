@@ -256,6 +256,38 @@ class NetworkDataContractTest {
         }
     }
 
+    @Test fun signupCodeAndResendUsePublicRequests() = runTest {
+        Fixture(guest = true).use { f ->
+            val email = "test@example.test"
+            f.server.enqueue(json("{}"))
+            assertEquals(DomainResult.Success(Unit), f.account.resendSignup(email))
+            val resend = f.request()
+            assertEquals("/auth/v1/resend", resend.path)
+            assertNull(resend.getHeader("Authorization"))
+            assertEquals("""{"email":"$email","type":"signup"}""", resend.body.readUtf8())
+            val proof = EmailVerificationProof.Code(email, "012345")
+            val purpose = EmailVerificationPurpose.SIGN_UP
+            f.server.enqueue(json("""{"error_code":"otp_expired"}""").setResponseCode(403))
+            assertTrue((f.account.verifyEmail(purpose, proof) as DomainResult.Failure).error is DomainError.Validation)
+            val verify = f.request()
+            assertNull(verify.getHeader("Authorization"))
+            assertEquals("""{"type":"email","email":"$email","token":"012345"}""", verify.body.readUtf8())
+            for (bad in listOf("{}", f.tokens(OWNER, "", "refresh"), f.tokens(OWNER, "access", ""))) {
+                f.server.enqueue(json(bad))
+                assertTrue(f.account.verifyEmail(purpose, proof) is DomainResult.Failure)
+                assertEquals(AccountSession.Guest, f.account.session.value)
+            }
+            val valid = f.tokens(OWNER, "access", "refresh").replace(
+                """"user":{""", """"user":{"email":"$email",""",
+            )
+            f.server.enqueue(json(valid.replace(email, "other@example.test")))
+            assertTrue(f.account.verifyEmail(purpose, proof) is DomainResult.Failure)
+            assertEquals(AccountSession.Guest, f.account.session.value)
+            f.server.enqueue(json(valid))
+            assertEquals(DomainResult.Success(AccountSession.Active(OWNER)), f.account.verifyEmail(purpose, proof))
+        }
+    }
+
     @Test fun `email challenge signup and password recovery use distinct safe request bodies`() = runTest {
         Fixture(guest = true).use { f ->
             f.server.enqueue(json("""{"id":"$OWNER"}"""))

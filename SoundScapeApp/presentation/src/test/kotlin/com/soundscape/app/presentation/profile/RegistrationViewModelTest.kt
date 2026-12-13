@@ -36,7 +36,7 @@ class RegistrationViewModelTest {
 
     @Before fun setup() {
         Dispatchers.setMain(dispatcher)
-        model = RegistrationViewModel(account)
+        model = RegistrationViewModel(account) { dispatcher.scheduler.currentTime }
     }
 
     @After fun close() { Dispatchers.resetMain() }
@@ -127,6 +127,64 @@ class RegistrationViewModelTest {
         assertEquals(setOf(RegistrationField.Password), state.errors)
     }
 
+    @Test fun confirmationUsesDeadlineAndSerializesActions() = runTest(dispatcher) {
+        val flow = model.confirmation
+        val email = "a@example.test"
+        val state = flow.state
+        advanceTimeBy(1234)
+        flow.begin(PendingConfirmation(email, 0))
+        runCurrent()
+        assertEquals(59L, state.value.seconds)
+        flow.resend()
+        flow.edit("0x1٢234567")
+        assertEquals("012345", state.value.code)
+        assertTrue(state.value.ready)
+        assertFalse(state.value.toString().contains(email))
+        advanceTimeBy(58766)
+        runCurrent()
+        assertEquals(0, account.calls)
+        assertEquals(0L, state.value.seconds)
+        flow.resend()
+        flow.verify()
+        flow.resend()
+        advanceTimeBy(101)
+        assertEquals(1, account.calls)
+        assertEquals(60L, state.value.seconds)
+        assertEquals("", state.value.code)
+        flow.edit("012345")
+        account.failure = DomainError.Validation("proof", "invalid_code")
+        flow.verify()
+        flow.verify()
+        advanceTimeBy(101)
+        assertEquals(ConfirmationPhase.Invalid, state.value.phase)
+        account.failure = DomainError.Network
+        flow.verify()
+        advanceTimeBy(101)
+        assertEquals(ConfirmationPhase.Offline, state.value.phase)
+        account.failure = null
+        flow.verify()
+        advanceTimeBy(101)
+        assertEquals(ConfirmationState(phase = ConfirmationPhase.Done), state.value)
+        assertEquals(4, account.calls)
+    }
+
+    @Test fun clearCancelsPendingVerificationAndRateLimitExtendsCooldown() = runTest(dispatcher) {
+        val flow = model.confirmation
+        flow.begin(PendingConfirmation("a@example.test", 0))
+        advanceTimeBy(60001)
+        account.failure = DomainError.RateLimited(90.seconds)
+        flow.resend()
+        advanceTimeBy(101)
+        assertEquals(90L, flow.state.value.seconds)
+        flow.edit("012345")
+        flow.verify()
+        runCurrent()
+        flow.clear()
+        advanceTimeBy(500)
+        assertEquals(ConfirmationState(), flow.state.value)
+        assertEquals(AccountSession.Guest, account.session.value)
+    }
+
     private class SignupAccount : AccountRepository {
         override val session = MutableStateFlow<AccountSession>(AccountSession.Guest)
         var calls = 0
@@ -141,10 +199,26 @@ class RegistrationViewModelTest {
         }
 
         override suspend fun signIn(email: String, password: String) = error("Unexpected sign-in")
-        override suspend fun currentUser() = error("Unexpected profile")
-        override suspend fun verifyEmail(purpose: EmailVerificationPurpose, proof: EmailVerificationProof) =
-            error("Unexpected verification")
+        private val id = UUID.randomUUID()
+        override suspend fun currentUser() =
+            DomainResult.Success(com.soundscape.app.core.domain.model.UserProfile(id, "demo"))
+        override suspend fun verifyEmail(
+            purpose: EmailVerificationPurpose, proof: EmailVerificationProof,
+        ): DomainResult<AccountSession> {
+            check(purpose == EmailVerificationPurpose.SIGN_UP)
+            check(proof is EmailVerificationProof.Code && proof.code == "012345")
+            calls++
+            delay(100)
+            failure?.let { return DomainResult.Failure(it) }
+            session.value = AccountSession.Active(id)
+            return DomainResult.Success(session.value)
+        }
         override suspend fun changePassword(password: String) = error("Unexpected change")
+        override suspend fun resendSignup(email: String): DomainResult<Unit> {
+            calls++
+            delay(100)
+            return failure?.let { DomainResult.Failure(it) } ?: DomainResult.Success(Unit)
+        }
         override suspend fun recover(email: String) = error("Unexpected recovery")
         override suspend fun refresh() = error("Unexpected refresh")
         override suspend fun logout() = error("Unexpected logout")

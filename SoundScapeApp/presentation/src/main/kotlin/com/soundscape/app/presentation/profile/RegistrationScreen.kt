@@ -139,6 +139,18 @@ private fun RegistrationSubmit(form: RegistrationState, submit: () -> Unit) {
 
 @Composable
 private fun RegistrationIntro() {
+    AccountBrand()
+    val colors = SoundScapeTheme.colors
+    val type = MaterialTheme.typography
+    Text(stringResource(R.string.registration_heading), style = type.headlineMedium, color = colors.text)
+    Spacer(Modifier.height(SoundScapeTheme.spacing.space24))
+    Text(stringResource(R.string.registration_description), style = type.bodyMedium.copy(fontSize = 13.sp),
+        color = colors.textMuted)
+    Spacer(Modifier.height(24.dp))
+}
+
+@Composable
+internal fun AccountBrand() {
     val colors = SoundScapeTheme.colors
     val type = MaterialTheme.typography
     Spacer(Modifier.height(24.dp))
@@ -152,11 +164,6 @@ private fun RegistrationIntro() {
         }
     }
     Spacer(Modifier.height(40.dp))
-    Text(stringResource(R.string.registration_heading), style = type.headlineMedium, color = colors.text)
-    Spacer(Modifier.height(SoundScapeTheme.spacing.space24))
-    Text(stringResource(R.string.registration_description), style = type.bodyMedium.copy(fontSize = 13.sp),
-        color = colors.textMuted)
-    Spacer(Modifier.height(24.dp))
 }
 
 @Composable

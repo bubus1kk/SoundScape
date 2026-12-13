@@ -35,7 +35,11 @@ class AuthTokens(
 )
 
 @Serializable
-class AuthUser(val id: String)
+class AuthUser(val id: String, val email: String? = null)
+
+/** Sends a new signup email. */
+@Serializable
+class ResendSignup(val email: String, val type: String)
 
 /** Email used to request a recovery challenge. */
 @Serializable
@@ -80,6 +84,10 @@ interface SessionApi {
     @Headers("X-Soundscape-Auth: Public")
     @POST("auth/v1/signup")
     suspend fun register(@Body credentials: PasswordGrant): Response<JsonObject>
+
+    @Headers("X-Soundscape-Auth: Public")
+    @POST("auth/v1/resend")
+    suspend fun resend(@Body request: ResendSignup): Response<Void>
 
     /** Requests a recovery email. */
     @Headers("X-Soundscape-Auth: Public")

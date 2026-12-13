@@ -23,6 +23,7 @@ class AccountAndSyncTest {
                 calls.add(purpose.name)
                 return DomainResult.Success(AccountSession.Active(id))
             }
+            override suspend fun resendSignup(email: String) = DomainResult.Success(Unit)
             override suspend fun recover(email: String): DomainResult<Unit> {
                 calls.add(email)
                 return DomainResult.Success(Unit)
@@ -49,6 +50,16 @@ class AccountAndSyncTest {
         assertValidation(account.changePassword(""))
         assertValidation(account.delete(false))
         assertTrue(calls.isEmpty())
+        val purpose = EmailVerificationPurpose.SIGN_UP
+        val email = "owner@example.test"
+        for (code in listOf("", "01234", "1234567", "١٢٣٤٥٦", "12345x")) {
+            assertValidation(account.verify(purpose, EmailVerificationProof.Code(email, code)))
+        }
+        assertValidation(account.resendSignup("bad"))
+        assertSuccess(account.resendSignup(email))
+        assertSuccess(account.verify(purpose, EmailVerificationProof.Code(email, "012345")))
+        assertEquals(listOf("SIGN_UP"), calls)
+        calls.clear()
         assertEquals(DomainResult.Success(RegistrationStatus.CONFIRMATION_REQUIRED),
             account.register(" owner@example.test ", "abcdefgh"))
         assertEquals(DomainResult.Failure(DomainError.Network),

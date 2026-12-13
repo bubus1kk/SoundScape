@@ -37,12 +37,18 @@ data class RegistrationState(
     override fun toString() = "RegistrationState($phase)"
 }
 
-class PendingConfirmation(val email: String) {
+class PendingConfirmation(val email: String, val sentAt: Long) {
     val route = "profile/confirm-email"
 }
 
 @HiltViewModel
-class RegistrationViewModel @Inject constructor(private val account: AccountRepository) : ViewModel() {
+class RegistrationViewModel internal constructor(
+    private val account: AccountRepository,
+    private val now: () -> Long,
+) : ViewModel() {
+    @Inject constructor(account: AccountRepository) : this(account, android.os.SystemClock::elapsedRealtime)
+
+    val confirmation = EmailConfirmation(account, viewModelScope, now)
     private val useCase = ManageAccountUseCase(account)
     private val mutable = MutableStateFlow(RegistrationState())
     val state = mutable.asStateFlow()
@@ -101,7 +107,7 @@ class RegistrationViewModel @Inject constructor(private val account: AccountRepo
         val error = (result as? DomainResult.Failure)?.error
         when {
             result == DomainResult.Success(RegistrationStatus.CONFIRMATION_REQUIRED) -> {
-                pending = PendingConfirmation(form.email.trim())
+                pending = PendingConfirmation(form.email.trim(), now())
                 mutable.value = RegistrationState(phase = RegistrationPhase.ConfirmationRequired, locked = true)
             }
             error is DomainError.RateLimited -> {

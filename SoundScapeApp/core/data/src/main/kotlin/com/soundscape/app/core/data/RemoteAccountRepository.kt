@@ -18,6 +18,9 @@ import com.soundscape.app.core.network.PasswordGrant
 import com.soundscape.app.core.network.RecoveryEmail
 import com.soundscape.app.core.network.SessionApi
 import com.soundscape.app.core.network.VerificationGrant
+import com.soundscape.app.core.network.ResendSignup
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import dagger.Lazy
 import java.util.UUID
 import javax.inject.Inject
@@ -59,12 +62,22 @@ class RemoteAccountRepository @Inject constructor(
             is EmailVerificationProof.LinkHash -> VerificationGrant(type, tokenHash = proof.tokenHash)
         }
         val ticket = profileSession.storage.startSignIn()
-        return remote.execute({ api.get().verify(grant) }, ::toSession).flatMap {
+        return remote.executeStatus({ api.get().verify(grant) }) { status, tokens ->
+            require(status == HTTP_OK)
+            if (purpose == EmailVerificationPurpose.SIGN_UP && proof is EmailVerificationProof.Code) {
+                require(tokens.user.email.equals(proof.email, ignoreCase = true))
+            }
+            toSession(tokens)
+        }.flatMap {
+            currentCoroutineContext().ensureActive()
             profileSession.storage.completeSignIn(ticket, it).map { bound ->
                 AccountSession.Active(bound.tokens.id, bound.role)
             }
         }
     }
+
+    override suspend fun resendSignup(email: String) =
+        remote.executeEmpty { api.get().resend(ResendSignup(email, "signup")) }
 
     override suspend fun recover(email: String) = remote.executeEmpty { api.get().recover(RecoveryEmail(email)) }
 

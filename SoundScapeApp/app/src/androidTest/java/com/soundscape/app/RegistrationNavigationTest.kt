@@ -41,8 +41,8 @@ class RegistrationNavigationTest {
 
     @Test fun guestCanRotateAndReturnToSignIn() {
         mount()
-        val link = compose.onNodeWithText("Зарегистрироваться")
-        link.performScrollTo().performClick()
+        fun link() = compose.onNodeWithText("Зарегистрироваться")
+        link().performScrollTo().performClick()
         compose.onNodeWithTag("Email").performTextInput("rotation@example.test")
         compose.runOnIdle { compose.activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
         compose.waitUntil(10000) {
@@ -51,10 +51,10 @@ class RegistrationNavigationTest {
         mount()
         compose.onNodeWithText("rotation@example.test").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Войти").performScrollTo().performClick()
-        link.performScrollTo().assertIsDisplayed()
-        link.performClick()
-        compose.onNodeWithTag("Email").assertIsDisplayed()
+        link().performScrollTo().assertIsDisplayed()
+        link().performClick()
+        compose.onNodeWithTag("Email").performScrollTo().assertIsDisplayed()
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        link.performScrollTo().assertIsDisplayed()
+        link().performScrollTo().assertIsDisplayed()
     }
 }

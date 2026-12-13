@@ -83,6 +83,7 @@ class NetworkErrorMapper @Inject constructor(private val json: Json) {
         val code = errorCode(error)
         val message = (error?.get("message") as? JsonPrimitive)?.contentOrNull
         return when {
+            code == "otp_expired" -> DomainError.Validation("proof", "invalid_code")
             code == "INVALID_API_KEY" -> DomainError.Server
             code == "session_expired" -> DomainError.SessionUnavailable(SessionFailure.EXPIRED)
             code in revokedSessionCodes -> DomainError.SessionUnavailable(SessionFailure.REVOKED)

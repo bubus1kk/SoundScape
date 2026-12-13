@@ -1,0 +1,22 @@
+<resources>
+    <string name="confirmation_title">Подтверждение почты</string>
+    <string name="confirmation_heading">Подтверди почту</string>
+    <string name="confirmation_description">Мы отправили шестизначный код на %1$s</string>
+    <string name="confirmation_label">Код из письма</string>
+    <string name="confirmation_ttl">Код действует 10 минут</string>
+    <string name="confirmation_confirm">Подтвердить</string>
+    <string name="confirmation_resend">Отправить код повторно</string>
+    <string name="confirmation_timer">Отправить повторно через %1$d с</string>
+    <string name="confirmation_edit">Изменить почту</string>
+    <string name="confirmation_login">Вернуться ко входу</string>
+    <string name="confirmation_sent">Запросили новый код. Проверь почту.</string>
+    <string name="confirmation_invalid">Код неверен или срок его действия истёк.</string>
+    <string name="confirmation_limited">Слишком много запросов. Попробуй позже.</string>
+    <string name="confirmation_offline">Не удалось получить ответ. Проверь сеть и попробуй снова. Если почта уже подтверждена, вернись ко входу.</string>
+    <string name="confirmation_failed">Не удалось выполнить запрос. Попробуй ещё раз или вернись ко входу.</string>
+    <string name="confirmation_profile">Почта подтверждена. Не удалось загрузить профиль.</string>
+    <string name="confirmation_retry">Загрузить профиль</string>
+    <string name="confirmation_done">Почта подтверждена</string>
+    <string name="confirmation_checking">Проверяем код…</string>
+    <string name="confirmation_sending">Отправляем код…</string>
+</resources>
