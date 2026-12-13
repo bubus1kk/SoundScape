@@ -33,7 +33,6 @@ data class SignInState(
     val emailError: String? = null,
     val passwordError: Boolean = false,
     val retrySeconds: Long = 0,
-    val recoveryNotice: Boolean = false,
 ) {
     val busy get() = phase == SignInPhase.SigningIn || phase == SignInPhase.SignedIn
     override fun toString() = "SignInState($phase)"
@@ -48,7 +47,6 @@ data class SignInActions(
     val register: () -> Unit,
     val confirm: () -> Unit,
     val recover: () -> Unit,
-    val dismissRecovery: () -> Unit,
 )
 
 @HiltViewModel
@@ -151,9 +149,12 @@ class SignInViewModel internal constructor(
         return true
     }
 
-    fun showRecoveryNotice(visible: Boolean) {
+    fun prepareRecovery(): Boolean {
         val form = mutable.value
-        if (!form.busy) mutable.value = form.copy(recoveryNotice = visible)
+        if (form.busy) return false
+        clear()
+        mutable.value = mutable.value.copy(email = form.email)
+        return true
     }
 
     fun clear() {

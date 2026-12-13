@@ -384,22 +384,92 @@ class NetworkDataContractTest {
             assertEquals("/auth/v1/recover", recover.path)
             assertEquals("""{"email":"test@example.test"}""", recover.body.readUtf8())
 
-            f.server.enqueue(json(f.tokens(OWNER, "recovery-token", "rotating-refresh")))
             val result = f.account.verifyEmail(
                 EmailVerificationPurpose.RECOVERY, EmailVerificationProof.LinkHash("otp"),
             )
-            assertEquals(DomainResult.Success(AccountSession.Active(OWNER)), result)
+            assertTrue(result is DomainResult.Failure)
+            assertEquals(AccountSession.Guest, f.account.session.value)
+            assertEquals(3, f.server.requestCount)
+        }
+    }
+
+    @Test fun recoveryRequestsUseOnlyTheTemporaryCredentialAndKeepTheOrdinaryAccount() = runTest {
+        Fixture().use { f ->
+            f.session.restore()
+            val email = "other@example.test"
+            val original = f.memory.session
+            val recovery = f.recovery.open(email)
+            val tokens = f.tokens(ITEM, "recovery-token", "rotating-refresh").replace(
+                """"user":{""", """"user":{"email":"$email",""",
+            )
+            f.server.enqueue(json("{}"))
+            assertEquals(DomainResult.Success(Unit), recovery.sendCode())
+            val recover = f.request()
+            assertEquals("/auth/v1/recover", recover.path)
+            assertNull(recover.getHeader("Authorization"))
+            assertEquals("""{"email":"$email"}""", recover.body.readUtf8())
+            f.server.enqueue(json("{}", 429).setHeader("Retry-After", "90"))
+            assertEquals(DomainResult.Failure(DomainError.RateLimited(90.seconds)), recovery.sendCode())
+            assertEquals("/auth/v1/recover", f.request().path)
+            f.server.enqueue(json("""{"error_code":"otp_expired"}""", 403))
+            assertTrue(recovery.verify("012345") is DomainResult.Failure)
+            f.request()
+            f.server.enqueue(json(tokens.replace(email, "different@example.test")))
+            assertTrue(recovery.verify("012345") is DomainResult.Failure)
+            f.request()
+            f.server.enqueue(json(tokens))
+            assertEquals(DomainResult.Success(Unit), recovery.verify("012345"))
             val verify = f.request()
             assertEquals("/auth/v1/verify", verify.path)
-            assertEquals("""{"type":"recovery","token_hash":"otp"}""", verify.body.readUtf8())
+            assertNull(verify.getHeader("Authorization"))
+            assertEquals("""{"type":"recovery","email":"$email","token":"012345"}""", verify.body.readUtf8())
+            assertEquals(AccountSession.Active(OWNER), f.account.session.value)
+            assertTrue(f.memory.session === original)
+            assertEquals("access-a", f.session.currentAccessToken())
 
-            f.server.enqueue(json("""{"id":"$OWNER"}"""))
-            assertEquals(DomainResult.Success(Unit), f.account.changePassword("new-synthetic"))
+            f.server.enqueue(json("""{"error_code":"same_password"}""", 422))
+            assertEquals(DomainResult.Failure(DomainError.Validation("password", "same_password")),
+                recovery.changePassword("new-synthetic"))
+            f.request()
+            f.server.enqueue(json("""{"id":"$ITEM"}"""))
+            f.server.enqueue(json("{}", 503))
+            assertEquals(DomainResult.Success(Unit), recovery.changePassword("new-synthetic"))
             val password = f.request()
             assertEquals("PUT", password.method)
             assertEquals("/auth/v1/user", password.path)
             assertEquals("Bearer recovery-token", password.getHeader("Authorization"))
+            assertEquals("""{"password":"new-synthetic"}""", password.body.readUtf8())
+            val logout = f.request()
+            assertEquals("POST", logout.method)
+            assertEquals("/auth/v1/logout?scope=local", logout.path)
+            assertEquals("Bearer recovery-token", logout.getHeader("Authorization"))
+            assertTrue(recovery.invalidated.value)
+            assertTrue(recovery.changePassword("new-synthetic") is DomainResult.Failure)
+            assertTrue(f.memory.session === original)
+            assertEquals(AccountSession.Active(OWNER), f.account.session.value)
             assertFalse(f.messages.any { "recovery-token" in it || "new-synthetic" in it })
+        }
+    }
+
+    @Test fun cancelledRecoveryRevokesLateVerificationAndDoesNotInstallCredentials() = runTest {
+        Fixture(guest = true).use { f ->
+            val email = "other@example.test"
+            val recovery = f.recovery.open(email)
+            val tokens = f.tokens(ITEM, "late-recovery", "late-refresh").replace(
+                """"user":{""", """"user":{"email":"$email",""",
+            )
+            f.server.enqueue(json(tokens).setBodyDelay(300, java.util.concurrent.TimeUnit.MILLISECONDS))
+            f.server.enqueue(MockResponse().setResponseCode(204))
+            val verify = async { recovery.verify("012345") }
+            assertEquals("/auth/v1/verify", f.request().path)
+            recovery.close()
+            assertTrue(verify.await() is DomainResult.Failure)
+            val logout = f.request()
+            assertEquals("/auth/v1/logout?scope=local", logout.path)
+            assertEquals("Bearer late-recovery", logout.getHeader("Authorization"))
+            assertEquals(AccountSession.Guest, f.account.session.value)
+            assertNull(f.memory.session)
+            assertNull(f.session.currentAccessToken())
         }
     }
 
@@ -573,6 +643,7 @@ class NetworkDataContractTest {
         private val authorization = SessionAuthorization(authApi, remote, state)
         val session = SupabaseProfileSession(authApi, api(ProfileApi::class.java), remote, state, authorization)
         val account = RemoteAccountRepository(authApi, remote, session, jsonParser, authorization)
+        val recovery = SupabasePasswordRecovery(authApi, remote, state)
         val diary = RemoteMusicDiary(api(DiaryApi::class.java), session, remote)
         val shares = RemoteShares(api(ShareApi::class.java), session, remote)
 

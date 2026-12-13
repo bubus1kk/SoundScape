@@ -24,7 +24,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -78,16 +77,6 @@ fun ProfileSignInScreen(form: SignInState, actions: SignInActions) {
             Spacer(Modifier.height(48.dp))
             SignInFooter(form, actions, submit)
         }
-    }
-    if (form.recoveryNotice) {
-        AlertDialog(
-            onDismissRequest = actions.dismissRecovery,
-            title = { Text(stringResource(R.string.ss24_recovery_title)) },
-            text = { Text(stringResource(R.string.ss24_recovery_pending)) },
-            confirmButton = {
-                TextButton(actions.dismissRecovery) { Text(stringResource(R.string.ss24_acknowledge)) }
-            },
-        )
     }
 }
 

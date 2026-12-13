@@ -18,7 +18,7 @@ interface AccountRepository : AuthRepository {
     /** Registers with email and password. */
     suspend fun register(email: String, password: String): DomainResult<RegistrationStatus>
 
-    /** Confirms a signup or recovery challenge. */
+    /** Confirms signup and establishes the ordinary account session. */
     suspend fun verifyEmail(
         purpose: EmailVerificationPurpose,
         proof: EmailVerificationProof,
@@ -30,7 +30,7 @@ interface AccountRepository : AuthRepository {
     /** Requests account recovery. */
     suspend fun recover(email: String): DomainResult<Unit>
 
-    /** Sets a password in the authorized account or recovery session. */
+    /** Sets a password in the ordinary authorized account session. */
     suspend fun changePassword(password: String): DomainResult<Unit>
 
     /** Renews a session or returns its typed failure. */

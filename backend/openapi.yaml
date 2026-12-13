@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: SoundScape — серверные HTTP-контракты
-  version: 1.7.0
+  version: 1.7.1
   description: |
     Контракт HTTP API SoundScape (Supabase/PostgreSQL/PostGIS/Auth/Storage/Edge). Спецификация включает локальные изменения BE-02. Доступность каждой операции в облаке зависит от применённых миграций и развёрнутых функций.
 
@@ -352,9 +352,9 @@ paths:
   /auth/v1/recover:
     post:
       tags: [Auth]
-      summary: Отправить ссылку для восстановления пароля
+      summary: Запросить письмо с кодом восстановления пароля
       operationId: recoverPassword
-      description: Ответ сохраняет приватность существования аккаунта.
+      description: Android использует этот же запрос для повторной отправки. HTTP 200 означает обработку запроса и не подтверждает наличие аккаунта или доставку письма.
       security: [{PublishableKey: []}]
       parameters:
       - {in: query, name: redirect_to, schema: {type: string, format: uri}}
@@ -365,7 +365,10 @@ paths:
         '401': {$ref: '#/components/responses/AuthError'}
         '403': {$ref: '#/components/responses/AuthError'}
         '422': {$ref: '#/components/responses/AuthError'}
-        '429': {$ref: '#/components/responses/AuthError'}
+        '429':
+          description: Превышен лимит отправки
+          headers: {Retry-After: {schema: {type: string}}}
+          content: {application/json: {schema: {$ref: '#/components/schemas/AuthProblem'}}}
         '500': {$ref: '#/components/responses/AuthError'}
   /auth/v1/resend:
     post:
@@ -384,7 +387,7 @@ paths:
       tags: [Auth]
       summary: Подтвердить email или код восстановления
       operationId: verifyAuthOtp
-      description: Для регистрации Android передаёт type=email, email и шестизначный token без token_hash. Ошибка 403 otp_expired также возможна при неверном или использованном коде.
+      description: Android передаёт email и шестизначный token без token_hash. Для регистрации используется type=email, для восстановления type=recovery. Ошибка 403 otp_expired также возможна при неверном или использованном коде.
       security: [{PublishableKey: []}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/AuthVerify'}}}}
       responses:
@@ -418,7 +421,7 @@ paths:
       tags: [Auth]
       summary: Завершить сессию Supabase Auth
       operationId: logout
-      description: После завершения локальный клиент удаляет сохранённые токены.
+      description: Для завершения восстановления Android передаёт scope=local и access token, полученный при проверке recovery OTP.
       security: [{PublishableKey: [], UserJwt: []}]
       parameters:
       - {in: query, name: scope, schema: {type: string, enum: [global, local, others], default: global}}
@@ -444,12 +447,17 @@ paths:
       tags: [Auth]
       summary: Задать пароль в сессии восстановления
       operationId: updateAuthPassword
+      description: Android передаёт access token из ответа на проверку recovery OTP. Минимальная длина пароля 8 символов. Среди ошибок проверки пароля возможны weak_password и same_password.
       security: [{PublishableKey: [], UserJwt: []}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/AuthNewPassword'}}}}
       responses:
         '200': {description: Успешный ответ, content: {application/json: {schema: {$ref: '#/components/schemas/AuthUser'}}}}
+        '400': {$ref: '#/components/responses/AuthError'}
         '401': {$ref: '#/components/responses/AuthError'}
+        '403': {$ref: '#/components/responses/AuthError'}
         '422': {$ref: '#/components/responses/AuthError'}
+        '429': {$ref: '#/components/responses/AuthError'}
+        '500': {$ref: '#/components/responses/AuthError'}
   /storage/v1/object/soundscape-media/{objectPath}:
     parameters:
     - {in: path, name: objectPath, required: true, schema: {type: string}, description: 'Путь users/<uid>/<filename> или редакционный путь. Для загрузки editorial/covers/* используйте v1-editorial-cover.'}

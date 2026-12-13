@@ -5,8 +5,6 @@
     <string name="ss24_description">Войди, чтобы сохранять музыку, вести дневник и создавать путешествия.</string>
     <string name="ss24_recover">Забыли пароль?</string>
     <string name="ss24_recovery_title">Восстановление пароля</string>
-    <string name="ss24_recovery_pending">Восстановление пароля в приложении пока недоступно.</string>
-    <string name="ss24_acknowledge">Понятно</string>
     <string name="ss24_no_account">Нет аккаунта?</string>
     <string name="ss24_guest">Продолжить без аккаунта</string>
     <string name="ss24_guest_description">Гостю доступны публичная музыка, карта и открытые профили.</string>

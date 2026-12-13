@@ -210,6 +210,7 @@ class LocalNetworkDataTest {
         internal val profiles = Lazy { retrofit.create(ProfileApi::class.java) }
         internal val session = SupabaseProfileSession(authApi, profiles, remote, state, authorization)
         val account = RemoteAccountRepository(authApi, remote, session, json, authorization)
+        val recovery = SupabasePasswordRecovery(authApi, remote, state)
         val diary = RemoteMusicDiary(api(DiaryApi::class.java), session, remote)
         val pins = RemoteMusicPins(api(PinApi::class.java), session, remote)
         private val reader = RemotePlaylistReader(api(PlaylistsApi::class.java), remote, session)
@@ -272,8 +273,9 @@ class LocalNetworkDataTest {
                     val id = message.jsonObject.getValue("ID").jsonPrimitive.content
                     require(id.matches(Regex("[a-zA-Z0-9-]+")))
                     val detail = mailGet("/api/v1/message/$id")
+                    val pattern = if (purpose == "recovery") Regex("(?<![0-9])([0-9]{6})(?![0-9])") else tokenPattern
                     val token = sequenceOf("Text", "HTML").mapNotNull { detail[it]?.jsonPrimitive?.contentOrNull }
-                        .mapNotNull { tokenPattern.find(it)?.groupValues?.get(1) }.firstOrNull()
+                        .mapNotNull { pattern.find(it)?.groupValues?.get(1) }.firstOrNull()
                     return requireNotNull(token) { "Local mail did not include a confirmation token" }
                 }
                 delay(250)

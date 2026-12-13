@@ -9,6 +9,7 @@ import com.soundscape.app.core.domain.model.AccountSession
 import com.soundscape.app.core.domain.model.DomainResult
 import com.soundscape.app.core.domain.model.EmailVerificationProof
 import com.soundscape.app.core.domain.model.EmailVerificationPurpose
+import com.soundscape.app.core.domain.model.DomainError
 import com.soundscape.app.core.domain.model.RegistrationStatus
 import com.soundscape.app.core.domain.repository.AccountRepository
 import com.soundscape.app.core.network.AuthUser
@@ -53,10 +54,10 @@ class RemoteAccountRepository @Inject constructor(
     override suspend fun verifyEmail(
         purpose: EmailVerificationPurpose, proof: EmailVerificationProof,
     ): DomainResult<AccountSession> {
-        val type = when (purpose) {
-            EmailVerificationPurpose.SIGN_UP -> if (proof is EmailVerificationProof.Code) "email" else "signup"
-            EmailVerificationPurpose.RECOVERY -> "recovery"
+        if (purpose == EmailVerificationPurpose.RECOVERY) {
+            return DomainResult.Failure(DomainError.Validation("purpose", "use_recovery_flow"))
         }
+        val type = if (proof is EmailVerificationProof.Code) "email" else "signup"
         val grant = when (proof) {
             is EmailVerificationProof.Code -> VerificationGrant(type, email = proof.email, token = proof.code)
             is EmailVerificationProof.LinkHash -> VerificationGrant(type, tokenHash = proof.tokenHash)
@@ -64,7 +65,7 @@ class RemoteAccountRepository @Inject constructor(
         val ticket = profileSession.storage.startSignIn()
         return remote.executeStatus({ api.get().verify(grant) }) { status, tokens ->
             require(status == HTTP_OK)
-            if (purpose == EmailVerificationPurpose.SIGN_UP && proof is EmailVerificationProof.Code) {
+            if (proof is EmailVerificationProof.Code) {
                 require(tokens.user.email.equals(proof.email, ignoreCase = true))
             }
             toSession(tokens)

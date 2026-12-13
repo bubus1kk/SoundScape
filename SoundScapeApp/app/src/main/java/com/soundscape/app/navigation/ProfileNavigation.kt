@@ -37,6 +37,8 @@ import com.soundscape.app.presentation.profile.ProfileMaterialScreen
 import com.soundscape.app.presentation.profile.ProfileSection
 import com.soundscape.app.presentation.profile.ProfileSignInScreen
 import com.soundscape.app.presentation.profile.ProfileViewModel
+import com.soundscape.app.presentation.profile.RecoveryScreen
+import com.soundscape.app.presentation.profile.RecoveryViewModel
 import com.soundscape.app.presentation.profile.PublicProfileScreen
 import com.soundscape.app.presentation.settings.SettingsPage
 import java.util.UUID
@@ -167,11 +169,29 @@ internal fun NavGraphBuilder.installAccountRoutes(
     controller: NavHostController,
     signIn: @Composable (NavBackStackEntry) -> SignInViewModel = { hiltViewModel(it) },
     registration: @Composable (NavBackStackEntry) -> RegistrationViewModel = { hiltViewModel(it) },
+    recovery: @Composable (NavBackStackEntry) -> RecoveryViewModel = { hiltViewModel(it) },
 ) {
     composable(ProfileNavigation.SignIn) { entry ->
         ProfileSignInRoute(controller, signIn(entry))
     }
     installRegistrationRoutes(controller, { signIn(it).confirmation }, registration)
+    composable(ProfileNavigation.Recovery) { entry ->
+        val parent = remember(entry) { controller.previousBackStackEntry }
+        val origin = if (parent?.destination?.route == ProfileNavigation.SignIn) signIn(parent) else null
+        val model = recovery(entry)
+        LaunchedEffect(model, origin) { model.prefill(origin?.state?.value?.email.orEmpty()) }
+        RecoveryScreen(model) {
+            if (controller.currentBackStackEntry == entry) {
+                model.cancel()
+                if (!controller.popBackStack(ProfileNavigation.SignIn, false)) {
+                    controller.navigate(ProfileNavigation.SignIn) {
+                        popUpTo(ProfileNavigation.Recovery) { inclusive = true }
+                        launchSingleTop = true
+                    }
+                }
+            }
+        }
+    }
 }
 
 internal fun NavGraphBuilder.installRegistrationRoutes(
@@ -246,13 +266,9 @@ private fun ProfileSignInRoute(controller: NavHostController, model: SignInViewM
             }
         },
         recover = {
-            if (controller.graph.findNode(ProfileNavigation.Recovery) == null) {
-                model.showRecoveryNotice(true)
-            } else {
-                model.clear()
+            if (controller.currentDestination?.route == ProfileNavigation.SignIn && model.prepareRecovery()) {
                 controller.openProfileRoute(ProfileNavigation.Recovery)
             }
         },
-        dismissRecovery = { model.showRecoveryNotice(false) },
     ))
 }

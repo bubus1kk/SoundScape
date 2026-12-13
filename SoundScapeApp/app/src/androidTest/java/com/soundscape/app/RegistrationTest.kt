@@ -3,6 +3,7 @@ package com.soundscape.app
 import android.graphics.Bitmap
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ContextWrapper
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performSemanticsAction
 import com.soundscape.app.core.domain.model.EmailVerificationProof
@@ -66,6 +67,7 @@ import com.soundscape.app.core.data.RemoteCall
 import com.soundscape.app.core.data.SessionAuthorization
 import com.soundscape.app.core.data.SessionState
 import com.soundscape.app.core.data.SupabaseProfileSession
+import com.soundscape.app.core.data.SupabasePasswordRecovery
 import com.soundscape.app.core.designsystem.ui.theme.SoundScapeMode
 import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTheme
 import com.soundscape.app.core.designsystem.ui.theme.ThemeOptions
@@ -79,8 +81,12 @@ import com.soundscape.app.presentation.profile.PendingConfirmation
 import com.soundscape.app.presentation.profile.RegistrationPhase
 import com.soundscape.app.presentation.profile.RegistrationScreen
 import com.soundscape.app.presentation.profile.RegistrationViewModel
+import com.soundscape.app.presentation.profile.RecoveryViewModel
+import com.soundscape.app.presentation.profile.RecoveryOperation
+import com.soundscape.app.presentation.profile.RecoveryNotice
 import dagger.Lazy
 import java.io.File
+import java.nio.file.Files
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
 import java.util.UUID
@@ -107,10 +113,12 @@ class RegistrationTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private lateinit var model: RegistrationViewModel
     private lateinit var signInModel: SignInViewModel
+    private lateinit var recoveryModel: RecoveryViewModel
     private lateinit var account: RemoteAccountRepository
     private val accepted = mutableListOf<PendingConfirmation>()
     private lateinit var mailbox: OkHttpClient
     private lateinit var reopen: () -> RemoteAccountRepository
+    private var recoveryStorage: File? = null
     private val stage = mutableStateOf("register")
     private var exits = 0
     private var signInOpened = false
@@ -121,11 +129,13 @@ class RegistrationTest {
             model.clearForm()
             signInModel.confirmation.clear()
             signInModel.clear()
+            recoveryModel.cancel()
         }
         if (::model.isInitialized) server.shutdown()
+        recoveryStorage?.deleteRecursively()
     }
 
-    private fun open(scale: Float = 1f, dark: Boolean = false, bridge: String? = null) {
+    private fun open(scale: Float = 1f, dark: Boolean = false, bridge: String? = null, isolateSession: Boolean = false) {
         val cert = HeldCertificate.Builder().addSubjectAlternativeName("localhost").build()
         server.useHttps(HandshakeCertificates.Builder().heldCertificate(cert).build().sslSocketFactory(), false)
         server.start()
@@ -149,13 +159,22 @@ class RegistrationTest {
                 .addConverterFactory(json.asConverterFactory("application/json".toMediaType())).build()
                 .create(ProfileApi::class.java)
         }
-        reopen = {
-            val state = SessionState(EncryptedSessionStore(context, config))
+        fun repository(state: SessionState): RemoteAccountRepository {
             val auth = SessionAuthorization(api, remote, state)
             val session = SupabaseProfileSession(api, profiles, remote, state, auth)
-            RemoteAccountRepository(api, remote, session, json, auth)
+            return RemoteAccountRepository(api, remote, session, json, auth)
         }
-        account = reopen()
+        val storageContext = if (isolateSession) {
+            val directory = Files.createTempDirectory(context.cacheDir.toPath(), "ss27-session").toFile()
+            recoveryStorage = directory
+            object : ContextWrapper(context) {
+                override fun getNoBackupFilesDir(): File = directory
+            }
+        } else context
+        val state = SessionState(EncryptedSessionStore(storageContext, config))
+        reopen = { repository(SessionState(EncryptedSessionStore(storageContext, config))) }
+        account = repository(state)
+        recoveryModel = RecoveryViewModel(SupabasePasswordRecovery(api, remote, state))
         model = RegistrationViewModel(account)
         signInModel = SignInViewModel(account)
         compose.setContent {
@@ -174,11 +193,16 @@ class RegistrationTest {
         }
     }
 
-    private fun capture(name: String) {
+    private fun capture(name: String, fullWindow: Boolean = false) {
         if (args.getString("ss25") != "1") return
-        val file = File(context.getExternalFilesDir("ss25"), "$name.png")
+        val directory = if (name.startsWith("ss27-")) {
+            File(context.filesDir, "ss27-evidence").apply { mkdirs() }
+        } else context.getExternalFilesDir("ss25")
+        val file = File(directory, "$name.png")
+        val image = if (fullWindow) InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+        else compose.onRoot().captureToImage().asAndroidBitmap()
         file.outputStream().use {
-            check(compose.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it))
+            check(image.compress(Bitmap.CompressFormat.PNG, 100, it))
         }
     }
 
@@ -374,6 +398,7 @@ class RegistrationTest {
             installAccountRoutes(
                 controller, signIn = { signInModel },
                 registration = { model },
+                recovery = { recoveryModel },
             )
         }
     }
@@ -418,8 +443,8 @@ class RegistrationTest {
         }
     }
 
-    private fun delivery(email: String): String {
-        val request = Request.Builder().url("https://localhost:55330/test-mail/$email").build()
+    private fun delivery(email: String, purpose: String = "signup"): String {
+        val request = Request.Builder().url("https://localhost:55330/test-mail/$email?purpose=$purpose").build()
         return mailbox.newCall(request).execute().use {
             check(it.isSuccessful)
             it.body!!.string()
@@ -501,8 +526,13 @@ class RegistrationTest {
         compose.onNodeWithContentDescription("Скрыть пароль").assertIsDisplayed()
         compose.onNodeWithContentDescription("Скрыть пароль").performClick()
         compose.onNodeWithText("Забыли пароль?").performScrollTo().performClick()
-        compose.onNodeWithText("Восстановление пароля в приложении пока недоступно.").assertIsDisplayed()
-        compose.onNodeWithText("Понятно").performClick()
+        compose.onNodeWithText("Восстановление пароля").assertIsDisplayed()
+        capture("ss27-email")
+        compose.onNodeWithText("Отправить код").performScrollTo().performClick()
+        compose.onNodeWithText("Введи корректный email").assertIsDisplayed()
+        capture("ss27-email-error")
+        compose.onNodeWithContentDescription("Назад").performClick()
+        assertTrue(signInModel.state.value.password.isEmpty())
         compose.onNodeWithText("Зарегистрироваться").performScrollTo().performClick()
         compose.waitUntil(5000) { displays("Создать аккаунт") }
         compose.onNodeWithContentDescription("Назад").performClick()
@@ -555,7 +585,7 @@ class RegistrationTest {
         compose.onNodeWithText("Войти").performScrollTo().assertIsDisplayed()
     }
 
-    private fun snapshotActions() = SignInActions({}, {}, {}, {}, {}, {}, {}, {}, {})
+    private fun snapshotActions() = SignInActions({}, {}, {}, {}, {}, {}, {}, {})
 
     private fun enterSignIn(email: String, password: String) {
         compose.onNodeWithTag("SignInEmail").performTextReplacement(email)
@@ -564,6 +594,160 @@ class RegistrationTest {
     }
 
     private fun displays(text: String) = compose.onNodeWithText(text).isDisplayed()
+
+    @Test fun localPasswordRecoveryReturnsToSignInAndOnlyTheNewPasswordWorks() {
+        val bridge = args.getString("ss25LocalCertificate")
+        assumeNotNull(bridge)
+        val restartProof = args.getString("ss27Restart") == "prepare"
+        if (restartProof) assumeFalse(File(context.noBackupFilesDir, "soundscape-session").exists())
+        stage.value = "login"
+        open(bridge = bridge, isolateSession = !restartProof)
+        val email = "android-${UUID.randomUUID()}@example.test"
+        val oldPassword = UUID.randomUUID().toString()
+        val newPassword = UUID.randomUUID().toString()
+        val owner = runBlocking {
+            assertTrue(account.register(email, oldPassword) is DomainResult.Success)
+            val proof = EmailVerificationProof.Code(email, delivery(email))
+            val verified = account.verifyEmail(EmailVerificationPurpose.SIGN_UP, proof)
+            assertTrue(verified is DomainResult.Success)
+            val userId = (account.session.value as AccountSession.Active).userId
+            account.logout()
+            userId
+        }
+
+        compose.onNodeWithTag("SignInEmail").performTextReplacement(email)
+        compose.onNodeWithText("Забыли пароль?").performScrollTo().performClick()
+        compose.waitUntil(5000) { recoveryModel.state.value.email == email }
+        capture("ss27-prefill")
+        compose.onNodeWithText("Отправить код").performScrollTo().performClick()
+        compose.waitUntil(15000) { displays("Проверь почту") }
+        capture("ss27-code")
+        val code = delivery(email, purpose = "recovery")
+        assertTrue(code.matches(Regex("[0-9]{6}")))
+        val different = if (code == "000000") "111111" else "000000"
+        val otp = compose.onNodeWithTag("Otp")
+        otp.performScrollTo().performClick().performTextReplacement(different.take(3))
+        capture("ss27-partial-code")
+        otp.performTextReplacement(different)
+        capture("ss27-full-incorrect-code")
+        compose.onNodeWithText("Подтвердить").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitUntil(15000) { displays("Код неверен или срок его действия истёк.") }
+        capture("ss27-invalid-code")
+        otp.performScrollTo().performClick().performTextReplacement(code)
+        compose.onNodeWithText("Подтвердить").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitUntil(15000) { compose.onNodeWithTag("RecoveryPassword").isDisplayed() }
+        capture("ss27-password")
+        assertEquals(AccountSession.Guest, account.session.value)
+        runBlocking { assertEquals(DomainResult.Success(null), account.currentUser()) }
+        assertTrue(recoveryModel.state.value.code.isEmpty())
+
+        compose.onNodeWithTag("RecoveryPassword").performTextReplacement("1234567")
+        compose.onNodeWithText("Сохранить пароль").performScrollTo().performClick()
+        compose.waitUntil(5000) { recoveryModel.state.value.fieldError?.reason == "too_short" }
+        capture("ss27-short-password")
+        compose.onNodeWithTag("RecoveryPassword").performTextReplacement(newPassword)
+        compose.onNodeWithTag("RecoveryRepeated").performTextReplacement("mismatch")
+        compose.onNodeWithText("Сохранить пароль").performScrollTo().performClick()
+        compose.waitUntil(5000) { displays("Пароли не совпадают") }
+        capture("ss27-mismatch")
+        compose.onNodeWithTag("RecoveryRepeated").performTextReplacement(newPassword)
+        compose.onNodeWithText("Сохранить пароль").performScrollTo().performClick()
+        compose.waitUntil(15000) { displays("Пароль изменён") }
+        capture("ss27-success")
+        assertEquals(AccountSession.Guest, account.session.value)
+        compose.onNodeWithText("Перейти ко входу").performScrollTo().performClick()
+        enterSignIn(email, oldPassword)
+        compose.waitUntil(15000) { displays("Проверь email и пароль.") }
+        enterSignIn(email, newPassword)
+        compose.waitUntil(15000) { stage.value == "done" }
+        assertEquals(owner, (account.session.value as AccountSession.Active).userId)
+        if (restartProof) return
+        runBlocking {
+            val restored = reopen()
+            assertEquals(owner, (restored.currentUser() as DomainResult.Success).value?.id)
+            restored.logout()
+        }
+    }
+
+    @Test fun recoveryKeepsLongEmailAndOtpAccessibleInDarkThemeAtLargeFontScale() {
+        stage.value = "login"
+        open(scale = 1.5f, dark = true)
+        val email = "a".repeat(54) + "@mail.example.test"
+        compose.onNodeWithTag("SignInEmail").performTextReplacement(email)
+        compose.onNodeWithText("Забыли пароль?").performScrollTo().performClick()
+        compose.waitUntil(5000) { recoveryModel.state.value.email == email }
+        capture("ss27-large-dark-email")
+        server.enqueue(MockResponse().setBody("{}").setHeadersDelay(2, TimeUnit.SECONDS))
+        compose.onNodeWithText("Отправить код").performScrollTo().performClick()
+        compose.waitUntil(1000) { recoveryModel.state.value.operation == RecoveryOperation.Send }
+        capture("ss27-sending")
+        compose.waitUntil(10000) { displays("Проверь почту") }
+        compose.onNodeWithText("Открыть почту").assertDoesNotExist()
+        compose.onNodeWithText("Изменить почту").assertDoesNotExist()
+        val otp = compose.onNodeWithTag("Otp")
+        otp.performScrollTo().assertIsDisplayed()
+        capture("ss27-large-dark-otp")
+        otp.performClick().performTextReplacement("023")
+        compose.onNodeWithText("Подтвердить").performScrollTo().assertIsNotEnabled()
+        capture("ss27-dark-focused-code")
+        if (args.getString("ss25") == "1") {
+            val window = compose.activity.window
+            compose.runOnIdle { window.insetsController?.show(WindowInsets.Type.ime()) }
+            compose.waitUntil(5000) { window.decorView.rootWindowInsets.isVisible(WindowInsets.Type.ime()) }
+            compose.onNodeWithText("Подтвердить").performScrollTo().assertIsDisplayed()
+            capture("ss27-dark-keyboard", fullWindow = true)
+            compose.runOnIdle { window.insetsController?.hide(WindowInsets.Type.ime()) }
+            compose.waitUntil(65_000) { recoveryModel.state.value.seconds == 0L }
+            capture("ss27-resend-available")
+        }
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test fun recoveryOfflineRequestOffersRetryWithoutSendingAgain() {
+        stage.value = "login"
+        open()
+        server.enqueue(MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AT_START))
+        compose.onNodeWithTag("SignInEmail").performTextReplacement("offline@example.test")
+        compose.onNodeWithText("Забыли пароль?").performScrollTo().performClick()
+        compose.waitUntil(5000) { recoveryModel.state.value.email == "offline@example.test" }
+        compose.onNodeWithText("Отправить код").performScrollTo().performClick()
+        compose.waitUntil(8000) { recoveryModel.state.value.notice == RecoveryNotice.Offline }
+        compose.onNodeWithText("Отправить код").assertIsEnabled()
+        capture("ss27-offline")
+    }
+
+    @Test fun recoverySavingShowsProgressAndClearsPasswords() {
+        stage.value = "login"
+        open(isolateSession = true)
+        val email = "saving@example.test"
+        val owner = UUID.randomUUID()
+        val password = UUID.randomUUID().toString()
+        server.enqueue(MockResponse().setBody("{}"))
+        server.enqueue(MockResponse().setBody("""
+            {"access_token":"fixture","refresh_token":"fixture","expires_in":3600,"user":{"id":"$owner","email":"$email"}}
+        """.trimIndent()))
+        server.enqueue(MockResponse().setBody("""{"id":"$owner"}""").setHeadersDelay(3, TimeUnit.SECONDS))
+        server.enqueue(MockResponse().setResponseCode(204))
+        compose.onNodeWithTag("SignInEmail").performTextReplacement(email)
+        compose.onNodeWithText("Забыли пароль?").performScrollTo().performClick()
+        compose.waitUntil(5000) { recoveryModel.state.value.email == email }
+        compose.onNodeWithText("Отправить код").performScrollTo().performClick()
+        compose.waitUntil(5000) { displays("Проверь почту") }
+        compose.onNodeWithTag("Otp").performScrollTo().performClick().performTextReplacement("023456")
+        compose.onNodeWithText("Подтвердить").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitUntil(5000) { compose.onNodeWithTag("RecoveryPassword").isDisplayed() }
+        compose.onNodeWithTag("RecoveryPassword").performTextReplacement(password)
+        compose.onNodeWithTag("RecoveryRepeated").performTextReplacement(password)
+        compose.onNodeWithText("Сохранить пароль").performScrollTo().performClick()
+        compose.onNodeWithText("Сохраняем пароль…").assertIsNotEnabled()
+        capture("ss27-saving")
+        compose.waitUntil(8000) { displays("Пароль изменён") }
+        compose.onNodeWithText("Теперь можно войти в аккаунт с новым паролем.").assertIsDisplayed()
+        compose.onNodeWithText("Перейти ко входу").assertIsDisplayed()
+        capture("ss27-success-centered")
+        assertTrue(recoveryModel.state.value.password.isEmpty() && recoveryModel.state.value.repeated.isEmpty())
+        assertEquals(AccountSession.Guest, account.session.value)
+    }
 
     @Test fun localRestoreAfterRestart() {
         val bridge = args.getString("ss25LocalCertificate")

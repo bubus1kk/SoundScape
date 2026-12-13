@@ -109,14 +109,15 @@ class SignInViewModelTest {
         assertEquals("", state.password)
     }
 
-    @Test fun expiredAndRevokedSessionAndRecoveryNotice() = runTest {
+    @Test fun expiredAndRevokedSessionAndRecoveryPrefill() = runTest {
         account.session.value = AccountSession.Expired
         runCurrent()
         assertEquals(SignInPhase.Expired, state.phase)
-        model.showRecoveryNotice(true)
-        assertTrue(state.recoveryNotice)
-        model.showRecoveryNotice(false)
-        assertFalse(state.recoveryNotice)
+        fill()
+        val email = state.email
+        assertTrue(model.prepareRecovery())
+        assertEquals(email, state.email)
+        assertEquals("", state.password)
         account.session.value = AccountSession.Revoked
         model.clear()
         assertEquals(SignInPhase.Revoked, state.phase)
