@@ -8,6 +8,13 @@ plugins {
     alias(libs.plugins.detekt)
 }
 
+// Resolve actual host jars (including protobuf), not just dependency metadata.
+tasks.register("prepareInstrumentationHost") {
+    val host = configurations.getByName("unified-test-platform-android-test-plugin-host-additional-test-output")
+    inputs.files(host)
+    doLast { logger.lifecycle("Resolved ${inputs.files.files.size} UTP host artifacts") }
+}
+
 val supabaseUrl = providers.gradleProperty("soundscape.supabaseUrl")
     .orElse(providers.environmentVariable("SOUNDSCAPE_SUPABASE_URL")).orElse("")
 val supabasePublishableKey = providers.gradleProperty("soundscape.supabasePublishableKey")

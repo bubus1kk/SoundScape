@@ -28,9 +28,10 @@ data class DiaryRecord(
     val photoCount: Int,
     val visibility: Visibility,
     val status: DiaryRecordStatus,
+    val saved: Boolean = status == DiaryRecordStatus.Saved,
 ) {
     val destination: DiaryDestination
-        get() = if (status == DiaryRecordStatus.Saved) DiaryDestination.Open(id) else DiaryDestination.ResumeDraft(id)
+        get() = if (saved) DiaryDestination.Open(id) else DiaryDestination.ResumeDraft(id)
 }
 
 fun diaryFilter(text: String, month: YearMonth?) = DiaryQuery(

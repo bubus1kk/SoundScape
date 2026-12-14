@@ -121,7 +121,7 @@ private fun DiaryMapSelection(record: DiaryRecord, navigate: (DiaryDestination) 
             Text(listOfNotNull(record.date?.format(diaryDate), record.location).joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall)
             Text(stringResource(record.visibility.label()), style = MaterialTheme.typography.labelSmall)
-            val label = if (record.status == DiaryRecordStatus.Saved) R.string.diary_open
+            val label = if (record.saved) R.string.diary_open
             else R.string.diary_resume
             SoundScapeButton(stringResource(label), { navigate(record.destination) }, Modifier.fillMaxWidth())
         }

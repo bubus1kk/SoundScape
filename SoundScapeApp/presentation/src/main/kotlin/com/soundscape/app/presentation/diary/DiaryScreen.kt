@@ -119,7 +119,7 @@ private fun DiaryUnavailable(state: DiaryScreenState, actions: DiaryActions, mod
 }
 
 @Composable
-private fun DiaryLoading(modifier: Modifier) {
+internal fun DiaryLoading(modifier: Modifier) {
     val colors = SoundScapeTheme.colors
     Column(
         modifier.fillMaxWidth().padding(16.dp).verticalScroll(rememberScrollState()),

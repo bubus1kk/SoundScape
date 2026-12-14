@@ -335,6 +335,50 @@ class LocalOfflineDeliveryTest {
         }
     }
 
+    @Test fun diaryEntryScopesOfflineDetailAndDeliversOnlyMatchingRevision() = runBlocking {
+        val fixture = fixture()
+        val account = fixture.signIn("a")
+        val room = open()
+        val diary = fixture.diaryWithCache(fixture.metadata(room))
+        val id = UUID.randomUUID()
+        val input = DiaryInput("SS17 fixture", LocalDate.of(2026, 9, 22),
+            listOf(UUID.fromString(configuration.getValue("track"))), locationName = "Fixture City")
+        val saved = diary.create(id, input).value()
+        assertEquals(saved, diary.get(id).value())
+        fixture.offline = true
+        assertEquals(saved, diary.get(id).value())
+        fixture.offline = false
+        fixture.session.signOut()
+        fixture.signIn("b")
+        fixture.offline = true
+        assertTrue(diary.get(id) is DomainResult.Failure)
+        fixture.offline = false
+        val denied = diary.get(id) as DomainResult.Failure
+        assertTrue(denied.error == DomainError.NotFound || denied.error == DomainError.Forbidden)
+        fixture.session.signOut()
+        fixture.signIn("a")
+        val outbox = RoomSyncOutbox(room, clock)
+        val engine = fixture.engine(room, outbox, DiaryDraftPhotoStore(context, room.diaryDraftDao()))
+        fun deletion(revision: Long) = SyncOperation(MutationIdentity(account, id, UUID.randomUUID(), revision),
+            OfflineEdit.Delete(ShareKind.TRAVEL_EVENT))
+        fixture.offline = true
+        outbox.enqueue(deletion(saved.revision)).value()
+        assertEquals(SyncOperationState.Pending, outbox.observe(account).first().single().state)
+        fixture.offline = false
+        val edited = diary.update(id, saved.revision, input.copy(title = "SS17 updated")).value()
+        engine.drain(account).value()
+        val conflict = outbox.observe(account).first().single()
+        assertTrue(conflict.state is SyncOperationState.Conflict)
+        assertEquals(edited, diary.get(id).value())
+        engine.resolve(conflict, com.soundscape.app.core.domain.model.ConflictChoice.KeepRemote).value()
+        outbox.enqueue(deletion(edited.revision)).value()
+        engine.drain(account).value()
+        assertTrue(outbox.observe(account).first().isEmpty())
+        assertTrue(diary.get(id) is DomainResult.Failure)
+        fixture.offline = true
+        assertTrue(diary.get(id) is DomainResult.Failure)
+    }
+
     @Test fun privateDiaryPhotoIsPreparedBeforeParentRequestAndReplayedWithoutDuplication() = runBlocking {
         val fixture = fixture()
         val a = fixture.signIn("a")

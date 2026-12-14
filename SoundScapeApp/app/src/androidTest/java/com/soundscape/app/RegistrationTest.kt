@@ -17,6 +17,7 @@ import com.soundscape.app.navigation.ProfileNavigation
 import com.soundscape.app.navigation.installAccountRoutes
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.assertIsFocused
 import com.soundscape.app.core.domain.model.DomainResult
 import com.soundscape.app.core.network.ProfileApi
 import com.soundscape.app.presentation.profile.ConfirmationPhase
@@ -329,10 +330,19 @@ class RegistrationTest {
         val confirm = compose.onNodeWithText("Подтвердить")
         confirm.assertIsNotEnabled()
         field.performTextClearance()
+        compose.waitUntil(5_000) { model.confirmation.state.value.code.isEmpty() }
+        compose.awaitActivityFocus()
+        field.assertIsFocused()
         val clipboard = context.getSystemService(ClipboardManager::class.java)
         compose.runOnIdle { clipboard.setPrimaryClip(ClipData.newPlainText("fixture", "023456")) }
+        compose.waitUntil(5_000) {
+            compose.runOnUiThread {
+                compose.activity.hasWindowFocus() &&
+                    clipboard.primaryClip?.getItemAt(0)?.text?.toString() == "023456"
+            }
+        }
         field.performSemanticsAction(SemanticsActions.PasteText)
-        compose.waitForIdle()
+        compose.waitUntil(5_000) { model.confirmation.state.value.code.length == 6 }
         assertTrue(model.confirmation.state.value.code == "023456")
         capture("ss26-ready")
         assertEquals(0, server.requestCount)

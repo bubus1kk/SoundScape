@@ -75,7 +75,7 @@ internal class DiaryViewModel @Inject constructor(
         val offline = profile.offline.distinctUntilChanged()
         var previous = DiaryLoad()
         val loads = combine(refresh, offline, operations) { retry, disconnected, pending ->
-            Triple(retry, disconnected, pending.filter { it.edit is OfflineEdit.Diary }
+            Triple(retry, disconnected, pending.filter { it.isDiaryChange() }
                 .map { it.identity.idempotencyKey })
         }.distinctUntilChanged().transformLatest {
             emit(previous.copy(loading = true))
@@ -145,6 +145,9 @@ internal suspend fun readDiaryPages(
     }
     return DiaryLoad(entries, loading = false, error = error)
 }
+internal fun SyncOperation.isDiaryChange() = edit is OfflineEdit.Diary ||
+    edit == OfflineEdit.Delete(com.soundscape.app.core.domain.model.ShareKind.TRAVEL_EVENT)
+
 internal fun diaryOwner(account: UUID?, identity: UUID?) =
     if (account == null || identity == null) null else DiaryOwner(account, identity)
 

@@ -154,6 +154,9 @@ internal fun SoundScapeNavHost(
                 installArtistPage(controller, playback, layout, snackbar)
                 installWorkshopRoutes(controller, offline, generatorChrome = { generatorChrome = it },
                     playTracks = playback?.let { it::play })
+                composable("$DIARY_ROUTE/{entryId}") {
+                    DiaryEntryRoute(controller, snackbar, imageLoader, mapTilerKey, it)
+                }
                 composable(DIARY_ROUTE) { DiaryRoute(controller, snackbar, imageLoader, mapTilerKey) }
                 installProfileRoutes(controller, imageLoader, personalContent)
                 installSettingsRoutes(controller, offline)
@@ -260,7 +263,7 @@ private fun HomeRoute(onAction: (HomeAction) -> Unit, imageLoader: ImageLoader, 
 }
 
 @Composable
-private fun rememberHomeRecordingAction(snackbar: SnackbarHostState, owns: () -> Boolean): (HomeRecording) -> Unit {
+internal fun rememberHomeRecordingAction(snackbar: SnackbarHostState, owns: () -> Boolean): (HomeRecording) -> Unit {
     val player: DiscoveryPlayback = hiltViewModel()
     val uriHandler = LocalUriHandler.current
     val scope = rememberCoroutineScope()

@@ -94,6 +94,7 @@ class NavigationTest {
             compose.onNodeWithText(text(PresentationR.string.nav_music)).assertDoesNotExist()
             compose.onNodeWithText(text(PresentationR.string.settings_appearance)).performClick()
             compose.onNodeWithText(text(PresentationR.string.settings_palette)).assertIsDisplayed()
+            compose.awaitActivityFocus()
             pressBack()
             compose.onNodeWithText(text(PresentationR.string.settings_cache)).performClick()
             compose.onNodeWithText(text(R.string.ss30_title)).assertIsDisplayed()
@@ -102,10 +103,13 @@ class NavigationTest {
                 compose.onAllNodes(hasText(cacheHeading)).fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNodeWithText(cacheHeading).performScrollTo().assertIsDisplayed()
+            compose.awaitActivityFocus()
             pressBack()
             compose.onNodeWithText(text(PresentationR.string.settings_device)).performClick()
             compose.onNodeWithText(text(R.string.device_zones_label)).performScrollTo().assertIsEnabled().assertIsOff()
+            compose.awaitActivityFocus()
             pressBack()
+            compose.awaitActivityFocus()
             pressBack()
             compose.onNodeWithText(text(PresentationR.string.profile_mine)).assertIsDisplayed()
         }
@@ -225,6 +229,7 @@ class NavigationTest {
         restoration.emulateSavedInstanceStateRestore()
         compose.onNodeWithTag("library-screen").assertExists()
         compose.onNodeWithText(text(PresentationR.string.library_guest_title)).assertIsDisplayed()
+        compose.awaitActivityFocus()
         pressBack()
         compose.onNodeWithTag("home-feed").assertExists()
         compose.onNodeWithText("Карта").performClick()
@@ -239,6 +244,7 @@ class NavigationTest {
         compose.runOnIdle { repeat(5) { requireNotNull(dispatch)(HomeAction.City(city, null)) } }
         compose.onNodeWithText(text(PresentationR.string.map_title)).assertIsDisplayed()
         compose.onNodeWithText(text(PresentationR.string.nav_map)).assertIsSelected()
+        compose.awaitActivityFocus()
         pressBack()
         compose.onNodeWithTag("home-feed").assertExists()
     }
@@ -248,6 +254,7 @@ class NavigationTest {
             compose.onNodeWithText(text(PresentationR.string.home_search)).performClick()
             compose.onNodeWithText(text(PresentationR.string.search_title)).assertIsDisplayed()
             compose.onNodeWithText(text(PresentationR.string.search_tracks)).performClick()
+            compose.awaitActivityFocus()
             pressBack()
             compose.onNodeWithTag("home-feed").assertExists()
         }
@@ -527,6 +534,7 @@ class NavigationTest {
         compose.runOnIdle { requireNotNull(dispatch)(HomeAction.Profile) }
         compose.onNodeWithText(text(PresentationR.string.profile_mine)).assertIsDisplayed()
         compose.onNodeWithText(text(PresentationR.string.nav_library)).assertIsSelected()
+        compose.awaitActivityFocus()
         pressBack()
         compose.onNodeWithTag("home-feed").assertIsDisplayed()
     }
@@ -561,6 +569,7 @@ class NavigationTest {
         compose.runOnIdle { requireNotNull(dispatch)(HomeAction.City(city, playlist)) }
         compose.onNodeWithText(text(PresentationR.string.map_title)).assertIsDisplayed()
         compose.onNodeWithText(text(PresentationR.string.nav_map)).assertIsSelected()
+        compose.awaitActivityFocus()
         pressBack()
         compose.onNodeWithText(text(PresentationR.string.nav_music)).assertIsSelected()
         compose.onNodeWithTag("home-feed").assertExists()

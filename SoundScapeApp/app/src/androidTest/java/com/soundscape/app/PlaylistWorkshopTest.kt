@@ -50,6 +50,11 @@ import com.soundscape.app.presentation.generation.PlaylistGeneratorScreen
 import com.soundscape.app.presentation.generation.PlaylistWorkshopViewModel
 import com.soundscape.app.presentation.generation.WorkshopState
 import com.soundscape.app.playback.PlaybackCoordinator
+import com.soundscape.app.playback.PlaybackResources
+import dagger.hilt.android.EntryPointAccessors
+import java.time.Instant
+import org.junit.After
+import org.junit.Before
 import com.soundscape.app.presentation.R as PresentationR
 import java.io.File
 import java.util.UUID
@@ -83,6 +88,7 @@ class PlaylistWorkshopTest {
         waitFor("Генератор плейлистов")
         screenshot("SS14-fixture")
         compose.onNodeWithText("Твой запрос *").performScrollTo().performTextReplacement("Ночная поездка")
+        compose.awaitActivityFocus()
         closeSoftKeyboard()
         compose.onNodeWithText("Сгенерировать плейлист").performClick()
         waitFor("Результат генерации")
@@ -93,6 +99,7 @@ class PlaylistWorkshopTest {
         compose.onNodeWithText("Изменить").performScrollTo().performClick()
         compose.onNodeWithText("Название плейлиста").performScrollTo().performTextReplacement("Изменённая подборка")
         compose.onNodeWithText("Описание").performScrollTo().performTextReplacement("Описание после редактирования")
+        compose.awaitActivityFocus()
         closeSoftKeyboard()
         compose.onNodeWithText("Готово").performScrollTo().performClick()
         compose.onNodeWithText("Изменить порядок").performScrollTo().performClick()
@@ -419,15 +426,37 @@ class PlaylistWorkshopNavigationTest {
     // MainActivity is the only activity hosting Compose and receiving the injected touches.
     @get:Rule val compose = createEmptyComposeRule()
 
+    // Keep Home's creation card available even when both CI catalog requests fail.
+    private val event = ListeningEvent(UUID.randomUUID(), UUID.randomUUID(), Instant.now())
+    private val history by lazy {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        EntryPointAccessors.fromApplication(context, PlaybackResources::class.java).history()
+    }
+
+    @Before fun prepareHome() = runBlocking {
+        check(history.record(LocalAccountScope.Guest, event) is DomainResult.Success)
+    }
+
+    @After fun cleanUpHome() = runBlocking {
+        check(history.delete(LocalAccountScope.Guest, event.id) is DomainResult.Success)
+    }
+
+    private fun awaitHomeHistory() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val label = context.getString(PresentationR.string.home_recording_unavailable)
+        compose.waitUntil(8_000) {
+            compose.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
     @Test fun opensGeneratorFromHomeAndRestoresPromptAfterActivityRecreation() {
         ActivityScenario.launch(MainActivity::class.java).use { activity ->
-            compose.waitUntil(8_000) {
-                compose.onAllNodes(hasTestTag("home-feed")).fetchSemanticsNodes().isNotEmpty()
-            }
+            awaitHomeHistory()
             compose.onNodeWithTag("home-feed").performScrollToNode(hasText("Создать плейлист"))
             compose.onNodeWithText("Создать плейлист").assertIsDisplayed().performClick()
             waitFor("Генератор плейлистов")
             compose.onNodeWithText("Твой запрос *").performScrollTo().performTextReplacement("Мелодии для прогулки")
+            compose.awaitActivityFocus()
             closeSoftKeyboard()
             compose.onNodeWithText("Расширенный").performScrollTo().performClick()
             waitFor("Расширенный запрос")
@@ -457,9 +486,7 @@ class PlaylistWorkshopNavigationTest {
                 val previous = player.state.value
                 try {
                     runBlocking { player.restore(PlaybackQueue(), Duration.ZERO) }
-                    compose.waitUntil(8_000) {
-                        compose.onAllNodes(hasTestTag("home-feed")).fetchSemanticsNodes().isNotEmpty()
-                    }
+                    awaitHomeHistory()
                     val home = compose.onNodeWithTag("home-feed")
                     val miniPlayer = compose.onNodeWithTag("home-mini-player")
                     val create = compose.onNodeWithText("Создать плейлист")
@@ -484,6 +511,7 @@ class PlaylistWorkshopNavigationTest {
                     compose.onNodeWithTag("full-player").assertIsDisplayed()
                     miniPlayer.assertDoesNotExist()
                     compose.onNodeWithContentDescription(context.getString(R.string.full_player_collapse)).performClick()
+                    compose.awaitActivityFocus()
                     pressBack()
 
                     val search = context.getString(PresentationR.string.home_search)
