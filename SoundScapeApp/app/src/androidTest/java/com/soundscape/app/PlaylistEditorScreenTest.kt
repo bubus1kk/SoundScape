@@ -12,6 +12,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -97,6 +99,44 @@ class PlaylistEditorScreenTest {
         compose.onNodeWithContentDescription("Удалить «Контрольный трек»").performScrollTo().performClick()
         compose.onNodeWithText("Сохранить изменения").performClick()
         compose.runOnIdle { assertEquals(listOf(second.id), saved) }
+    }
+
+    @Test
+    fun draggingTrackPreviewsThenSavesNewOrder() {
+        var form by mutableStateOf(PlaylistEditorForm(
+            PlaylistInput("Порядок", Visibility.PRIVATE, listOf(first.id, second.id)),
+            mapOf(first.id to first, second.id to second),
+        ))
+        var saved: List<UUID>? = null
+        show {
+            val actions = actions({}, {}, { saved = form.input.trackIds })
+            PlaylistEditorScreen(EditorScreenState(form, EditorPhase.Ready, true, true, false, false, false),
+                actions.copy(move = { from, to -> form = form.move(from, to) })) {}
+        }
+        val source = compose.onNodeWithContentDescription("Изменить порядок «Другой трек»")
+        val target = compose.onNodeWithContentDescription("Изменить порядок «Контрольный трек»")
+        source.performScrollTo()
+        val before = source.fetchSemanticsNode().boundsInRoot
+        val top = target.fetchSemanticsNode().boundsInRoot.center.y
+        compose.mainClock.autoAdvance = false
+        try {
+            source.performTouchInput {
+                down(center)
+                moveTo(center + Offset(0f, (top - before.center.y) * .75f), delayMillis = 100)
+            }
+            compose.mainClock.advanceTimeBy(300)
+            check(source.fetchSemanticsNode().boundsInRoot.width < before.width)
+            check(target.fetchSemanticsNode().boundsInRoot.center.y > top)
+            compose.runOnIdle { assertEquals(listOf(first.id, second.id), form.input.trackIds) }
+            capture("drag")
+            source.performTouchInput { up() }
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        compose.waitForIdle()
+        capture("reordered")
+        compose.onNodeWithText("Сохранить изменения").performClick()
+        compose.runOnIdle { assertEquals(listOf(second.id, first.id), saved) }
     }
 
     private fun show(content: @androidx.compose.runtime.Composable () -> Unit) {

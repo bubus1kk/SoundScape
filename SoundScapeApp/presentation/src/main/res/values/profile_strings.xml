@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="profile_mine">Мой профиль</string>
+    <string name="profile_unnamed">Без имени</string>
     <string name="profile_public">Профиль пользователя</string>
     <string name="profile_editor">Редактировать профиль</string>
     <string name="profile_settings">Настройки</string>

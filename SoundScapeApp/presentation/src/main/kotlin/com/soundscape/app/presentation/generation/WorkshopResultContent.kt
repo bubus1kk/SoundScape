@@ -18,6 +18,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -25,7 +26,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import com.soundscape.app.presentation.haptics.rememberReorderHaptics
 import com.soundscape.app.core.designsystem.ui.components.SoundScapeButton
 import com.soundscape.app.core.designsystem.ui.components.SoundScapeButtonVariant
 import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTheme
@@ -69,11 +74,17 @@ internal fun ColumnScope.WorkshopResultEditor(
     editConfirmed: () -> Unit,
     toggleReordering: () -> Unit,
     openCatalog: () -> Unit,
-    playFrom: ((Int) -> Unit)?,
+    playback: WorkshopPlayback?,
 ) {
     val spacing = SoundScapeTheme.spacing
     val canEdit = !draft.confirmed && !state.saving && !draft.uncertain
-    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(spacing.space16),
+    val scroll = rememberScrollState()
+    val haptics = rememberReorderHaptics()
+    val drag = remember(scroll, haptics) { JourneyDragState(scroll, haptics) }
+    Column(Modifier.weight(1f).onGloballyPositioned {
+        drag.viewportTop = it.positionInRoot().y
+        drag.viewportHeight = it.size.height
+    }.verticalScroll(scroll).padding(spacing.space16),
         verticalArrangement = Arrangement.spacedBy(spacing.space12)) {
         WorkshopResultStatus(state, draft, offline, signIn, model.catalogActions::refreshMetadata)
         WorkshopResultSummary(state, draft, canEdit, editing, model, toggleEditing, editConfirmed)
@@ -83,7 +94,7 @@ internal fun ColumnScope.WorkshopResultEditor(
                 Text(if (reordering) "Готово" else "Изменить порядок")
             }
         }
-        WorkshopTracks(draft, state, canEdit, reordering, model::edit, playFrom)
+        WorkshopTracks(draft, state, canEdit, reordering, model::edit, playback, drag)
         if (canEdit)
             SoundScapeButton(
                 "Добавить из каталога",
@@ -233,10 +244,22 @@ private fun WorkshopTracks(
     canEdit: Boolean,
     reordering: Boolean,
     edit: ((WorkshopDraft) -> WorkshopDraft) -> Unit,
-    playFrom: ((Int) -> Unit)?,
+    playback: WorkshopPlayback?,
+    drag: JourneyDragState,
 ) {
     if (draft.tracks.isEmpty()) {
         WorkshopMessage("Список пуст", "Добавь треки для сохранения.", R.drawable.ic_music)
+    }
+    val order = draft.tracks.map { it.id }
+    val sorting = reordering && canEdit && order.size > 1
+    val gap = with(LocalDensity.current) { SoundScapeTheme.spacing.space12.roundToPx() }
+    DisposableEffect(drag, sorting, order) { onDispose(drag::reset) }
+    JourneyAutoScroll(drag)
+    val move: (java.util.UUID, Int) -> Unit = { id, to ->
+        edit { current ->
+            val from = current.tracks.indexOfFirst { it.id == id }
+            current.copy(tracks = current.tracks.reordered(from, to))
+        }
     }
     draft.tracks.forEachIndexed { index, track ->
         val data = state.metadata[track.id]
@@ -248,14 +271,18 @@ private fun WorkshopTracks(
         val title = data?.title ?: "Трек · ${track.id.toString().take(TRACK_ID_PREFIX_LENGTH)}"
         val subtitle = listOfNotNull(data?.artists, data?.durationMs?.let(::duration), availability, track.reason)
             .joinToString(" · ").ifBlank { null }
-        val move: ((Int) -> Unit)? = if (reordering) {
-            { to -> edit { it.copy(tracks = it.tracks.reordered(index, to)) } }
-        } else null
         key(track.id) {
-            OrderedWorkshopRow(index, draft.tracks.size, title, subtitle, canEdit, move,
-                play = playFrom?.let { play -> { play(index) } }) {
+            val handle = if (sorting) reorderHandle(drag, order, index, title, gap, true, move, longPress = false)
+                else null
+            val remove: () -> Unit = {
                 edit { it.copy(tracks = it.tracks.filterNot { row -> row.id == track.id }) }
             }
+            OrderedWorkshopRow(
+                track.id, index, title, subtitle,
+                orderedRowMotion(drag, order, index), handle, playback?.playing == track.id,
+                play = playback?.let { player -> { player.toggle(index) } },
+                remove = remove.takeIf { canEdit },
+            )
         }
     }
 }

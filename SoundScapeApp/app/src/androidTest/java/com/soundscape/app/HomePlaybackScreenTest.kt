@@ -11,7 +11,6 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import com.soundscape.app.core.domain.model.PlaybackQueue
@@ -63,7 +62,7 @@ class HomePlaybackScreenTest {
                     compose.onNodeWithText(context.getString(R.string.playback_track)).performClick()
                     compose.onNodeWithTag("full-player").assertIsDisplayed()
                     compose.onNodeWithContentDescription(context.getString(R.string.playback_queue))
-                        .performScrollTo().assertIsDisplayed().performClick()
+                        .assertIsDisplayed().performClick()
                     val nowPlaying = compose.onNodeWithText(context.getString(R.string.full_player_queue_now))
                     compose.waitUntil(5_000) { nowPlaying.isDisplayed() }
                     nowPlaying.assertIsDisplayed()

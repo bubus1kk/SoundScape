@@ -29,6 +29,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import com.soundscape.app.presentation.generation.JourneyDragState
+import com.soundscape.app.presentation.haptics.rememberReorderHaptics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.SolidColor
@@ -80,9 +84,15 @@ fun PlaylistEditorScreen(
     artwork: @Composable (Modifier) -> Unit,
 ) {
     val colors = SoundScapeTheme.colors
+    val scroll = rememberScrollState()
+    val haptics = rememberReorderHaptics()
+    val drag = remember(scroll, haptics) { JourneyDragState(scroll, haptics) }
     val editable = state.phase in editablePhases && !state.locked
     Column(Modifier.fillMaxSize().background(colors.background), horizontalAlignment = Alignment.CenterHorizontally) {
-        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+        Column(Modifier.weight(1f).fillMaxWidth().onGloballyPositioned {
+            drag.viewportTop = it.positionInRoot().y
+            drag.viewportHeight = it.size.height
+        }.verticalScroll(scroll),
             horizontalAlignment = Alignment.CenterHorizontally) {
             Column(Modifier.widthIn(max = 640.dp).fillMaxWidth()) {
                 Row(Modifier.fillMaxWidth().padding(start = 14.dp, top = 4.dp, bottom = 4.dp)) {
@@ -93,7 +103,7 @@ fun PlaylistEditorScreen(
                     EditorBanner(state)
                     EditorArtwork(state.hasCover, editable, actions.cover, artwork)
                     EditorFields(state.form.input, editable, actions.update)
-                    EditorTracks(state.form, editable, actions)
+                    EditorTracks(state.form, editable, actions, drag)
                 } else {
                     EditorUnavailable(state.phase, actions)
                 }
@@ -104,7 +114,8 @@ fun PlaylistEditorScreen(
                 Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                     contentAlignment = Alignment.Center) {
                     val enabled = state.canRetryQueued || (editable && state.form.valid && saveChanges(state))
-                    EditorButton(saveLabel(state), actions.save, Modifier.widthIn(max = 608.dp).fillMaxWidth(), enabled)
+                    EditorButton(saveLabel(state), actions.save, Modifier.widthIn(max = 608.dp).fillMaxWidth(),
+                        enabled && !drag.active)
                 }
             }
         }

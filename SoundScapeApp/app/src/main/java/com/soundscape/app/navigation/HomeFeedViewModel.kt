@@ -10,7 +10,7 @@ import com.soundscape.app.core.domain.repository.ContentScope
 import com.soundscape.app.core.domain.repository.ListeningHistory
 import com.soundscape.app.core.domain.repository.PlaylistLibrary
 import com.soundscape.app.core.domain.repository.ProfileSession
-import com.soundscape.app.core.domain.repository.TrackMetadataCache
+import com.soundscape.app.core.network.ConnectivityChecker
 import com.soundscape.app.presentation.home.HomeRecording
 import com.soundscape.app.presentation.home.HomeShelf
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
 
 private const val HOME_RECENT_COUNT = 6
@@ -36,7 +37,8 @@ private const val HOME_PLAYLIST_COUNT = 10
 internal class HomeFeedViewModel @Inject constructor(
     private val profile: ProfileSession,
     history: ListeningHistory,
-    metadata: TrackMetadataCache,
+    metadata: HistoryTrackLookup,
+    connectivity: ConnectivityChecker,
     private val playlistLibrary: PlaylistLibrary,
 ) : ViewModel() {
     val account = profile.accountId
@@ -47,15 +49,21 @@ internal class HomeFeedViewModel @Inject constructor(
     val recent = combine(account, identity, ::Pair).flatMapLatest { owner ->
         flow {
             emit(owner to null)
-            history.recentTracks(owner.first.localScope(), HOME_RECENT_COUNT).collect { result ->
-                val recordings = when (result) {
-                    is DomainResult.Success -> DomainResult.Success(result.value.map { id ->
-                        HomeRecording(id, metadata.read(id)?.track)
-                    })
-                    is DomainResult.Failure -> result
-                }
-                if (owns(owner)) emit(owner to recordings)
-            }
+            combine(history.recentTracks(owner.first.localScope(), HOME_RECENT_COUNT),
+                connectivity.observeOffline(), ::Pair)
+                .transformLatest { (result, offline) ->
+                    val recordings = when (result) {
+                        is DomainResult.Success -> {
+                            val tracks = metadata.read(result.value, offline)
+                            DomainResult.Success(result.value.map { id ->
+                                val details = tracks.getValue(id)
+                                HomeRecording(id, details.cached, details.playback.title, details.playback.artist)
+                            })
+                        }
+                        is DomainResult.Failure -> result
+                    }
+                    if (owns(owner)) emit(owner to recordings)
+                }.collect { emit(it) }
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(), null)
 

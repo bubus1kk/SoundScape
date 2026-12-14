@@ -219,7 +219,9 @@ class RegistrationTest {
         open()
         compose.onNodeWithText("Подтверждение почты").assertDoesNotExist()
         capture("07")
-        compose.onNodeWithTag("Email").performTextInput("wrong-address")
+        compose.awaitActivityFocus()
+        compose.onNodeWithTag("Email").performTextReplacement("wrong-address")
+        compose.runOnIdle { assertEquals("wrong-address", model.state.value.email) }
         submit()
         val message = compose.onNodeWithText("Введи корректный email")
         compose.waitUntil(5000) { message.isDisplayed() }

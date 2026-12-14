@@ -7,4 +7,5 @@
     <string name="artist_page_albums_empty">Альбомы пока недоступны</string>
     <string name="artist_page_shuffle">Перемешать треки исполнителя</string>
     <string name="artist_page_play">Воспроизвести треки исполнителя</string>
+    <string name="artist_tracks_retry">Не удалось загрузить треки. Повторить</string>
 </resources>

@@ -40,6 +40,7 @@ import com.soundscape.app.core.domain.model.MapPlaceKind
 import com.soundscape.app.core.domain.model.Track
 import com.soundscape.app.core.domain.model.TrackAvailability
 import com.soundscape.app.presentation.R
+import com.soundscape.app.presentation.media.TrackArtwork
 
 @Composable
 internal fun BoxScope.MapControls(
@@ -218,6 +219,7 @@ private fun RelatedTrack(track: Track, play: ((Track) -> Unit)?) {
         Box(Modifier.size(56.dp).background(colors.primarySoft, MaterialTheme.shapes.small),
             contentAlignment = Alignment.Center) {
             Icon(painterResource(R.drawable.ic_music), null, tint = colors.primary)
+            TrackArtwork(track.id, Modifier.matchParentSize(), MaterialTheme.shapes.small)
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(track.title, style = MaterialTheme.typography.labelLarge, color = colors.text)

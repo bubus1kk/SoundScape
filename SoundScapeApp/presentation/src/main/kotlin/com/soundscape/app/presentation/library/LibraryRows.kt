@@ -34,6 +34,7 @@ import com.soundscape.app.core.domain.model.LocalContentInput
 import com.soundscape.app.presentation.R
 import com.soundscape.app.presentation.home.HomeLayout
 import com.soundscape.app.presentation.home.HomeSkeleton
+import com.soundscape.app.presentation.media.TrackArtwork
 import java.util.UUID
 
 @Composable
@@ -147,6 +148,9 @@ private fun LibraryArtwork(item: LibraryItem?, modifier: Modifier, cover: @Compo
     val background = if (item == null) colors.primarySoft else colors.surfaceAlt
     Box(modifier.clip(RoundedCornerShape(10.dp)).background(background), contentAlignment = Alignment.Center) {
         Icon(painterResource(icon), null, Modifier.size(24.dp), tint = colors.primary)
+        if (item is LibraryItem.Favorite) {
+            TrackArtwork(item.track.id, Modifier.matchParentSize(), RoundedCornerShape(10.dp))
+        }
         if (item is LibraryItem.Playlist && !item.summary.coverPath.isNullOrBlank()) {
             key(item.summary.coverPath) { cover(item.id, Modifier.matchParentSize()) }
         }

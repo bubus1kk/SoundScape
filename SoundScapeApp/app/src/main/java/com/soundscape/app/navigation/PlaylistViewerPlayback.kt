@@ -11,6 +11,8 @@ import com.soundscape.app.core.domain.model.QueueEntry
 import com.soundscape.app.core.domain.model.TrackAvailability
 import com.soundscape.app.core.domain.repository.PlaybackController
 import com.soundscape.app.core.domain.repository.PlaybackSourceResolver
+import com.soundscape.app.core.domain.repository.ProfileSession
+import com.soundscape.app.playback.PlaylistPlaybackOrigins
 import com.soundscape.app.presentation.playlist.PlaylistOccurrence
 import com.soundscape.app.presentation.playlist.PlaylistViewerContent
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -29,6 +31,8 @@ internal data class PlaylistExternalRequest(val uri: URI, val confirm: Boolean)
 internal class PlaylistViewerPlayback @Inject constructor(
     private val player: PlaybackController,
     private val sources: PlaybackSourceResolver,
+    private val profile: ProfileSession,
+    private val origins: PlaylistPlaybackOrigins,
 ) : ViewModel() {
     val state = player.state
     private val failed = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
@@ -89,8 +93,10 @@ internal class PlaylistViewerPlayback @Inject constructor(
         val track = selected
             ?: (if (shuffle) playlist.playable.randomOrNull() else playlist.playable.firstOrNull())
         if (track == null || track !in playlist.playable) return DomainResult.Failure(DomainError.NoCandidates)
+        val entries = playlist.playable.map { QueueEntry(playlist.occurrenceId(it), it.id) }
+        if (!playlist.sharedOnly) origins.record(playlist.id, playlist.title, entries, profile.signInIdentity.value)
         return player.playQueue(
-            playlist.playable.map { QueueEntry(playlist.occurrenceId(it), it.id) },
+            entries,
             playlist.playable.associate { it.id to it.playbackTrack() },
             playlist.occurrenceId(track),
             shuffle || (selected != null && alreadyShuffled),

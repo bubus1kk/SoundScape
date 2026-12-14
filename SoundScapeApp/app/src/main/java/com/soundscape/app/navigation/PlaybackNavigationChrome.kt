@@ -40,7 +40,7 @@ internal fun PlaybackUiBindings(
 @Composable
 internal fun DefaultBottomChrome(
     entry: NavBackStackEntry?, playback: PlaybackViewModel?, generatorChrome: Boolean, controller: NavHostController,
-    layout: HomeLayout, snackbar: SnackbarHostState,
+    layout: HomeLayout, snackbar: SnackbarHostState, resultTab: (String) -> Unit,
 ) {
     val route = entry?.destination?.route
     when (route) {
@@ -63,7 +63,8 @@ internal fun DefaultBottomChrome(
                 else -> if (route?.startsWith("profile") == true) AppDestination.Library.route else route
             }
             AppBottomBar(selected, personalProfile = route == ProfileNavigation.Own) { destination ->
-                controller.goToTab(destination.route)
+                if (controller.currentDestination?.route == GENERATION_RESULT_ROUTE) resultTab(destination.route)
+                else controller.goToTab(destination.route)
             }
         }
     }
@@ -80,7 +81,7 @@ internal fun RouteHomePlaybackBar(
 }
 
 private fun showsBottomBar(route: String?, generatorChrome: Boolean): Boolean = when (route) {
-    ProfileNavigation.Edit, ProfileNavigation.SignIn -> false
+    ProfileNavigation.Edit, ProfileNavigation.SignIn, DIARY_EDITOR_ROUTE -> false
     GENERATOR_ROUTE -> generatorChrome
     LISTENING_HISTORY_ROUTE -> true
     else -> route?.startsWith(SETTINGS_ROUTE_PREFIX) != true

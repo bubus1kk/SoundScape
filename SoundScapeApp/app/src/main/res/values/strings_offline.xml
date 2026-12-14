@@ -59,4 +59,16 @@
     <string name="offline_cached">Текущий трек сохранён в аудиокеше</string>
     <string name="offline_cache_incomplete">Текущий трек сохранён частично</string>
     <string name="offline_download_progress_total">Скачано %1$s из %2$s байт</string>
+    <string name="history_unknown_track">Неизвестная композиция</string>
+    <string name="saved_diary_editor_title">Редактировать запись</string>
+    <string name="saved_diary_editor_unavailable">Запись недоступна для редактирования.</string>
+    <string name="saved_diary_editor_loading">Загружаем запись…</string>
+    <string name="saved_diary_editor_pending">Дождись завершения синхронизации записи.</string>
+    <string name="saved_diary_editor_queued">Правки добавлены в очередь синхронизации.</string>
+    <string name="saved_diary_editor_saved">Запись обновлена.</string>
+    <string name="saved_diary_editor_done">Готово</string>
+    <string name="saved_diary_editor_conflict">Запись уже изменилась. Скопируй свои правки и открой редактор заново.</string>
+    <string name="saved_diary_editor_leave">Выйти без сохранения?</string>
+    <string name="saved_diary_editor_discard">Отменить правки</string>
+    <string name="saved_diary_editor_continue">Продолжить редактирование</string>
 </resources>

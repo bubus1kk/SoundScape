@@ -29,6 +29,8 @@ import com.soundscape.app.navigation.PlaylistLinkStore
 import com.soundscape.app.navigation.parsePlaylistLink
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import coil3.ImageLoader
+import com.soundscape.app.media.ProvideTrackArtwork
+import com.soundscape.app.media.TrackArtworkViewModel
 import com.soundscape.app.core.domain.repository.ProfileSession
 import com.soundscape.app.core.network.ConnectivityChecker
 import com.soundscape.app.media.EditorialMediaImages
@@ -119,6 +121,7 @@ class MainActivity : ComponentActivity() {
             if (!settingsModel.state.value.initialLoading) initialReadPending = false
             initialReadPending
         }
+        val trackArtwork = ViewModelProvider(this)[TrackArtworkViewModel::class.java]
         setContent {
             val settingsState = settingsModel.state.collectAsStateWithLifecycle()
             val currentSettings = settingsState.value
@@ -132,11 +135,13 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     CompositionLocalProvider(LocalHapticFeedbackController provides haptics) {
-                        SoundScapeNavHost(
-                            imageLoader = imageLoader, offline = offline, placeRequest = notificationPlace,
-                            consumePlace = { notificationPlace.value = null },
-                            sharedPlaylist = sharedPlaylist, consumeShare = { sharedPlaylist.value = null },
-                        )
+                        ProvideTrackArtwork(trackArtwork) {
+                            SoundScapeNavHost(
+                                imageLoader = imageLoader, offline = offline, placeRequest = notificationPlace,
+                                consumePlace = { notificationPlace.value = null },
+                                sharedPlaylist = sharedPlaylist, consumeShare = { sharedPlaylist.value = null },
+                            )
+                        }
                     }
                 }
             }

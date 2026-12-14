@@ -44,6 +44,7 @@ import com.soundscape.app.core.domain.model.Track
 import com.soundscape.app.core.domain.model.TrackAvailability
 import com.soundscape.app.core.domain.model.Visibility
 import com.soundscape.app.presentation.R
+import com.soundscape.app.presentation.media.TrackThumbnail
 import java.util.UUID
 
 enum class EntryDeletion { None, Busy, Failed, Pending, Done }
@@ -198,7 +199,7 @@ private fun EntryBody(
                 entry.trackIds.size), style = styles.bodySmall, color = colors.textMuted)
         }
         entry.trackIds.forEach { id ->
-            EntryTrack(track(id), state.playing == id, actions.play)
+            EntryTrack(id, track(id), state.playing == id, actions.play)
         }
         if (entry.visibility == Visibility.PRIVATE) {
             Text(stringResource(R.string.entry_private), style = styles.bodySmall, color = colors.textMuted)
@@ -237,11 +238,12 @@ private fun EntryDetails(entry: DiaryEntry, map: () -> Unit) {
 }
 
 @Composable
-private fun EntryTrack(track: Track?, playing: Boolean, play: (Track) -> Unit) {
+private fun EntryTrack(id: UUID, track: Track?, playing: Boolean, play: (Track) -> Unit) {
     val colors = SoundScapeTheme.colors
     Surface(color = colors.surface, shape = MaterialTheme.shapes.medium) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically) {
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            TrackThumbnail(id)
             Column(Modifier.weight(1f)) {
                 Text(track?.title ?: stringResource(R.string.home_recording_unavailable),
                     style = MaterialTheme.typography.titleSmall, color = colors.text)

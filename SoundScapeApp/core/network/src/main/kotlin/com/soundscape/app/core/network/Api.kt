@@ -42,7 +42,22 @@ interface PlacesApi {
     @POST("rest/v1/rpc/get_visible_places")
     suspend fun visible(@Body request: VisiblePlacesRequestDto): Response<PlacePageDto>
 }
+@Serializable
+data class TrackArtistLinkDto(
+    @SerialName("artist_id") val artistId: String,
+    val artists: TrackArtistDto? = null,
+)
 interface TracksApi {
+    @Headers("X-Soundscape-Auth: Public")
+    @GET("rest/v1/track_artists?select=artist_id,artists(name)&credit_type=eq.MAIN&limit=2")
+    suspend fun primaryArtists(@Query("track_id") track: String): Response<List<TrackArtistLinkDto>>
+
+    @Headers("X-Soundscape-Auth: Public")
+    @GET("rest/v1/tracks?select=id,title,duration_ms,track_artists(credit_order,artists(name))," +
+        "credit:track_artists!inner()&order=title.asc,id.asc")
+    suspend fun byArtist(@Query("credit.artist_id") artist: String,
+        @Query("limit") limit: Int): Response<List<CatalogMetadataDto>>
+
     @Headers("X-Soundscape-Auth: Public")
     @POST("functions/v1/v1-search-tracks")
     suspend fun search(@Body request: SearchTracksRequestDto): Response<CatalogPageDto>

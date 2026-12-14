@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
@@ -33,6 +35,7 @@ import com.soundscape.app.presentation.profile.PersonalProfileActions
 import com.soundscape.app.presentation.profile.PersonalProfileScreen
 import com.soundscape.app.presentation.profile.ProfileEditorActions
 import com.soundscape.app.presentation.profile.ProfileEditorScreen
+import com.soundscape.app.presentation.profile.ProfileLoad
 import com.soundscape.app.presentation.profile.ProfileMaterialScreen
 import com.soundscape.app.presentation.profile.ProfileSection
 import com.soundscape.app.presentation.profile.ProfileSignInScreen
@@ -41,6 +44,9 @@ import com.soundscape.app.presentation.profile.RecoveryScreen
 import com.soundscape.app.presentation.profile.RecoveryViewModel
 import com.soundscape.app.presentation.profile.PublicProfileScreen
 import com.soundscape.app.presentation.settings.SettingsPage
+import com.soundscape.app.core.domain.model.UserProfile
+import com.soundscape.app.core.domain.model.PublicProfile
+import com.soundscape.app.core.domain.model.hasGeneratedName
 import java.util.UUID
 
 internal object ProfileNavigation {
@@ -68,10 +74,14 @@ internal fun NavGraphBuilder.installProfileRoutes(
     controller: NavHostController,
     imageLoader: ImageLoader?,
     personalContent: @Composable ((() -> Unit) -> Unit)?,
+    profileChrome: @Composable (@Composable () -> Unit) -> Unit = { it() },
 ) {
+    fun profileScreen(route: String, content: @Composable (NavBackStackEntry) -> Unit) {
+        composable(route) { entry -> profileChrome { content(entry) } }
+    }
     val back: () -> Unit = { controller.popBackStack() }
     val signIn: () -> Unit = { controller.openProfileRoute(ProfileNavigation.SignIn) }
-    composable(ProfileNavigation.Own) { entry ->
+    profileScreen(ProfileNavigation.Own) { entry ->
         if (personalContent != null) {
             personalContent(back)
         } else {
@@ -95,13 +105,15 @@ internal fun NavGraphBuilder.installProfileRoutes(
                 },
                 signIn = signIn,
                 retry = model::reload,
-            ))
+            ), privateEmail = ownProfileEmail(model, (state as? ProfileLoad.Content)?.takeUnless { it.offline }?.data))
         }
     }
-    composable(ProfileNavigation.Public) {
+    profileScreen(ProfileNavigation.Public) {
         val model: ProfileViewModel = hiltViewModel()
         val state by model.public.collectAsStateWithLifecycle()
-        PublicProfileScreen(state, back, model::reload) { owner, id, playlist ->
+        val user = (state as? ProfileLoad.Content)?.takeUnless { it.offline }?.data?.user
+        val preview = state.withPreviewName(ownProfileEmail(model, user))
+        PublicProfileScreen(preview, back, model::reload) { owner, id, playlist ->
             controller.openProfileRoute(ProfileNavigation.material(owner, id, playlist))
         }
     }
@@ -117,11 +129,33 @@ internal fun NavGraphBuilder.installProfileRoutes(
         }
     }
     installAccountRoutes(controller)
+    installJourneyRoutes(controller)
     composable(ProfileNavigation.Section) { entry ->
         val name = entry.arguments?.getString("section")
         val section = ProfileSection.entries.firstOrNull { it.name == name }
-        if (section == ProfileSection.History) ListeningHistoryRoute(back)
+        if (section == ProfileSection.History) ListeningHistoryRoute(openArtist = controller::openArtist, back = back)
         else PendingScreen(stringResource(section?.title ?: R.string.profile_settings), back)
+    }
+}
+
+internal fun ProfileLoad<PublicProfile>.withPreviewName(email: String?): ProfileLoad<PublicProfile> {
+    if (this !is ProfileLoad.Content || offline || !data.user.hasGeneratedName()) return this
+    val name = email?.substringBefore('@', "")?.trim()?.takeIf { it.isNotEmpty() }
+    return name?.let { copy(data = data.copy(user = data.user.copy(displayName = it))) } ?: this
+}
+
+@Composable
+private fun ownProfileEmail(model: ProfileViewModel, profile: UserProfile?): String? {
+    if (profile == null || !profile.hasGeneratedName()) return null
+    val owner by model.accountId.collectAsStateWithLifecycle()
+    val identity by model.signInIdentity.collectAsStateWithLifecycle()
+    return identity?.takeIf { owner == profile.id }?.let { current ->
+        key(owner, current, profile.displayName) {
+            val email by produceState<String?>(null, model) {
+                value = model.loadPrivateEmail(profile, current)
+            }
+            email
+        }
     }
 }
 
@@ -131,7 +165,7 @@ private fun NavHostController.openProfileSection(section: ProfileSection) =
             ProfileSection.Library -> AppDestination.Library.route
             ProfileSection.History -> LISTENING_HISTORY_ROUTE
             ProfileSection.Diary -> DIARY_ROUTE
-            else -> ProfileNavigation.section(section.name)
+            ProfileSection.Journeys -> JOURNEYS_ROUTE
         },
     )
 

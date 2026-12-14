@@ -17,6 +17,11 @@ import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.lifecycle.ViewModelStore
+import com.soundscape.app.presentation.haptics.HapticFeedbackController
+import com.soundscape.app.presentation.haptics.LocalHapticFeedbackController
+import com.soundscape.app.presentation.map.MapScreen
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.hasTestTag
@@ -282,46 +287,48 @@ class NavigationTest {
         }
     }
 
-    @Test fun realClusterZoomsAndPublishedCityOpensItsCard() {
-        assumeTrue(BuildConfig.MAPTILER_API_KEY.isNotBlank())
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            compose.onNodeWithText(text(PresentationR.string.nav_map)).performClick()
-            compose.onNodeWithText(text(PresentationR.string.map_title)).assertIsDisplayed()
-            val view = activeMap(scenario)
-            var ready: MapLibreMap? = null
-            compose.runOnUiThread { view.getMapAsync { ready = it } }
-            compose.waitUntil(timeoutMillis = 30_000) { compose.runOnUiThread { ready?.style?.isFullyLoaded == true } }
-            val map = requireNotNull(ready)
-            val paris = LatLng(48.8566, 2.3522)
-            compose.runOnUiThread { map.moveCamera(CameraUpdateFactory.newLatLngZoom(paris, 2.0)) }
-            val center = RectF(0f, 0f, view.width.toFloat(), view.height.toFloat())
-            fun clusterPoint() = map.queryRenderedFeatures(center, "soundscape-clusters")
-                .firstOrNull()?.geometry() as? Point
-            compose.waitUntil(timeoutMillis = 45_000) { compose.runOnUiThread { clusterPoint() != null } }
-            compose.runOnUiThread {
-                val cluster = requireNotNull(clusterPoint())
-                tapMap(view, map.projection.toScreenLocation(LatLng(cluster.latitude(), cluster.longitude())))
-            }
-            compose.waitUntil(timeoutMillis = 10_000) { compose.runOnUiThread { map.cameraPosition.zoom > 2.0 } }
-            compose.runOnUiThread { map.moveCamera(CameraUpdateFactory.newLatLngZoom(paris, 5.0)) }
-            compose.waitUntil(timeoutMillis = 30_000) {
-                compose.runOnUiThread {
-                    map.queryRenderedFeatures(map.projection.toScreenLocation(paris), "soundscape-places").isNotEmpty()
-                }
-            }
-            compose.runOnUiThread { tapMap(view, map.projection.toScreenLocation(paris)) }
-            val cityKind = text(PresentationR.string.map_card_city)
-            compose.waitUntil(timeoutMillis = 10_000) {
-                compose.onAllNodes(hasText(cityKind)).fetchSemanticsNodes().isNotEmpty()
-            }
-            compose.onNodeWithText("Париж").assertIsDisplayed()
-            pressBack()
-            compose.onNodeWithText(cityKind).assertDoesNotExist()
-            compose.onNodeWithText(text(PresentationR.string.map_title)).assertIsDisplayed()
+    @Test fun realClusterZoomsAndPublishedCityOpensItsCard() = withOpenMap { view, map -> checkCluster(view, map, 2.0) }
+
+    @Test fun localClusterZoomsAndCityOpensItsCard() = withLocalMap { view, map -> checkCluster(view, map, 4.0, 10.0) }
+
+    private fun checkCluster(view: MapView, map: MapLibreMap, clusterZoom: Double, cityZoom: Double = 5.0) {
+        val paris = LatLng(48.8566, 2.3522)
+        compose.runOnUiThread { map.moveCamera(CameraUpdateFactory.newLatLngZoom(paris, clusterZoom)) }
+        val center = RectF(0f, 0f, view.width.toFloat(), view.height.toFloat())
+        fun clusterPoint() = map.queryRenderedFeatures(center, "soundscape-clusters")
+            .firstOrNull()?.geometry() as? Point
+        compose.waitUntil(45_000) { compose.runOnUiThread { clusterPoint() != null } }
+        compose.runOnUiThread {
+            val cluster = requireNotNull(clusterPoint())
+            tapMap(view, map.projection.toScreenLocation(LatLng(cluster.latitude(), cluster.longitude())))
         }
+        compose.waitUntil(timeoutMillis = 10_000) { compose.runOnUiThread { map.cameraPosition.zoom > clusterZoom } }
+        compose.runOnUiThread { map.moveCamera(CameraUpdateFactory.newLatLngZoom(paris, cityZoom)) }
+        compose.waitUntil(timeoutMillis = 30_000) {
+            compose.runOnUiThread {
+                map.queryRenderedFeatures(map.projection.toScreenLocation(paris), "soundscape-places").isNotEmpty()
+            }
+        }
+        compose.runOnUiThread { tapMap(view, map.projection.toScreenLocation(paris)) }
+        val cityKind = text(PresentationR.string.map_card_city)
+        compose.waitUntil(timeoutMillis = 10_000) {
+            compose.onAllNodes(hasText(cityKind)).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("Париж").assertIsDisplayed()
+        pressBack()
+        compose.onNodeWithText(cityKind).assertDoesNotExist()
+        compose.onNodeWithText(text(PresentationR.string.map_title)).assertIsDisplayed()
     }
 
     @Test fun ss09RandomPlaceFliesFromWorldViewAndOpensFocusedMarkerCard() = withOpenMap { _, map ->
+        checkRandomFlight(map)
+    }
+
+    @Test fun localRandomPlaceFliesFromWorldViewAndOpensFocusedMarkerCard() = withLocalMap { _, map ->
+        checkRandomFlight(map)
+    }
+
+    private fun checkRandomFlight(map: MapLibreMap) {
         compose.runOnUiThread { map.moveCamera(CameraUpdateFactory.zoomTo(map.minZoomLevel)) }
         val start = compose.runOnUiThread { map.cameraPosition.zoom }
         val button = compose.onNodeWithContentDescription(text(PresentationR.string.map_random))
@@ -344,7 +351,6 @@ class NavigationTest {
             assertTrue(finish.zoom > start)
             requireNotNull(pin.first().id())
         }
-        val firstCenter = compose.runOnUiThread { map.cameraPosition.target }
         val firstZoom = compose.runOnUiThread { map.cameraPosition.zoom }
         var overviewZoom = firstZoom
         val observeZoom = MapLibreMap.OnCameraMoveListener {
@@ -365,7 +371,6 @@ class NavigationTest {
                 assertTrue(opened != requireNotNull(pin.firstOrNull()?.id()))
                 assertTrue(overviewZoom < firstZoom - 1.0)
                 assertTrue(abs(firstZoom - finish.zoom) < 0.01)
-                Log.i("SS09Verification", "random flight $firstCenter -> $center, zoom $firstZoom -> $overviewZoom -> ${finish.zoom}")
             }
         } finally {
             compose.runOnUiThread { map.removeOnCameraMoveListener(observeZoom) }
@@ -441,7 +446,7 @@ class NavigationTest {
             compose.waitUntil(10_000) {
                 abs(compose.runOnUiThread { requireNotNull(map.cameraPosition.target).longitude } - before) > 0.01
             }
-            compose.onNodeWithText("Обновляем музыкальные места…").assertDoesNotExist()
+            compose.onNodeWithText("Обновляем музыкальные места", substring = true).assertDoesNotExist()
         }
         compose.onNodeWithText(text(PresentationR.string.nav_map)).assertIsSelected()
     }
@@ -486,6 +491,34 @@ class NavigationTest {
         }
         if (start.size == 2) send(MotionEvent.ACTION_POINTER_UP or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), end)
         send(MotionEvent.ACTION_UP, end.take(1))
+    }
+
+    private fun withLocalMap(test: (MapView, MapLibreMap) -> Unit) {
+        val store = ViewModelStore()
+        val source = DiscoveryFixture(populateMap = true)
+        source.music.complete(Unit)
+        val model = compose.runOnUiThread { source.model().also { store.put("local-map", it) } }
+        try {
+            lateinit var root: View
+            compose.setContent {
+                val view = LocalView.current
+                SideEffect { root = view.rootView }
+                SoundScapeTheme {
+                    CompositionLocalProvider(LocalHapticFeedbackController provides HapticFeedbackController {}) {
+                        MapScreen("", model, offline = false, onSearch = {}, onProfile = {})
+                    }
+                }
+            }
+            compose.waitForIdle()
+            val view = compose.runOnUiThread { requireNotNull(findMap(root)) }
+            var ready: MapLibreMap? = null
+            compose.runOnUiThread { view.getMapAsync { ready = it } }
+            compose.waitUntil(30_000) { compose.runOnUiThread { ready?.style?.isFullyLoaded == true } }
+
+            test(view, requireNotNull(ready))
+        } finally {
+            compose.runOnUiThread { store.clear() }
+        }
     }
 
     private fun withOpenMap(test: (MapView, MapLibreMap) -> Unit) {

@@ -133,7 +133,7 @@ private fun SyncLibraryFavorite(model: LibraryViewModel, state: LibraryState) {
 }
 
 @Composable
-private fun LibraryChrome(layout: HomeLayout, playback: PlaybackViewModel?, signIn: () -> Unit,
+internal fun LibraryChrome(layout: HomeLayout, playback: PlaybackViewModel?, signIn: () -> Unit,
     playbackError: suspend () -> Unit, navigate: (AppDestination) -> Unit, content: @Composable () -> Unit) {
     val portrait = layout == HomeLayout.Portrait
     val padding = if (portrait) Modifier else Modifier.navigationBarsPadding()

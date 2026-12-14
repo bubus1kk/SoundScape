@@ -26,7 +26,9 @@ import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.Point
 
-internal class MapMarkers(style: Style, context: Context, primary: Int, selectedColor: Int) {
+internal class MapMarkers(
+    style: Style, context: Context, primary: Int, selectedColor: Int, hasGlyphs: Boolean,
+) {
     private val source = GeoJsonSource(SOURCE, GeoJsonOptions().withCluster(true)
         .withClusterRadius(48).withClusterMaxZoom(16))
     private val focusSource = GeoJsonSource(FOCUS_SOURCE)
@@ -44,13 +46,16 @@ internal class MapMarkers(style: Style, context: Context, primary: Int, selected
             PropertyFactory.circleStrokeColor(Color.WHITE),
             PropertyFactory.circleStrokeWidth(CLUSTER_STROKE_DP),
         ))
-        style.addLayer(SymbolLayer(COUNTS, SOURCE).withFilter(cluster).withProperties(
-            PropertyFactory.textField(Expression.toString(Expression.get("point_count_abbreviated"))),
-            PropertyFactory.textFont(arrayOf("Noto Sans Regular")),
-            PropertyFactory.textSize(COUNT_TEXT_DP),
-            PropertyFactory.textColor(Color.WHITE),
-            PropertyFactory.textAllowOverlap(true),
-        ))
+        // The local background style has no glyph source. A text layer can prevent cluster tiles from rendering.
+        if (hasGlyphs) {
+            style.addLayer(SymbolLayer(COUNTS, SOURCE).withFilter(cluster).withProperties(
+                PropertyFactory.textField(Expression.toString(Expression.get("point_count_abbreviated"))),
+                PropertyFactory.textFont(arrayOf("Noto Sans Regular")),
+                PropertyFactory.textSize(COUNT_TEXT_DP),
+                PropertyFactory.textColor(Color.WHITE),
+                PropertyFactory.textAllowOverlap(true),
+            ))
+        }
         val density = context.resources.displayMetrics.density
         style.addImage(PIN_ICON, mapPin(context, density, primary))
         style.addImage(SELECTED_PIN_ICON, mapPin(context, density, selectedColor))

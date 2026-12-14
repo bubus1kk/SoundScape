@@ -115,7 +115,7 @@ private fun EditorPickerRow(track: EditorTrack, added: Boolean, add: () -> Unit)
     val colors = SoundScapeTheme.colors
     Row(Modifier.fillMaxWidth().heightIn(min = 76.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        EditorTrackArtwork()
+        EditorTrackArtwork(track.id)
         Column(Modifier.weight(1f)) {
             Text(track.title, color = colors.text, style = SoundScapeTypography.labelLarge)
             val suffix = if (added) stringResource(R.string.playlist_editor_found_added) else null

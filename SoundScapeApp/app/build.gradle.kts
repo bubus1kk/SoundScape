@@ -94,6 +94,8 @@ detekt {
 dependencies {
     implementation(libs.coil.core)
     implementation(libs.coil.compose.core)
+    implementation(libs.coil.network.okhttp)
+    implementation(libs.okhttp)
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.play.services.location)
     androidTestImplementation(libs.mockwebserver)

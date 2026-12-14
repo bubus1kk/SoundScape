@@ -41,6 +41,7 @@ import com.soundscape.app.core.domain.model.DomainError
 import com.soundscape.app.core.domain.model.PlaybackIssue
 import com.soundscape.app.core.domain.model.PlaybackState
 import com.soundscape.app.core.domain.model.PlaybackStatus
+import com.soundscape.app.presentation.media.TrackArtwork
 import com.soundscape.app.presentation.R as PresentationR
 import com.soundscape.app.presentation.home.HomeLayout
 import java.util.UUID
@@ -61,7 +62,7 @@ internal fun HomePlaybackBar(
     var queueOpen by rememberSaveable { mutableStateOf(false) }
     val trackId = playback.queue.current?.trackId ?: return
     val metrics = layout.playbackMetrics()
-    Surface(color = SoundScapeTheme.colors.surfaceAlt) {
+    Surface(color = SoundScapeTheme.colors.surfaceAlt, shape = MaterialTheme.shapes.extraSmall) {
         Column(Modifier.fillMaxWidth().testTag("home-mini-player")) {
             Row(Modifier.fillMaxWidth().heightIn(min = metrics.rowHeight).padding(end = metrics.actionEnd),
                 verticalAlignment = Alignment.CenterVertically) {
@@ -124,6 +125,7 @@ private fun HomePlayingTrack(
                 Icon(
                     painterResource(PresentationR.drawable.ic_music), null, Modifier.size(20.dp), tint = colors.primary,
                 )
+                TrackArtwork(id, Modifier.matchParentSize(), RoundedCornerShape(8.dp))
             }
         }
         Column(Modifier.padding(start = metrics.titleGap)) {
@@ -149,7 +151,7 @@ internal fun HomeFavoriteButton(
         else -> colors.text
     }
     HomePlaybackButton(
-        if (favorite.selected && fullPlayer) PresentationR.drawable.ic_ss05_heart_filled
+        if (favorite.selected) PresentationR.drawable.ic_ss05_heart_filled
         else PresentationR.drawable.ic_heart,
         favorite.label, size, favorite.enabled, tint, favorite.toggle,
     )

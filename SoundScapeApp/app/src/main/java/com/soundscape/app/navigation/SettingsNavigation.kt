@@ -80,5 +80,7 @@ internal fun NavGraphBuilder.installSettingsRoutes(controller: NavHostController
     ) { entry ->
         OfflineDiaryRoute(entry.arguments?.getString("draftId")) { controller.popBackStack() }
     }
-    composable(LISTENING_HISTORY_ROUTE) { ListeningHistoryRoute { controller.popBackStack() } }
+    composable(LISTENING_HISTORY_ROUTE) {
+        ListeningHistoryRoute(openArtist = controller::openArtist) { controller.popBackStack() }
+    }
 }

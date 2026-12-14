@@ -70,7 +70,7 @@ internal fun MapLibreMapView(
             val view = MapView(context, options)
             val binding = MapViewLifecycle(view, owner, markerColor, selectedColor, zoom) { currentCallbacks.value }
             view.tag = binding
-            binding.attach(initialState, mapStyle(apiKey, backgroundColor))
+            binding.attach(initialState, mapStyle(apiKey, backgroundColor), hasGlyphs = apiKey.isNotBlank())
             view
         },
         update = { view -> (view.tag as MapViewLifecycle).setPlaces(places, selected) },
@@ -302,7 +302,7 @@ private class MapViewLifecycle(
         current != null && markers?.click(current, coordinate, 8f * density, callbacks().select) == true
     }
 
-    fun attach(savedState: Bundle?, style: Style.Builder) {
+    fun attach(savedState: Bundle?, style: Style.Builder, hasGlyphs: Boolean) {
         view.onCreate(savedState)
         view.addOnDidFinishLoadingMapListener(mapLoaded)
         view.addOnDidFailLoadingMapListener(mapFailed)
@@ -318,7 +318,7 @@ private class MapViewLifecycle(
                 ready.setStyle(style) { loaded ->
                     if (!lifecycle.released) {
                         if (callbacks().pickerCenter == null) {
-                            markers = MapMarkers(loaded, view.context, markerColor, selectedColor).also {
+                            markers = MapMarkers(loaded, view.context, markerColor, selectedColor, hasGlyphs).also {
                                 it.update(places)
                                 it.select(selected)
                             }

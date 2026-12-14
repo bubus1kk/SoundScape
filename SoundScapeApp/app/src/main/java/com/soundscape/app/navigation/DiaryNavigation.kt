@@ -3,18 +3,15 @@ package com.soundscape.app.navigation
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.Icon
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -35,14 +32,13 @@ import com.soundscape.app.presentation.diary.DiaryRecordStatus
 import com.soundscape.app.presentation.diary.DiaryScreen
 import com.soundscape.app.presentation.diary.DiaryScreenState
 import java.util.UUID
-import kotlinx.coroutines.launch
 
 internal const val DIARY_ROUTE = "profile/diary"
 internal const val OFFLINE_DIARY_ROUTE = "settings/offline-diary"
 
 @Composable
 internal fun DiaryRoute(
-    controller: NavHostController, snackbar: SnackbarHostState, imageLoader: ImageLoader?, mapKey: String,
+    controller: NavHostController, imageLoader: ImageLoader?, mapKey: String,
 ) {
     val model: DiaryViewModel = hiltViewModel()
     val account by model.account.collectAsStateWithLifecycle()
@@ -53,8 +49,6 @@ internal fun DiaryRoute(
     val sessionBlocked = snapshot?.load?.error?.blocksDiary() == true
     val drafts = if (sessionBlocked) emptyList() else snapshot?.localDrafts().orEmpty()
     val ui = snapshot?.screenState(drafts) ?: DiaryScreenState(loading = owner != null, guest = owner == null)
-    val scope = rememberCoroutineScope()
-    val unavailable = stringResource(R.string.entry_edit_later)
     val actions = DiaryActions(
         back = { controller.popBackStack() },
         signIn = { controller.openProfileRoute(ProfileNavigation.SignIn) },
@@ -67,7 +61,7 @@ internal fun DiaryRoute(
                         controller.openProfileRoute("$OFFLINE_DIARY_ROUTE?draftId=${action.draftId}")
                     is DiaryDestination.Open -> controller.openProfileRoute("$DIARY_ROUTE/${action.entryId}")
                     is DiaryDestination.Edit ->
-                        scope.launch { snackbar.showSnackbar(unavailable) }
+                        controller.openProfileRoute(diaryEditorRoute(action.entryId))
                 }
             }
         },

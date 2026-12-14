@@ -25,6 +25,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -42,7 +43,7 @@ import java.util.UUID
 
 private enum class ResultSheet { Catalog, Save, Leave }
 
-/** Displays and edits the result. [playFrom] starts the current draft order at the tapped track index. */
+/** Displays and edits the result. [playback] controls the draft preview. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PlaylistResultScreen(
@@ -51,7 +52,9 @@ fun PlaylistResultScreen(
     offline: Boolean,
     back: () -> Unit,
     signIn: () -> Unit,
-    playFrom: ((Int) -> Unit)? = null,
+    playback: WorkshopPlayback? = null,
+    openSaved: ((UUID) -> Unit)? = null,
+    tabs: WorkshopResultTabs? = null,
 ) {
     val draft = state.draft
     var sheet by rememberSaveable { mutableStateOf<ResultSheet?>(null) }
@@ -59,16 +62,21 @@ fun PlaylistResultScreen(
     var reordering by rememberSaveable { mutableStateOf(false) }
     var showConfirmed by rememberSaveable { mutableStateOf(false) }
     val colors = SoundScapeTheme.colors
-    val goBack = {
-        if (!state.saving) {
-            if (draft == null || draft.confirmed || draft.uncertain) back() else sheet = ResultSheet.Leave
-        }
+    var pendingTab by rememberSaveable { mutableStateOf<String?>(null) }
+    val leave = rememberResultExit(state, tabs, back) { tab ->
+        pendingTab = tab
+        sheet = ResultSheet.Leave
     }
+    val goBack = { leave(null) }
     BackHandler(onBack = goBack)
     Column(Modifier.fillMaxSize().imePadding().background(colors.background)) {
         ProfileHeader(R.string.generation_result_title, goBack, compact = true)
         if (draft == null || draft.confirmed && !showConfirmed) {
-            WorkshopResultMessage(draft, offline, back) { showConfirmed = true }
+            WorkshopResultMessage(draft, offline, back) {
+                if (draft?.confirmed == true && state.account == draft.owner) {
+                    if (openSaved == null) showConfirmed = true else openSaved(draft.id)
+                }
+            }
         } else {
             WorkshopResultEditor(
                 state, draft, model, offline, editing, reordering, signIn,
@@ -80,14 +88,21 @@ fun PlaylistResultScreen(
                 },
                 toggleReordering = { reordering = !reordering },
                 openCatalog = { sheet = ResultSheet.Catalog },
-                playFrom = playFrom,
+                playback = playback,
             )
             if (!draft.confirmed) WorkshopSaveFooter(state, draft, offline) {
                 if (draft.uncertain || state.account != draft.owner) model.save() else sheet = ResultSheet.Save
             }
         }
     }
-    if (draft != null) WorkshopResultSheet(sheet, state, draft, model, offline, back) { sheet = null }
+    if (draft != null) {
+        val tab = pendingTab
+        WorkshopResultSheet(sheet, state, draft, model, offline,
+            { if (tab == null) back() else tabs?.open(tab) }, tab != null) {
+            sheet = null
+            pendingTab = null
+        }
+    }
 }
 
 @Composable
@@ -98,6 +113,7 @@ private fun WorkshopResultSheet(
     model: PlaylistWorkshopViewModel,
     offline: Boolean,
     back: () -> Unit,
+    changingTab: Boolean,
     dismiss: () -> Unit,
 ) {
     when (sheet) {
@@ -111,7 +127,8 @@ private fun WorkshopResultSheet(
         }
         ResultSheet.Leave -> ConfirmationSheet("Выйти без сохранения?",
             "Черновик можно открыть после возврата к параметрам. Его также можно удалить.",
-            "Вернуться к запросу", "Продолжить редактирование", dismiss,
+            if (changingTab) "Перейти во вкладку" else "Вернуться к запросу",
+            "Продолжить редактирование", dismiss,
             secondary = { dismiss(); model.discard(); back() }) {
             dismiss()
             back()
@@ -183,6 +200,11 @@ internal fun WorkshopLookup(
 @Composable
 private fun WorkshopLookupRow(hit: SearchHit, selected: Boolean, offline: Boolean, onPick: (SearchHit) -> Unit) {
     TextButton({ onPick(hit) }, Modifier.fillMaxWidth(), enabled = !offline && !selected) {
+        if (hit.category == SearchCategory.TRACK) {
+            com.soundscape.app.presentation.media.TrackThumbnail(
+                hit.id, Modifier.padding(end = SoundScapeTheme.spacing.space8),
+            )
+        }
         Column(Modifier.weight(1f)) {
             Text(hit.title)
             hit.subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
@@ -208,4 +230,21 @@ private fun ConfirmationSheet(title: String, body: String, confirmLabel: String,
             }
         }
     }
+}
+
+@Composable
+private fun rememberResultExit(
+    state: WorkshopState, tabs: WorkshopResultTabs?, back: () -> Unit, confirm: (String?) -> Unit,
+): (String?) -> Unit {
+    val draft = state.draft
+    val leave: (String?) -> Unit = { tab ->
+        if (!state.saving) {
+            if (draft != null && !draft.confirmed && !draft.uncertain) {
+                confirm(tab)
+            } else if (tab == null) back() else tabs?.open(tab)
+        }
+    }
+    val latestLeave by rememberUpdatedState(leave)
+    LaunchedEffect(tabs?.requests) { tabs?.requests?.collect { latestLeave(it) } }
+    return leave
 }

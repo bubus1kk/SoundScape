@@ -39,6 +39,7 @@ import com.soundscape.app.core.domain.repository.SearchPlaceKind
 import com.soundscape.app.core.domain.repository.SearchFilters
 import com.soundscape.app.core.domain.repository.SearchHit
 import com.soundscape.app.presentation.R
+import com.soundscape.app.presentation.media.TrackArtwork
 import java.util.UUID
 
 private const val SEARCH_SKELETON_ROWS = 5
@@ -219,7 +220,8 @@ private fun SearchResultImage(hit: SearchHit, image: @Composable (SearchHit, Mod
                 else -> R.drawable.ic_user
             }
         )
-        if (!hit.coverPath.isNullOrBlank()) image(hit, Modifier.matchParentSize())
+        if (hit.category == SearchCategory.TRACK) TrackArtwork(hit.id, Modifier.matchParentSize(), shape)
+        else if (!hit.coverPath.isNullOrBlank()) image(hit, Modifier.matchParentSize())
     }
 }
 

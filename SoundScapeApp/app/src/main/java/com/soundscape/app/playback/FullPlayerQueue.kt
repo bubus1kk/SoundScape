@@ -1,8 +1,5 @@
 package com.soundscape.app.playback
 
-import com.soundscape.app.presentation.haptics.rememberReorderHaptics
-
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -13,25 +10,18 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.soundscape.app.R
@@ -41,10 +31,8 @@ import com.soundscape.app.core.domain.model.PlaybackState
 import com.soundscape.app.core.domain.model.QueueEntry
 import com.soundscape.app.presentation.R as Art
 import java.util.UUID
-import kotlin.math.roundToInt
 
 private const val MAX_QUEUE_HEIGHT = 0.85f
-private val queueRowStep = 74.dp
 
 internal fun PlaybackState.activeOrder(): List<QueueEntry> {
     val byId = queue.entries.associateBy(QueueEntry::id)
@@ -83,7 +71,7 @@ private fun ColumnScope.FullPlayerQueueList(
     val colors = SoundScapeTheme.colors
     state.queue.current?.let { current ->
         QueueHeading(R.string.full_player_queue_now)
-        FullPlayerPanelTrack(state.tracks[current.trackId]) {
+        FullPlayerPanelTrack(state.tracks[current.trackId], artworkId = current.trackId) {
             FullPlayerIcon(Art.drawable.ic_ellipsis, R.string.full_player_more) { menu(current.id) }
         }
         HorizontalDivider(Modifier.padding(vertical = 10.dp), color = colors.outline)
@@ -100,14 +88,8 @@ private fun ColumnScope.FullPlayerQueueList(
             }
         }
     } else {
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            itemsIndexed(ordered.drop(first), key = { _, entry -> entry.id }) { relativeIndex, entry ->
-                val index = first + relativeIndex
-                FullPlayerPanelTrack(state.tracks[entry.trackId]) {
-                    QueueGrip(index, first, ordered.lastIndex) { target -> model.edit { move(entry.id, target) } }
-                    FullPlayerIcon(Art.drawable.ic_ellipsis, R.string.full_player_more) { menu(entry.id) }
-                }
-            }
+        UpcomingQueue(state, ordered.drop(first), Modifier.weight(1f), menu) { id, target ->
+            model.edit { move(id, first + target) }
         }
     }
 }
@@ -116,39 +98,6 @@ private fun ColumnScope.FullPlayerQueueList(
 private fun QueueHeading(label: Int) {
     Text(stringResource(label), Modifier.padding(top = 8.dp, bottom = 6.dp),
         color = SoundScapeTheme.colors.textMuted, style = SoundScapeTypography.labelSmall)
-}
-
-@Composable
-private fun QueueGrip(index: Int, first: Int, last: Int, move: (Int) -> Unit) {
-    val rowHeight = with(LocalDensity.current) { queueRowStep.toPx() }
-    val latest by rememberUpdatedState(move)
-    val up = stringResource(R.string.playback_move_up)
-    val down = stringResource(R.string.playback_move_down)
-    val haptics = rememberReorderHaptics()
-    val accessibility = buildList {
-        if (index > first) add(CustomAccessibilityAction(up) { latest(index - 1); true })
-        if (index < last) add(CustomAccessibilityAction(down) { latest(index + 1); true })
-    }
-    Box(Modifier.size(48.dp).semantics { customActions = accessibility }
-        .pointerInput(index, first, last, rowHeight, haptics) {
-            var delta = 0f
-            fun target() = (index + (delta / rowHeight).roundToInt()).coerceIn(first, last)
-            detectDragGestures(onDragStart = {
-                delta = 0f
-                haptics.grab(index)
-            }, onDragEnd = {
-                val destination = target()
-                haptics.release()
-                if (destination != index) latest(destination)
-            }, onDragCancel = haptics::release) { change, amount ->
-                change.consume()
-                delta += amount.y
-                haptics.moveTo(target())
-            }
-        }, contentAlignment = Alignment.Center) {
-        Icon(painterResource(Art.drawable.ic_grip_vertical), stringResource(R.string.full_player_reorder),
-            Modifier.size(20.dp), SoundScapeTheme.colors.textMuted)
-    }
 }
 
 private data class QueueMenuActions(
@@ -161,7 +110,7 @@ private fun FullPlayerQueueMenu(
     model: PlaybackViewModel, actions: QueueMenuActions,
 ) {
     FullPlayerPanelHeader(R.string.full_player_more, actions.close, actions.back)
-    FullPlayerPanelTrack(state.tracks[selected.trackId])
+    FullPlayerPanelTrack(state.tracks[selected.trackId], artworkId = selected.trackId)
     HorizontalDivider(Modifier.padding(vertical = 12.dp), color = SoundScapeTheme.colors.outline)
     val current = state.queue.currentId == selected.id
     val favorite = if (current) LocalPlaybackFavorite.current ?: hiltViewModel<HomeFavoriteViewModel>()
@@ -180,7 +129,8 @@ private fun FullPlayerQueueMenu(
             }
         }
         item {
-            FullPlayerMenuRow(Art.drawable.ic_heart, heart.label, heart.toggle.takeIf { heart.enabled })
+            val icon = if (heart.selected) Art.drawable.ic_ss05_heart_filled else Art.drawable.ic_heart
+            FullPlayerMenuRow(icon, heart.label, heart.toggle.takeIf { heart.enabled })
             FullPlayerMenuRow(Art.drawable.ic_ss05_disc_3, R.string.full_player_album)
             FullPlayerMenuRow(Art.drawable.ic_ss05_user_round, R.string.full_player_artist)
         }

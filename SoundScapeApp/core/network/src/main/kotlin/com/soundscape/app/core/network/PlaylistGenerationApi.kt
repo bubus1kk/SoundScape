@@ -72,7 +72,14 @@ data class CatalogMetadataDto(
     @SerialName("track_artists") val credits: List<TrackCreditDto> = emptyList(),
 )
 
+@Serializable
+data class TrackArtworkDto(val id: String, @SerialName("artwork_url") val url: String? = null)
+
 interface PlaylistGenerationApi {
+    @Headers("X-Soundscape-Auth: Public")
+    @GET("rest/v1/tracks?select=id,artwork_url&artwork_url=not.is.null")
+    suspend fun artwork(@Query("id") ids: String): Response<List<TrackArtworkDto>>
+
     @Headers("X-Soundscape-Auth: Authenticated")
     @POST("functions/v1/v1-generate-playlist")
     suspend fun generate(

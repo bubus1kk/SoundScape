@@ -1,10 +1,7 @@
 package com.soundscape.app.presentation.editor
 
-import com.soundscape.app.presentation.haptics.rememberReorderHaptics
-
 import android.icu.text.PluralRules
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,25 +16,27 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
-import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.soundscape.app.core.designsystem.ui.theme.SoundScapePalettes
 import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTheme
 import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTypography
 import com.soundscape.app.presentation.R
+import com.soundscape.app.presentation.generation.JourneyAutoScroll
+import com.soundscape.app.presentation.generation.JourneyDragState
+import com.soundscape.app.presentation.generation.orderedRowMotion
+import com.soundscape.app.presentation.generation.reorderHandle
 import com.soundscape.app.presentation.playlist.PlaylistIcon
 import com.soundscape.app.presentation.playlist.PlaylistIconButton
 import java.util.Locale
-import kotlin.math.roundToInt
+import com.soundscape.app.presentation.media.TrackArtwork
+import java.util.UUID
 
 private val atlasEditorPanel = Color(0xFFDCE6F5)
 private val atlasError = Color(0xFFFFF0EB)
@@ -57,7 +56,9 @@ internal fun EditorButton(label: Int, click: () -> Unit, modifier: Modifier = Mo
 }
 
 @Composable
-internal fun EditorTracks(form: PlaylistEditorForm, enabled: Boolean, actions: EditorActions) {
+internal fun EditorTracks(
+    form: PlaylistEditorForm, enabled: Boolean, actions: EditorActions, drag: JourneyDragState,
+) {
     val colors = SoundScapeTheme.colors
     val panel = if (colors == SoundScapePalettes.AtlasLight) atlasEditorPanel else colors.primarySoft
     val ids = form.input.trackIds
@@ -69,7 +70,8 @@ internal fun EditorTracks(form: PlaylistEditorForm, enabled: Boolean, actions: E
                     style = SoundScapeTypography.titleMedium)
                 Text(editorTrackCount(ids.size), color = colors.textMuted, style = SoundScapeTypography.bodySmall)
             }
-            Surface(onClick = actions.addTracks, enabled = enabled, shape = RoundedCornerShape(10.dp),
+            Surface(onClick = actions.addTracks, enabled = enabled && !drag.active,
+                shape = RoundedCornerShape(10.dp),
                 color = colors.surface) {
                 Row(Modifier.widthIn(min = 113.dp).heightIn(min = 44.dp).padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -90,69 +92,65 @@ internal fun EditorTracks(form: PlaylistEditorForm, enabled: Boolean, actions: E
                     style = SoundScapeTypography.bodySmall)
             }
         }
-        ids.forEachIndexed { index, id ->
-            key(index, id) { EditorTrackRow(form.tracks[id], index, ids.lastIndex, enabled, actions) }
+        EditorTrackRows(form, enabled, actions, drag)
+    }
+}
+
+@Composable
+private fun EditorTrackRows(
+    form: PlaylistEditorForm, enabled: Boolean, actions: EditorActions, drag: JourneyDragState,
+) {
+    val ids = form.input.trackIds
+    // Older playlists can contain multiple occurrences of the same track.
+    val order = remember(ids) {
+        if (ids.distinct().size == ids.size) ids else ids.map { UUID.randomUUID() }
+    }
+    val gap = with(LocalDensity.current) { 10.dp.roundToPx() }
+    DisposableEffect(drag, enabled, order) { onDispose(drag::reset) }
+    JourneyAutoScroll(drag)
+    ids.forEachIndexed { index, id ->
+        key(order[index]) {
+            val track = form.tracks[id]
+            val title = track?.title ?: stringResource(R.string.playlist_editor_unknown_track)
+            val handle = reorderHandle(
+                drag, order, index, title, gap, enabled && ids.size > 1,
+                move = { _, to -> actions.move(index, to) }, longPress = false,
+                label = stringResource(R.string.playlist_editor_reorder, title),
+            )
+            EditorTrackRow(id, title, track?.artist, orderedRowMotion(drag, order, index), handle,
+                enabled && !drag.active) { actions.remove(index) }
         }
     }
 }
 
 @Composable
-private fun EditorTrackRow(track: EditorTrack?, index: Int, last: Int, enabled: Boolean, actions: EditorActions) {
+private fun EditorTrackRow(
+    trackId: UUID, title: String, artist: String?, motion: Modifier, handle: Modifier,
+    enabled: Boolean, remove: () -> Unit,
+) {
     val colors = SoundScapeTheme.colors
-    val title = track?.title ?: stringResource(R.string.playlist_editor_unknown_track)
-    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp),
+    Row(motion.fillMaxWidth().heightIn(min = 56.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-        EditorTrackArtwork()
+        EditorTrackArtwork(trackId)
         Column(Modifier.weight(1f)) {
             Text(title, color = colors.text, style = SoundScapeTypography.labelLarge)
-            track?.artist?.let { Text(it, color = colors.textMuted, style = SoundScapeTypography.bodySmall) }
+            artist?.let { Text(it, color = colors.textMuted, style = SoundScapeTypography.bodySmall) }
         }
-        EditorDragHandle(title, index, last, enabled, actions.move)
+        Box(handle.size(48.dp), contentAlignment = Alignment.Center) {
+            PlaylistIcon(R.drawable.ic_grip_vertical, null, colors.textMuted, size = 20.dp)
+        }
         PlaylistIconButton(R.drawable.ic_x, stringResource(R.string.playlist_editor_remove, title),
-            { actions.remove(index) }, enabled = enabled, size = 18.dp)
+            remove, enabled = enabled, size = 18.dp)
     }
 }
 
 @Composable
-internal fun EditorTrackArtwork() {
+internal fun EditorTrackArtwork(trackId: UUID?) {
     val colors = SoundScapeTheme.colors
     Box(Modifier.size(48.dp).background(colors.surfaceAlt, RoundedCornerShape(9.dp)),
         contentAlignment = Alignment.Center) {
         PlaylistIcon(R.drawable.ic_music, null, colors.primary, size = 20.dp)
-    }
-}
-
-@Composable
-private fun EditorDragHandle(title: String, index: Int, last: Int, enabled: Boolean, move: (Int, Int) -> Unit) {
-    val latestMove = rememberUpdatedState(move)
-    val rowHeight = with(LocalDensity.current) { 66.dp.toPx() }
-    val up = stringResource(R.string.playlist_editor_move_up)
-    val down = stringResource(R.string.playlist_editor_move_down)
-    val haptics = rememberReorderHaptics()
-    val drag = if (enabled) Modifier.pointerInput(index, last, rowHeight, haptics) {
-        var distance = 0f
-        fun target() = (index + (distance / rowHeight).roundToInt()).coerceIn(0, last)
-        detectDragGestures(onDragStart = {
-            distance = 0f
-            haptics.grab(index)
-        }, onDragEnd = {
-            val to = target()
-            haptics.release()
-            if (to != index) latestMove.value(index, to)
-        }, onDragCancel = haptics::release) { change, amount ->
-            change.consume()
-            distance += amount.y
-            haptics.moveTo(target())
-        }
-    } else Modifier
-    Box(Modifier.size(48.dp).then(drag).semantics {
-        if (enabled) customActions = buildList {
-            if (index > 0) add(CustomAccessibilityAction(up) { move(index, index - 1); true })
-            if (index < last) add(CustomAccessibilityAction(down) { move(index, index + 1); true })
-        }
-    }, contentAlignment = Alignment.Center) {
-        PlaylistIcon(R.drawable.ic_grip_vertical, stringResource(R.string.playlist_editor_reorder, title),
-            SoundScapeTheme.colors.textMuted, size = 20.dp)
+        TrackArtwork(trackId, Modifier.matchParentSize(), RoundedCornerShape(9.dp))
     }
 }
 

@@ -3,6 +3,7 @@ package com.soundscape.app.navigation
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.soundscape.app.core.domain.model.DiaryEntry
+import com.soundscape.app.core.domain.model.DiaryInput
 import com.soundscape.app.core.domain.model.DomainError
 import com.soundscape.app.core.domain.model.DomainResult
 import com.soundscape.app.core.domain.model.MutationIdentity
@@ -19,6 +20,7 @@ import com.soundscape.app.core.domain.repository.SyncOutbox
 import com.soundscape.app.core.domain.repository.SyncRequester
 import com.soundscape.app.core.domain.repository.TrackCatalog
 import com.soundscape.app.presentation.diary.EntryDeletion
+import com.soundscape.app.core.domain.usecase.validateForSync
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.util.UUID
 import javax.inject.Inject
@@ -64,6 +66,8 @@ internal class DiaryEntryViewModel @Inject constructor(
     val offline = profile.offline.distinctUntilChanged()
     val deletion = MutableStateFlow(EntryDeletion.None)
     private var mutation: MutationIdentity? = null
+    private var editRequest: SyncOperation? = null
+    val edit = MutableStateFlow(DiaryEditStatus())
     private var bound: DiaryOwner? = null
     val read = MutableStateFlow<EntryRead?>(null)
     private var generation = 0
@@ -83,6 +87,8 @@ internal class DiaryEntryViewModel @Inject constructor(
         generation++
         read.value = null
         mutation = null
+        editRequest = null
+        edit.value = DiaryEditStatus()
         deletion.value = EntryDeletion.None
     }
 
@@ -106,6 +112,34 @@ internal class DiaryEntryViewModel @Inject constructor(
         val queued = outbox.enqueue(SyncOperation(request, OfflineEdit.Delete(ShareKind.TRAVEL_EVENT)))
         if (queued is DomainResult.Success && owns(owner)) sync.requestSync()
         return queued
+    }
+
+    private fun canEdit(owner: DiaryOwner, entry: DiaryEntry): Boolean {
+        val idle = !edit.value.busy && !edit.value.finished
+        return idle && owns(owner) && read.value?.entry == entry
+    }
+
+    fun saveEdit(owner: DiaryOwner, entry: DiaryEntry, input: DiaryInput, offline: Boolean) {
+        if (!canEdit(owner, entry)) return
+        val change = OfflineEdit.Diary(input)
+        val invalid = change.validateForSync() as? DomainResult.Failure
+        if (invalid != null || operations.value.any { it.identity.objectId == entry.id }) {
+            edit.value = DiaryEditStatus(error = invalid?.error ?: DomainError.VersionConflict)
+            return
+        }
+        val operation = editRequest?.takeIf { it.edit == change && it.identity.expectedRevision == entry.revision }
+            ?: SyncOperation(MutationIdentity(owner.account, entry.id, UUID.randomUUID(), entry.revision), change)
+        editRequest = operation
+        edit.value = DiaryEditStatus(busy = true)
+        viewModelScope.launch {
+            val result = if (offline) outbox.enqueue(operation) else diary.save(operation.identity, input)
+            if (!owns(owner) || editRequest != operation) return@launch
+            edit.value = when (result) {
+                is DomainResult.Success -> DiaryEditStatus(finished = true, queued = offline)
+                is DomainResult.Failure -> DiaryEditStatus(error = result.error)
+            }
+            if (offline && result is DomainResult.Success) sync.requestSync()
+        }
     }
 
     fun delete(owner: DiaryOwner, entry: DiaryEntry, offline: Boolean) {

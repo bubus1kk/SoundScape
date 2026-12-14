@@ -8,6 +8,7 @@ import com.soundscape.app.core.domain.model.DomainResult
 import com.soundscape.app.core.domain.model.ProfileMaterial
 import com.soundscape.app.core.domain.model.PublicProfile
 import com.soundscape.app.core.domain.model.UserProfile
+import com.soundscape.app.core.domain.model.hasGeneratedName
 import com.soundscape.app.core.domain.model.profileNameError
 import com.soundscape.app.core.domain.repository.ProfileRepository
 import com.soundscape.app.core.domain.repository.ProfileSession
@@ -87,6 +88,16 @@ class ProfileViewModel @Inject constructor(
                     }
                 }
         }
+    }
+
+    val accountId = session.accountId
+    val signInIdentity = session.signInIdentity
+
+    suspend fun loadPrivateEmail(profile: UserProfile, identity: UUID): String? {
+        fun ownsProfile() = accountId.value == profile.id && signInIdentity.value == identity
+        if (!profile.hasGeneratedName() || !ownsProfile()) return null
+        val email = (session.privateEmail(profile.id) as? DomainResult.Success)?.value
+        return email?.takeIf { ownsProfile() }
     }
 
     fun reload() { revision.update { it + 1 } }

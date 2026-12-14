@@ -37,6 +37,7 @@ import com.soundscape.app.R
 import com.soundscape.app.core.designsystem.ui.theme.SoundScapePalettes
 import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTheme
 import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTypography
+import com.soundscape.app.presentation.media.TrackThumbnail
 import java.util.UUID
 import com.soundscape.app.presentation.R as Art
 
@@ -48,7 +49,7 @@ internal data class AlbumUi(
     val tracks: List<AlbumTrack> = emptyList(),
 )
 
-internal data class AlbumTrack(val title: String, val artist: String?, val duration: String?)
+internal data class AlbumTrack(val title: String, val artist: String?, val duration: String?, val id: UUID? = null)
 
 internal enum class AlbumAvailability { Ready, Loading, Error, Offline, CatalogUnavailable }
 
@@ -170,6 +171,7 @@ private fun AlbumTrackRow(number: Int, track: AlbumTrack) {
         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(number.toString(), Modifier.widthIn(min = 36.dp), color = colors.textMuted,
             style = SoundScapeTypography.bodySmall, textAlign = TextAlign.Center)
+        if (track.id != null) TrackThumbnail(track.id)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(track.title, color = colors.text, style = SoundScapeTypography.labelLarge)
             track.artist?.let { Text(it, color = colors.textMuted, style = SoundScapeTypography.bodySmall) }

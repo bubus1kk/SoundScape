@@ -5,9 +5,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -75,20 +74,20 @@ private fun FullPlayerPlayPause(state: PlaybackState, compact: Boolean, toggle: 
 }
 
 @Composable
-internal fun FullPlayerFooter(ui: FullPlayerUi, actions: FullPlayerActions, compact: Boolean) {
-    val notice = ui.notice()
-    if (notice != null) {
-        Spacer(Modifier.height(if (compact) 4.dp else 14.dp))
-        FullPlayerNotice(notice, actions)
-    }
-    Spacer(Modifier.height(if (compact) 18.dp else if (notice == null) 64.dp else 7.dp))
+internal fun FullPlayerStatus(ui: FullPlayerUi, actions: FullPlayerActions, compact: Boolean) {
+    ui.notice()?.let { FullPlayerNotice(it, actions, compact) }
+}
+
+@Composable
+internal fun FullPlayerFooter(ui: FullPlayerUi, actions: FullPlayerActions) {
     val colors = SoundScapeTheme.colors
     val output = actions.output
     val tint = if (output == null) colors.outline else colors.text
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Row(Modifier.weight(1f).clickable(enabled = output != null, role = Role.Button) { output?.invoke() }
-            .padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.weight(1f).heightIn(min = 48.dp)
+            .clickable(enabled = output != null, role = Role.Button) { output?.invoke() }
+            .padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Icon(painterResource(Art.drawable.ic_ss05_speaker), stringResource(R.string.full_player_output),
                 Modifier.size(22.dp), tint)
             Text(ui.device, color = tint, style = SoundScapeTypography.bodyMedium,
@@ -96,7 +95,6 @@ internal fun FullPlayerFooter(ui: FullPlayerUi, actions: FullPlayerActions, comp
         }
         FullPlayerIcon(Art.drawable.ic_list_music, R.string.playback_queue, action = actions.queue)
     }
-    Spacer(Modifier.height(18.dp))
 }
 
 private enum class PlayerNotice(val label: Int, val glyph: Int) {
@@ -116,13 +114,14 @@ private fun FullPlayerUi.notice() = when {
 }
 
 @Composable
-private fun FullPlayerNotice(notice: PlayerNotice, actions: FullPlayerActions) {
+private fun FullPlayerNotice(notice: PlayerNotice, actions: FullPlayerActions, compact: Boolean) {
     val colors = SoundScapeTheme.colors
     val failed = notice == PlayerNotice.StreamFailed || notice == PlayerNotice.Offline
     Row(Modifier.fillMaxWidth().background(if (failed) colors.danger.copy(alpha = 0.09f) else colors.surfaceAlt,
         RoundedCornerShape(10.dp)).padding(start = 9.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(painterResource(notice.glyph), null, Modifier.size(20.dp), if (failed) colors.danger else colors.primary)
-        Text(stringResource(notice.label), Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 10.dp),
+        Text(stringResource(notice.label),
+            Modifier.weight(1f).padding(horizontal = 8.dp, vertical = if (compact) 0.dp else 10.dp),
             color = colors.text, style = SoundScapeTypography.bodySmall)
         when (notice) {
             PlayerNotice.External -> FullPlayerIcon(Art.drawable.ic_external_link, R.string.playback_external,

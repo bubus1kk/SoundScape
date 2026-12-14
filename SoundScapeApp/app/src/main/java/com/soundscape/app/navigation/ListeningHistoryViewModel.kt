@@ -13,7 +13,6 @@ import com.soundscape.app.core.domain.model.TrackAvailability
 import com.soundscape.app.core.domain.repository.ListeningHistory
 import com.soundscape.app.core.domain.repository.PlaybackController
 import com.soundscape.app.core.domain.repository.ProfileSession
-import com.soundscape.app.core.domain.repository.TrackMetadataCache
 import com.soundscape.app.core.network.ConnectivityChecker
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.util.UUID
@@ -51,7 +50,7 @@ internal data class HistoryState(
 internal class ListeningHistoryViewModel @Inject constructor(
     profile: ProfileSession,
     private val history: ListeningHistory,
-    private val metadata: TrackMetadataCache,
+    private val metadata: HistoryTrackLookup,
     private val playback: PlaybackController,
     connectivity: ConnectivityChecker = ConnectivityChecker { false },
 ) : ViewModel() {
@@ -78,8 +77,8 @@ internal class ListeningHistoryViewModel @Inject constructor(
         val preference = refresh.flatMapLatest {
             history.enabled(scope).map<Boolean, Boolean?> { it }.catch { emit(null) }
         }
-        combine(preference, offset, ::Pair)
-            .transformLatest { (enabled, start) ->
+        combine(preference, offset, offline, ::Triple)
+            .transformLatest { (enabled, start, disconnected) ->
                 if (enabled == null) {
                     emit(HistoryState(scope, tracking, DomainResult.Failure(DomainError.Unexpected),
                         owner.second, retained, cleared))
@@ -90,7 +89,7 @@ internal class ListeningHistoryViewModel @Inject constructor(
                     emit(HistoryState(scope, enabled, DomainResult.Success(it), owner.second, it, cleared,
                         loading = true))
                 }
-                val page = loadPage(scope, start)
+                val page = loadPage(scope, start, disconnected)
                 if (page is DomainResult.Success) {
                     if (page.value.items.isEmpty() && start > 0) {
                         previous()
@@ -103,19 +102,18 @@ internal class ListeningHistoryViewModel @Inject constructor(
             }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(), null)
 
-    private suspend fun loadPage(scope: LocalAccountScope, start: Int) =
+    private suspend fun loadPage(scope: LocalAccountScope, start: Int, disconnected: Boolean) =
         when (val stored = history.list(scope, PageRequest(offset = start))) {
             is DomainResult.Failure -> stored
-            is DomainResult.Success -> DomainResult.Success(
-                Page(stored.value.items.map { historyRow(it) }, stored.value.hasMore),
-            )
+            is DomainResult.Success -> {
+                val tracks = metadata.read(stored.value.items.map(ListeningEvent::trackId), disconnected)
+                val rows = stored.value.items.map { event ->
+                    val details = tracks.getValue(event.trackId)
+                    HistoryRow(event, details.playback, details.cached?.availability)
+                }
+                DomainResult.Success(Page(rows, stored.value.hasMore))
+            }
         }
-
-    private suspend fun historyRow(event: ListeningEvent): HistoryRow {
-        val track = metadata.read(event.trackId)?.track
-        val playbackTrack = PlaybackTrack(event.trackId, track?.title ?: event.trackId.toString(), track?.artist)
-        return HistoryRow(event, playbackTrack, track?.availability)
-    }
 
     fun next() { offset.update { it + PageRequest().limit } }
     fun previous() { offset.update { (it - PageRequest().limit).coerceAtLeast(0) } }

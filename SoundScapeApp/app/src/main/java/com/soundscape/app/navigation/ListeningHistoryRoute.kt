@@ -24,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -36,6 +37,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -43,6 +45,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTheme
 import com.soundscape.app.core.domain.model.DomainResult
+import com.soundscape.app.core.domain.repository.SearchHit
 import com.soundscape.app.presentation.R
 import java.time.LocalDate
 import java.time.ZoneId
@@ -54,7 +57,7 @@ private const val HISTORY_PLACEHOLDER_ROWS = 6
 internal const val LISTENING_HISTORY_ROUTE = "settings/listening-history"
 
 @Composable
-internal fun ListeningHistoryRoute(back: () -> Unit) {
+internal fun ListeningHistoryRoute(openArtist: ((SearchHit) -> Unit)? = null, back: () -> Unit) {
     val model: ListeningHistoryViewModel = hiltViewModel()
     val account by model.account.collectAsStateWithLifecycle()
     val signIn by model.signIn.collectAsStateWithLifecycle()
@@ -82,7 +85,17 @@ internal fun ListeningHistoryRoute(back: () -> Unit) {
             }
         }
         selected?.let { row ->
-            HistoryActionsSheet(row, { selected = null }, { model.play(scope, row, signIn) }) {
+            val artist = if (openArtist != null && !offline && state != null) {
+                val catalog: ArtistTracksViewModel = hiltViewModel()
+                key(row.track.id) {
+                    val hit by produceState<SearchHit?>(null, catalog, row.track.id) {
+                        value = (catalog.primaryArtist(row.track.id) as? DomainResult.Success)?.value
+                    }
+                    hit
+                }
+            } else null
+            HistoryActionsSheet(row, { selected = null }, { model.play(scope, row, signIn) },
+                artist?.let { hit -> openArtist?.let { { it(hit) } } }) {
                 model.delete(scope, row, signIn)
             }
         }
@@ -177,10 +190,11 @@ internal fun HistoryList(
 @Composable
 private fun HistoryEntry(row: HistoryRow, zone: ZoneId, actions: () -> Unit) {
     val colors = SoundScapeTheme.colors
+    val title = row.track.title ?: stringResource(com.soundscape.app.R.string.history_unknown_track)
     Column(Modifier.padding(horizontal = 19.dp)) {
         Row(Modifier.fillMaxWidth().heightIn(min = 65.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(row.track.title.orEmpty(), style = MaterialTheme.typography.labelLarge, color = colors.text,
+                Text(title, style = MaterialTheme.typography.labelLarge, color = colors.text,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 row.track.artist?.let {
                     Text(it, style = MaterialTheme.typography.bodySmall, color = colors.textMuted,
@@ -189,7 +203,7 @@ private fun HistoryEntry(row: HistoryRow, zone: ZoneId, actions: () -> Unit) {
             }
             Text(historyTime(row, zone), style = MaterialTheme.typography.bodySmall, color = colors.textMuted)
             IconButton(actions, Modifier.padding(start = 13.dp)) {
-                Icon(painterResource(R.drawable.ic_ss02_ellipsis_vertical), "Действия: ${row.track.title}",
+                Icon(painterResource(R.drawable.ic_ss02_ellipsis_vertical), "Действия: $title",
                     Modifier.size(24.dp), tint = colors.textMuted)
             }
         }

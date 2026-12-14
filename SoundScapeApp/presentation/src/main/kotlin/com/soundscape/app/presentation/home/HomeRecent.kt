@@ -33,6 +33,8 @@ import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTheme
 import com.soundscape.app.core.domain.model.DomainResult
 import com.soundscape.app.core.domain.model.TrackAvailability
 import com.soundscape.app.presentation.R
+import com.soundscape.app.presentation.media.TrackArtwork
+import java.util.UUID
 
 private const val RECENT_PLACEHOLDER_COUNT = 6
 
@@ -97,7 +99,7 @@ private fun RecordingTile(recording: HomeRecording?, layout: HomeLayout, play: (
             RecordingWideContent(recording, layout, action)
         } else {
             Row(action.heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-                RecordingArt(Modifier.size(56.dp), recording == null, 20.dp)
+                RecordingArt(recording?.id, Modifier.size(56.dp), recording == null, 20.dp)
                 if (recording == null) {
                     RecordingLines(Modifier.weight(1f).padding(start = 8.dp, end = 6.dp))
                 } else {
@@ -116,6 +118,7 @@ private fun RecordingWideContent(recording: HomeRecording?, layout: HomeLayout, 
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         RecordingArt(
+            recording?.id,
             Modifier.fillMaxWidth().height(if (tablet) 92.dp else 66.dp).clip(RoundedCornerShape(8.dp)),
             recording == null,
             if (tablet) 24.dp else 18.dp,
@@ -124,7 +127,7 @@ private fun RecordingWideContent(recording: HomeRecording?, layout: HomeLayout, 
             RecordingLines(Modifier.padding(top = 5.dp))
         } else {
             RecordingTitle(recording, Modifier.fillMaxWidth(), wide = true)
-            recording.track?.artist?.let {
+            recording.artist?.let {
                 Text(
                     it, color = SoundScapeTheme.colors.textMuted,
                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp, lineHeight = 16.sp),
@@ -144,7 +147,7 @@ private fun RecordingTitle(recording: HomeRecording, modifier: Modifier, wide: B
         else -> 2
     }
     Text(
-        recording.track?.title ?: stringResource(R.string.home_recording_unavailable), modifier,
+        recording.title ?: stringResource(R.string.home_recording_unknown), modifier,
         style = if (wide) label.copy(fontSize = 13.sp, lineHeight = 18.sp) else label,
         maxLines = maxLines, overflow = TextOverflow.Ellipsis,
     )
@@ -159,7 +162,7 @@ private fun RecordingLines(modifier: Modifier) {
 }
 
 @Composable
-private fun RecordingArt(modifier: Modifier, loading: Boolean, iconSize: Dp) {
+private fun RecordingArt(trackId: UUID?, modifier: Modifier, loading: Boolean, iconSize: Dp) {
     val colors = SoundScapeTheme.colors
     if (loading) {
         HomeSkeleton(modifier, homeLoadingHistoryArt, radius = 0.dp)
@@ -167,6 +170,7 @@ private fun RecordingArt(modifier: Modifier, loading: Boolean, iconSize: Dp) {
         Surface(modifier, color = colors.primarySoft) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(painterResource(R.drawable.ic_music), null, Modifier.size(iconSize), tint = colors.primary)
+                TrackArtwork(trackId, Modifier.matchParentSize(), RoundedCornerShape(0.dp))
             }
         }
     }

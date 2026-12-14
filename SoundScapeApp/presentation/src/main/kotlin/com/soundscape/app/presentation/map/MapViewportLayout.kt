@@ -41,7 +41,7 @@ internal fun MapViewportLayout(
             Modifier.fillMaxSize().padding(spacing.space24),
             verticalArrangement = Arrangement.spacedBy(spacing.space20),
         ) {
-            viewport(Modifier.weight(2f).fillMaxWidth().clip(shape))
+            viewport(Modifier.weight(MAP_VIEWPORT_WEIGHT).fillMaxWidth().clip(shape))
             Box(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) { details() }
         }
         HomeLayout.Landscape -> Row(
@@ -112,3 +112,5 @@ private fun MapWideMusicAction(
             shape = MaterialTheme.shapes.small)
     }
 }
+
+private const val MAP_VIEWPORT_WEIGHT = 2.75f

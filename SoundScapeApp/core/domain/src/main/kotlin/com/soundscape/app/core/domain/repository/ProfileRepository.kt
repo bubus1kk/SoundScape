@@ -15,6 +15,8 @@ interface ProfileSession : AuthRepository {
     val signInIdentity: StateFlow<UUID?> get() = accountId
     /** Restores the session from the configured account storage. */
     suspend fun restore()
+    /** Reads the email from the authenticated account, never from a public profile. */
+    suspend fun privateEmail(id: UUID): DomainResult<String?> = DomainResult.Success(null)
     /** Ends the current local profile session. */
     suspend fun signOut()
 }

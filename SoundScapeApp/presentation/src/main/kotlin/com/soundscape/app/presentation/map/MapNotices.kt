@@ -43,10 +43,7 @@ internal fun BoxScope.MapPlacesStatus(
         return
     }
     when {
-        state.loading && !noMarkers -> MapNotice(
-            R.string.map_places_refresh_title, R.drawable.ic_refresh_cw, bannerModifier,
-            R.string.map_places_refresh_description,
-        )
+        state.loading && !noMarkers -> Unit
         state.load == MapPlacesLoad.Initial -> MapNotice(
             R.string.map_places_loading, R.drawable.ic_refresh_cw, bannerModifier,
             R.string.map_places_loading_description,

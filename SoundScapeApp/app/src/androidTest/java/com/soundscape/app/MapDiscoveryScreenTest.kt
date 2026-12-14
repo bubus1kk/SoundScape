@@ -187,9 +187,9 @@ class MapDiscoveryScreenTest {
     private fun text(id: Int) = compose.activity.getString(id)
 }
 
-private class DiscoveryFixture : MusicPlaceRepository, VisiblePlacesCache, ShakeGestureSource, DiscoveryDeviceAccess,
+internal class DiscoveryFixture(private val populateMap: Boolean = false) : MusicPlaceRepository, VisiblePlacesCache, ShakeGestureSource, DiscoveryDeviceAccess,
     DiscoverySettings {
-    val places = listOf(place("Париж", 48.86, 2.35), place("Осло", 59.91, 10.75))
+    val places = listOf(place("Париж", 48.8566, 2.3522), place("Осло", 59.91, 10.75))
     val music = CompletableDeferred<Unit>()
     val nearbyResults = CompletableDeferred<Unit>()
     val revalidations = AtomicInteger()
@@ -232,8 +232,9 @@ private class DiscoveryFixture : MusicPlaceRepository, VisiblePlacesCache, Shake
         music.await()
         return DomainResult.Success(listOf(track))
     }
-    override suspend fun getVisible(bounds: GeoBounds, page: PageRequest) = DomainResult.Success(Page(places, false))
+    override suspend fun getVisible(bounds: GeoBounds, page: PageRequest) = DomainResult.Success(Page(markers, false))
     override fun observe(bounds: GeoBounds, page: PageRequest) = flowOf(CachedPageState<MapPlace>(null))
+    private val markers = if (populateMap) places + place("Сен-Дени", 48.9362, 2.3574) else places
     override suspend fun refresh(bounds: GeoBounds, page: PageRequest) = DomainResult.Success(Unit)
     override suspend fun getNearby(center: GeoPoint, radiusMeters: Int, page: PageRequest): DomainResult<Page<MapPlace>> {
         nearbyResults.await()

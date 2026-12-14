@@ -7,7 +7,12 @@ import com.soundscape.app.core.domain.model.Track
 import java.util.UUID
 
 /** One local history entry, including entries whose catalog metadata is no longer available. */
-data class HomeRecording(val id: UUID, val track: Track?)
+data class HomeRecording(
+    val id: UUID,
+    val track: Track?,
+    val title: String? = track?.title,
+    val artist: String? = track?.artist,
+)
 
 /** Retains the last successful list during reloads and failed refreshes. */
 data class HomeShelf<T>(val items: List<T>? = null, val error: DomainError? = null)

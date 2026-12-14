@@ -273,8 +273,12 @@ class AudiusPlaybackTest {
             val cached = checkNotNull(runBlocking { cache.offlineSource(source.trackId, null) })
             withPlaybackActivity { _, fixture ->
                 val controller = fixture.connect()
-                runBlocking { fixture.activity.playbackCoordinator.play(cached) }
-                waitFor("cache-only Media3 renderer advances") { controller.isPlaying && controller.currentPosition > 500 }
+                waitFor("playback activity has focus") { fixture.activity.hasWindowFocus() }
+                val playback = fixture.activity.playbackCoordinator
+                check(runBlocking { playback.play(cached) } is DomainResult.Success)
+                waitFor("cache-only Media3 renderer advances", diagnostics = {
+                    "playback=${playback.state.value.status}, issue=${playback.state.value.issue}"
+                }) { controller.isPlaying && controller.currentPosition > 500 }
             }
             runBlocking { cache.reviewSource(source.copy(cacheAllowed = false), null) }
             assertEquals(null, runBlocking { cache.offlineSource(source.trackId, null) })

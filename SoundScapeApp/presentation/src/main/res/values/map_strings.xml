@@ -45,8 +45,6 @@
     <string name="map_places_stale">Не удалось обновить места</string>
     <string name="map_places_stale_description">Показываем ранее сохранённые точки</string>
     <string name="map_places_error_description">Ошибка получения данных. Карта остаётся доступной.</string>
-    <string name="map_places_refresh_title">Обновляем музыкальные места</string>
-    <string name="map_places_refresh_description">Сохранённые точки остаются видимыми</string>
     <string name="map_offline_places">Карта и точки загружены из кеша</string>
     <string name="map_offline_title">Нет подключения к интернету</string>
     <string name="map_offline_no_places">Сохранённых мест здесь нет.</string>

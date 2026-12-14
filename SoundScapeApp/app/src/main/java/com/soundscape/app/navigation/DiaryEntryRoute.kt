@@ -63,6 +63,7 @@ internal fun DiaryEntryRoute(
     val operation = operations.firstOrNull { it.identity.objectId == id && it.accountId == account }
     val read by model.read.collectAsStateWithLifecycle()
     val deletion by model.deletion.collectAsStateWithLifecycle()
+    val edited by destination.savedStateHandle.getStateFlow(DIARY_ENTRY_EDITED, false).collectAsStateWithLifecycle()
     key(owner, id) {
         val cached = remember {
             list?.state?.value?.takeIf { it.owner == owner }?.load?.entries
@@ -70,6 +71,7 @@ internal fun DiaryEntryRoute(
         }
         var attempt by remember { androidx.compose.runtime.mutableIntStateOf(0) }
         var loading by remember { mutableStateOf(true) }
+        OnDiaryEdited(destination, edited) { attempt++ }
         LaunchedEffect(owner, offline, attempt, operation) {
             model.bind(owner)
             loading = true
@@ -135,13 +137,14 @@ private fun entryActions(
     snackbar: SnackbarHostState, offline: Boolean, retry: () -> Unit,
 ): EntryActions {
     val scope = rememberCoroutineScope()
-    val unavailable = stringResource(R.string.entry_edit_later)
     val start = rememberHomeRecordingAction(snackbar) { owner != null && model.owns(owner) }
     return EntryActions(
         back = { controller.popBackStack() },
         retry = retry,
         signIn = { controller.openProfileRoute(ProfileNavigation.SignIn) },
-        edit = { if (it.entryId == entry?.id) scope.launch { snackbar.showSnackbar(unavailable) } },
+        edit = { if (it.entryId == entry?.id && owner != null && model.owns(owner)) {
+            controller.openProfileRoute(diaryEditorRoute(it.entryId))
+        } },
         delete = { if (owner != null && entry != null) model.delete(owner, entry, offline) },
         cancel = { model.deletion.value = EntryDeletion.None },
         play = { track ->
@@ -187,6 +190,16 @@ internal fun EntryPhoto(
                         onSuccess = { loading = false }, onError = { failed = true })
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun OnDiaryEdited(destination: NavBackStackEntry, edited: Boolean, refresh: () -> Unit) {
+    LaunchedEffect(edited) {
+        if (edited) {
+            destination.savedStateHandle[DIARY_ENTRY_EDITED] = false
+            refresh()
         }
     }
 }

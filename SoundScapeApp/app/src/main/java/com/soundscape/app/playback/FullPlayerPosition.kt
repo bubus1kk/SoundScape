@@ -1,5 +1,6 @@
 package com.soundscape.app.playback
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,6 +20,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -33,6 +36,7 @@ import kotlin.math.roundToLong
 
 private const val MILLIS_PER_SECOND = 1000
 private const val SECONDS_PER_MINUTE = 60
+private val SeekThumbSize = 12.dp
 
 internal data class PlayerPosition(val elapsedMs: Long, val durationMs: Long?) {
     val fraction: Float
@@ -78,13 +82,16 @@ internal fun FullPlayerPosition(state: PlaybackState, seek: (UUID, Long) -> Unit
             modifier = Modifier.fillMaxWidth().height(32.dp).semantics { contentDescription = label },
             enabled = enabled,
             thumb = {
-                Box(Modifier.size(12.dp).then(
+                Box(Modifier.size(SeekThumbSize).then(
                     if (enabled) Modifier.background(active, CircleShape) else Modifier,
                 ))
             },
             track = {
-                Box(Modifier.fillMaxWidth().height(3.dp).background(colors.playerTrack, CircleShape)) {
-                    Box(Modifier.fillMaxWidth(position.fraction).height(3.dp).background(active, CircleShape))
+                Canvas(Modifier.fillMaxWidth().height(SeekThumbSize)) {
+                    val start = Offset(0f, center.y)
+                    val width = 3.dp.toPx()
+                    drawLine(colors.playerTrack, start, Offset(size.width, center.y), width, StrokeCap.Round)
+                    drawLine(active, start, Offset(size.width * position.fraction, center.y), width, StrokeCap.Round)
                 }
             },
         )

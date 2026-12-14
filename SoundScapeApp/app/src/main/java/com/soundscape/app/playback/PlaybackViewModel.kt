@@ -21,7 +21,6 @@ import javax.inject.Inject
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -34,15 +33,19 @@ internal class PlaybackViewModel @Inject constructor(
     private val playback: PlaybackController,
     private val playlists: PlaylistReader,
     private val profile: ProfileSession,
+    private val origins: PlaylistPlaybackOrigins,
 ) : ViewModel() {
     val state = playback.state
     private val failed = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val playlistFailures = failed.asSharedFlow()
     private var playlist: Job? = null
-    private val playlistOrigin = MutableStateFlow<PlaylistPlaybackOrigin?>(null)
-    val origin = combine(state, playlistOrigin) { playback, source ->
-        source?.title?.takeIf { playback.queue.currentId in source.entries }
+    val origin = combine(state, origins.source, profile.signInIdentity) { playback, source, identity ->
+        source?.forOccurrence(playback.queue.currentId, identity)
     }.distinctUntilChanged()
+
+    val currentPlaylistOrigin get() =
+        origins.source.value?.forOccurrence(state.value.queue.currentId, profile.signInIdentity.value)
+
     val searchState = state.map { current ->
         current.queue.current?.trackId?.let { it to current.searchStatus() }
     }.distinctUntilChanged()
@@ -80,7 +83,7 @@ internal class PlaybackViewModel @Inject constructor(
                 failed.tryEmit(Unit)
             } else {
                 val entries = tracks.map { QueueEntry(UUID.randomUUID(), it.id) }
-                playlistOrigin.value = PlaylistPlaybackOrigin(source.title, entries.map(QueueEntry::id).toSet())
+                origins.record(source.id, source.title, entries, identity)
                 playback.playQueue(entries, tracks.associateBy(PlaybackTrack::id), entries.first().id,
                     shuffle = state.value.queue.shuffleOrder != null)
             }
@@ -129,8 +132,6 @@ internal class PlaybackViewModel @Inject constructor(
         }
     }
 }
-
-private data class PlaylistPlaybackOrigin(val title: String, val entries: Set<UUID>)
 
 private fun PlaybackState.searchStatus(): SearchPlayback = when {
     external != null -> SearchPlayback.External

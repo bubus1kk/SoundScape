@@ -9,8 +9,11 @@ import com.soundscape.app.core.domain.model.PageRequest
 import com.soundscape.app.core.domain.model.PlaybackTrack
 import com.soundscape.app.core.domain.repository.PlaybackController
 import com.soundscape.app.core.domain.repository.ProfileSession
+import com.soundscape.app.core.domain.repository.TrackMetadata
+import com.soundscape.app.core.domain.repository.TrackMetadataReader
 import com.soundscape.app.debug.OfflineAcceptanceResources
 import com.soundscape.app.navigation.HistoryRow
+import com.soundscape.app.navigation.HistoryTrackLookup
 import com.soundscape.app.navigation.ListeningHistoryViewModel
 import com.soundscape.app.playback.PlaybackResources
 import dagger.hilt.android.EntryPointAccessors
@@ -42,7 +45,7 @@ class ListeningHistoryActionsTest {
         val profile = object : ProfileSession by app.profile {
             override val accountId = MutableStateFlow<UUID?>(firstAccount.userId)
         }
-        val model = ListeningHistoryViewModel(profile, history, graph.trackMetadata(), graph.playback())
+        val model = ListeningHistoryViewModel(profile, history, HistoryTrackLookup(graph.trackMetadata(), EmptyHistoryCatalog), graph.playback())
         val secondEntry = ListeningEvent(UUID.randomUUID(), UUID.randomUUID(), Instant.now())
         try {
             repeat(PageRequest().limit + 1) { index ->
@@ -91,7 +94,7 @@ class ListeningHistoryActionsTest {
                 return response.await()
             }
         }
-        val model = ListeningHistoryViewModel(profile, history, graph.trackMetadata(), playback)
+        val model = ListeningHistoryViewModel(profile, history, HistoryTrackLookup(graph.trackMetadata(), EmptyHistoryCatalog), playback)
         val event = ListeningEvent(UUID.randomUUID(), UUID.randomUUID(), Instant.now())
         model.play(scope, HistoryRow(event, PlaybackTrack(event.trackId, "Delayed playback")))
         withTimeout(5_000) { started.await() }
@@ -121,7 +124,7 @@ class ListeningHistoryActionsTest {
                 return DomainResult.Success(Unit)
             }
         }
-        val model = ListeningHistoryViewModel(profile, history, graph.trackMetadata(), playback)
+        val model = ListeningHistoryViewModel(profile, history, HistoryTrackLookup(graph.trackMetadata(), EmptyHistoryCatalog), playback)
         val first = ListeningEvent(UUID.randomUUID(), UUID.randomUUID(), Instant.now())
         val second = ListeningEvent(UUID.randomUUID(), UUID.randomUUID(), Instant.now().plusSeconds(1))
         try {
@@ -150,4 +153,9 @@ class ListeningHistoryActionsTest {
         }
         return (checkNotNull(result).page as DomainResult.Success).value.items
     }
+}
+
+
+private object EmptyHistoryCatalog : TrackMetadataReader {
+    override suspend fun read(ids: List<UUID>) = DomainResult.Success(emptyList<TrackMetadata>())
 }

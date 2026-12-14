@@ -16,3 +16,14 @@ internal fun coordinatePickerPoint(latitude: Double, longitude: Double): GeoPoin
     }
     return (GeoPoint.create(latitude, normalized) as? DomainResult.Success)?.value
 }
+
+// MapLibre can shift the last bits of a coordinate when projecting a restored camera.
+private const val PROJECTION_EPSILON_DEGREES = 1e-12
+
+internal fun restoredPickerCenter(center: GeoPoint?, saved: DoubleArray?): GeoPoint? {
+    if (center == null || saved == null) return center
+    val (latitude, longitude) = saved
+    return if (kotlin.math.abs(center.latitude - latitude) <= PROJECTION_EPSILON_DEGREES &&
+        kotlin.math.abs(center.longitude - longitude) <= PROJECTION_EPSILON_DEGREES
+    ) coordinatePickerPoint(latitude, longitude) else center
+}

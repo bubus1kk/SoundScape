@@ -71,6 +71,7 @@ fun CoordinatePickerScreen(
     val scope = rememberCoroutineScope()
     val gps = remember { CoordinatePickerGps() }
     var point by remember { mutableStateOf<GeoPoint?>(null) }
+    var lastCenter by rememberSaveable { mutableStateOf<DoubleArray?>(null) }
     var moving by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf(BaseMapStatus.Loading) }
     var cameraState by rememberSaveable { mutableStateOf<Bundle?>(null) }
@@ -84,7 +85,11 @@ fun CoordinatePickerScreen(
                 apiKey, initialPoint, zoom, cameraState, saveCamera = { cameraState = it },
                 onStatus = { status = it },
                 onMoving = { moving = true },
-                onPoint = { point = it; moving = false },
+                onPoint = { center ->
+                    point = restoredPickerCenter(center, lastCenter)
+                    lastCenter = point?.let { doubleArrayOf(it.latitude, it.longitude) }
+                    moving = false
+                },
                 onGesture = gps::cancel,
             )
             if (status == BaseMapStatus.Ready) {

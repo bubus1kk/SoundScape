@@ -8,7 +8,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -17,10 +17,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -39,11 +36,13 @@ import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTheme
 import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTypography
 import com.soundscape.app.core.domain.model.PlaybackState
 import com.soundscape.app.core.domain.model.PlaybackStatus
+import com.soundscape.app.presentation.media.TrackArtwork
 import com.soundscape.app.presentation.home.HomeLayout
 import com.soundscape.app.presentation.R as Art
 import java.util.UUID
 
-private const val TABLET_TOP_SPACE = 0.152f
+private const val COMPACT_CONTENT_HEIGHT_DP = 470
+private const val NARROW_LANDSCAPE_DP = 420
 private const val TITLE_SKELETON_FRACTION = 0.65f
 private const val ARTIST_SKELETON_FRACTION = 0.43f
 
@@ -57,6 +56,7 @@ internal data class FullPlayerActions(
     val repeat: () -> Unit,
     val queue: () -> Unit,
     val output: (() -> Unit)?,
+    val openSource: (() -> Unit)? = null,
     val external: () -> Unit,
 )
 
@@ -73,31 +73,58 @@ internal fun FullPlayerScreen(
     ui: FullPlayerUi, layout: HomeLayout, actions: FullPlayerActions, favorite: @Composable (UUID) -> Unit,
 ) {
     val colors = SoundScapeTheme.colors
-    Column(Modifier.fillMaxSize().background(colors.background).navigationBarsPadding().testTag("full-player")) {
-        FullPlayerHeader(ui, actions, layout == HomeLayout.Landscape)
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            val height = maxHeight
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-                horizontalAlignment = Alignment.CenterHorizontally) {
-                if (layout == HomeLayout.Landscape) {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 13.dp),
-                        horizontalArrangement = Arrangement.spacedBy(25.dp)) {
-                        PlayerArtwork(ui.state, Modifier.size((height - 44.dp).coerceIn(112.dp, 246.dp)))
-                        FullPlayerControls(ui, actions, layout, favorite, Modifier.weight(1f))
+    BoxWithConstraints(
+        Modifier.fillMaxSize().background(colors.background).navigationBarsPadding().testTag("full-player"),
+    ) {
+        val wide = layout == HomeLayout.Landscape || (layout == HomeLayout.Tablet && maxWidth > maxHeight)
+        val compact = wide || maxHeight < COMPACT_CONTENT_HEIGHT_DP.dp
+        val narrow = maxWidth < NARROW_LANDSCAPE_DP.dp
+        val bottomSpace = playerBottomSpace(layout, compact, maxHeight)
+        val controlsGap = if (layout == HomeLayout.Portrait) (maxHeight - 660.dp).coerceIn(0.dp, 24.dp) else 0.dp
+        val phoneCoverLimit = minOf(320.dp, maxWidth - 56.dp)
+        Column(Modifier.fillMaxSize().padding(bottom = bottomSpace)) {
+            FullPlayerHeader(ui, actions, compact)
+            if (wide) {
+                val tablet = layout == HomeLayout.Tablet
+                val gutter = if (narrow) 8.dp else 12.dp
+                Row(Modifier.fillMaxSize().padding(horizontal = gutter),
+                    horizontalArrangement = Arrangement.spacedBy(gutter)) {
+                    Column(Modifier.weight(1f).fillMaxHeight()) {
+                        FullPlayerCover(ui.state, Modifier.weight(1f).fillMaxWidth(), 246.dp)
+                        FullPlayerFeedback(ui, actions, compact)
+                        if (!tablet) FullPlayerFooter(ui, actions)
                     }
-                } else {
-                    val tablet = layout == HomeLayout.Tablet
-                    val cover = if (tablet) 420.dp else 344.dp
-                    Spacer(Modifier.height(if (tablet) (height * TABLET_TOP_SPACE).coerceAtLeast(24.dp) else 24.dp))
-                    PlayerArtwork(ui.state,
-                        Modifier.padding(horizontal = 24.dp).widthIn(max = cover).fillMaxWidth().aspectRatio(1f))
-                    Spacer(Modifier.height(20.dp))
-                    FullPlayerControls(ui, actions, layout, favorite,
-                        Modifier.widthIn(max = if (tablet) 750.dp else 600.dp).fillMaxWidth()
-                            .padding(horizontal = 24.dp))
+                    FullPlayerControls(ui.state, actions, compact, favorite,
+                        Modifier.weight(if (narrow) NARROW_PLAYER_WEIGHT else 2f).fillMaxHeight()) {
+                        if (tablet) FullPlayerFooter(ui, actions)
+                    }
+                }
+            } else {
+                val tablet = layout == HomeLayout.Tablet
+                Column(
+                    Modifier.fillMaxSize().padding(horizontal = 16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    val coverLimit = if (tablet) 420.dp else phoneCoverLimit
+                    FullPlayerCover(ui.state, Modifier.weight(1f).fillMaxWidth(), coverLimit)
+                    Column(Modifier.widthIn(max = if (tablet) 750.dp else 600.dp).fillMaxWidth()) {
+                        FullPlayerControls(ui.state, actions, compact, favorite, Modifier.fillMaxWidth())
+                        FullPlayerFeedback(ui, actions, compact)
+                        Spacer(Modifier.height(controlsGap))
+                        FullPlayerFooter(ui, actions)
+                    }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun FullPlayerCover(state: PlaybackState, modifier: Modifier, limit: Dp) {
+    // Measured after the unweighted controls: the artwork takes only the remaining space.
+    BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
+        val size = minOf(maxWidth, maxHeight, limit)
+        if (size > 0.dp) PlayerArtwork(state, Modifier.size(size))
     }
 }
 
@@ -110,7 +137,9 @@ private fun FullPlayerHeader(ui: FullPlayerUi, actions: FullPlayerActions, compa
         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(stringResource(R.string.full_player_source), color = colors.textMuted,
                 style = SoundScapeTypography.labelSmall, textAlign = TextAlign.Center)
-            Text(ui.origin, color = colors.text, style = SoundScapeTypography.bodyMedium,
+            val open = actions.openSource
+            val sourceAction = if (open == null) Modifier else Modifier.clickable(role = Role.Button, onClick = open)
+            Text(ui.origin, modifier = sourceAction, color = colors.text, style = SoundScapeTypography.bodyMedium,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         FullPlayerIcon(Art.drawable.ic_ellipsis, R.string.full_player_more,
@@ -130,37 +159,47 @@ internal fun PlayerArtwork(state: PlaybackState, modifier: Modifier) {
             Icon(painterResource(if (empty) Art.drawable.ic_headphones else Art.drawable.ic_music),
                 contentDescription = null, modifier = Modifier.size(50.dp), tint = colors.primary)
         }
+        if (track != null) TrackArtwork(track, Modifier.matchParentSize(), RoundedCornerShape(16.dp))
     }
 }
 
 @Composable
 private fun FullPlayerControls(
-    ui: FullPlayerUi, actions: FullPlayerActions, layout: HomeLayout,
+    state: PlaybackState, actions: FullPlayerActions, compact: Boolean,
     favorite: @Composable (UUID) -> Unit, modifier: Modifier,
+    footer: @Composable () -> Unit = {},
 ) {
-    val compact = layout == HomeLayout.Landscape
-    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        FullPlayerTrack(ui.state, favorite)
-        val showCached = ui.offline && ui.cached && ui.state.status != PlaybackStatus.FAILED
-        if (showCached) {
-            Text(stringResource(R.string.full_player_cached), Modifier.fillMaxWidth(),
-                color = SoundScapeTheme.colors.success, style = SoundScapeTypography.bodySmall)
-        }
-        if (!showCached || compact) Spacer(Modifier.height(if (compact) 13.dp else 10.dp))
-        FullPlayerPosition(ui.state, actions.seek)
-        Spacer(Modifier.height(if (compact) 14.dp else 29.dp))
-        FullPlayerTransport(ui.state, actions, compact, layout != HomeLayout.Portrait)
-        FullPlayerFooter(ui, actions, compact)
+    Column(
+        modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 8.dp, Alignment.CenterVertically),
+    ) {
+        FullPlayerTrack(state, compact, favorite)
+        FullPlayerPosition(state, actions.seek)
+        FullPlayerTransport(state, actions, compact, adaptive = true)
+        footer()
     }
 }
 
 @Composable
-private fun FullPlayerTrack(state: PlaybackState, favorite: @Composable (UUID) -> Unit) {
+private fun FullPlayerFeedback(ui: FullPlayerUi, actions: FullPlayerActions, compact: Boolean) {
+    val showCached = ui.offline && ui.cached && ui.state.status != PlaybackStatus.FAILED
+    if (showCached) {
+        Text(stringResource(R.string.full_player_cached), Modifier.fillMaxWidth(),
+            color = SoundScapeTheme.colors.success, style = SoundScapeTypography.bodySmall,
+            maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+    FullPlayerStatus(ui, actions, compact)
+}
+
+@Composable
+private fun FullPlayerTrack(state: PlaybackState, compact: Boolean, favorite: @Composable (UUID) -> Unit) {
     val colors = SoundScapeTheme.colors
     val id = state.queue.current?.trackId
     val track = state.tracks[id]
     val loading = state.status == PlaybackStatus.BUFFERING && track?.title == null
-    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = if (compact) 48.dp else 56.dp),
+        verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             if (loading) {
                 Box(Modifier.fillMaxWidth(TITLE_SKELETON_FRACTION).height(20.dp)
@@ -170,10 +209,10 @@ private fun FullPlayerTrack(state: PlaybackState, favorite: @Composable (UUID) -
             } else {
                 Text(track?.title ?: stringResource(if (id == null) R.string.full_player_empty_title
                     else R.string.playback_track), color = colors.text, style = SoundScapeTypography.titleLarge,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis)
                 val artist = track?.artist ?: if (id == null) stringResource(R.string.full_player_empty_hint) else null
                 artist?.let { Text(it, color = colors.textMuted, style = SoundScapeTypography.bodyMedium,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                    maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis) }
             }
         }
         if (id != null && !loading) favorite(id)
@@ -196,3 +235,11 @@ internal fun FullPlayerIcon(
         Icon(painterResource(icon), stringResource(label), Modifier.size(glyph), tint)
     }
 }
+
+private fun playerBottomSpace(layout: HomeLayout, compact: Boolean, height: Dp) = when {
+    compact -> 0.dp
+    layout == HomeLayout.Tablet -> 64.dp
+    else -> (height - 560.dp).coerceIn(0.dp, 36.dp)
+}
+
+private const val NARROW_PLAYER_WEIGHT = 3f

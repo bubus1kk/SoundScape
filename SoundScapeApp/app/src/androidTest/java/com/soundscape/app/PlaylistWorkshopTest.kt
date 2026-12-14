@@ -7,11 +7,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -32,6 +32,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelStore
 import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso.closeSoftKeyboard
@@ -48,6 +49,7 @@ import com.soundscape.app.presentation.generation.GenerationForm
 import com.soundscape.app.presentation.generation.GenerationMode
 import com.soundscape.app.presentation.generation.PlaylistGeneratorScreen
 import com.soundscape.app.presentation.generation.PlaylistWorkshopViewModel
+import com.soundscape.app.presentation.generation.WorkshopPlayback
 import com.soundscape.app.presentation.generation.WorkshopState
 import com.soundscape.app.playback.PlaybackCoordinator
 import com.soundscape.app.playback.PlaybackResources
@@ -60,6 +62,7 @@ import java.io.File
 import java.util.UUID
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -75,12 +78,25 @@ class PlaylistWorkshopTest {
         val store = ViewModelStore()
         val model = fixture.model(saved)
         compose.runOnUiThread { store.put("workshop", model) }
+        val playing = mutableStateOf<UUID?>(null)
+        val tabRequests = MutableSharedFlow<String>(extraBufferCapacity = 1)
         compose.setContent {
             SoundScapeTheme {
                 val controller = rememberNavController()
-                Scaffold(bottomBar = { AppBottomBar(AppDestination.Music.route) {} }) { padding ->
+                Scaffold(bottomBar = {
+                    AppBottomBar(AppDestination.Music.route) { tabRequests.tryEmit(it.route) }
+                }) { padding ->
                     NavHost(controller, GENERATOR_ROUTE, Modifier.padding(padding)) {
-                        installWorkshopRoutes(controller, null, modelFor = { model }, signIn = {})
+                        installWorkshopRoutes(controller, null, modelFor = { model }, signIn = {},
+                            previewFor = { state ->
+                                WorkshopPlayback(playing.value) { index ->
+                                    val id = state.draft?.tracks?.get(index)?.id
+                                    playing.value = id.takeUnless { it == playing.value }
+                                }
+                            }, resultTabRequests = tabRequests)
+                        composable("playlist/{playlistId}?origin={origin}") {
+                            Text("Сохранённый ID: " + it.arguments?.getString("playlistId"))
+                        }
                     }
                 }
             }
@@ -93,6 +109,10 @@ class PlaylistWorkshopTest {
         compose.onNodeWithText("Сгенерировать плейлист").performClick()
         waitFor("Результат генерации")
         waitFor("1. Fantasia Blu (lofi house mix)", scroll = true)
+        compose.onNodeWithText("Карта").performClick()
+        waitFor("Выйти без сохранения?")
+        compose.onNodeWithText("Продолжить редактирование").performClick()
+        waitFor("Результат генерации")
         assertEquals(1, fixture.generations)
         assertEquals("Ночная поездка", (fixture.request as GenerationRequest.Quick).prompt)
         screenshot("SS15-fixture")
@@ -102,12 +122,8 @@ class PlaylistWorkshopTest {
         compose.awaitActivityFocus()
         closeSoftKeyboard()
         compose.onNodeWithText("Готово").performScrollTo().performClick()
-        compose.onNodeWithText("Изменить порядок").performScrollTo().performClick()
-        compose.onNodeWithContentDescription("Выше: Fantasia Blu (lofi house mix)")
-            .performScrollTo().assertIsNotEnabled()
-        compose.onNodeWithContentDescription("Выше: lofi type beat").performScrollTo().performClick()
+        verifyTrackControls()
         compose.onNodeWithContentDescription("Удалить: Fantasia Blu (lofi house mix)").performScrollTo().performClick()
-        compose.onNodeWithText("Готово").performScrollTo().performClick()
         compose.onNodeWithText("Добавить из каталога").performScrollTo().performClick()
         compose.onNodeWithText("Поиск по названию или исполнителю").performTextReplacement("Love me")
         waitFor(fixture.extra.title)
@@ -143,6 +159,10 @@ class PlaylistWorkshopTest {
         assertEquals("Описание после редактирования", fixture.received?.description)
         assertEquals(listOf(fixture.first, fixture.extra.id), fixture.received?.trackIds)
         assertEquals(1, fixture.generations)
+        val savedId = requireNotNull(model.state.value.draft).id
+        compose.onNodeWithText("Открыть плейлист").performClick()
+        waitFor("Сохранённый ID: $savedId")
+        assertEquals(1, fixture.creates)
         compose.runOnIdle { store.clear() }
     }
 
@@ -316,6 +336,30 @@ class PlaylistWorkshopTest {
         screenshot("SS14-journey-autoscroll")
     }
 
+    private fun verifyTrackControls() {
+        val first = "Fantasia Blu (lofi house mix)"
+        val second = "lofi type beat"
+        compose.onNodeWithText("Слушать").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Слушать: $first").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Пауза: $first").performClick()
+        compose.onNodeWithText("Изменить порядок").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Слушать: $first").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Удалить: $first").assertDoesNotExist()
+        stopHandle(second).performScrollTo()
+        screenshot("SS15-reorder")
+        val start = stopHandle(second).fetchSemanticsNode().boundsInRoot.center
+        val end = stopHandle(first).fetchSemanticsNode().boundsInRoot.center
+        stopHandle(second).performTouchInput {
+            down(center)
+            moveTo(center + Offset(0f, (end.y - start.y) * .75f), delayMillis = 100)
+            up()
+        }
+        compose.onNodeWithText("Готово").performScrollTo().performClick()
+        compose.onNodeWithText("1. $second").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("Слушать: $second").assertIsDisplayed()
+        screenshot("SS15-controls")
+    }
+
     private fun addJourneyPlace(title: String) {
         compose.onNodeWithText("Добавить место").performScrollTo().performClick()
         compose.onNodeWithText("Название места").performTextReplacement(title.removePrefix("Место "))
@@ -443,7 +487,7 @@ class PlaylistWorkshopNavigationTest {
 
     private fun awaitHomeHistory() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val label = context.getString(PresentationR.string.home_recording_unavailable)
+        val label = context.getString(PresentationR.string.home_recording_unknown)
         compose.waitUntil(8_000) {
             compose.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty()
         }

@@ -125,6 +125,14 @@ class SupabaseProfileSession @Inject constructor(
             }
         }.flatMap { (profile, role) -> storage.updateRole(session, role).map { profile } }
 
+    override suspend fun privateEmail(id: UUID): DomainResult<String?> =
+        authorized(id) { credential ->
+            remote.execute({ api.get().user(credential) }) { user ->
+                require(user.id.toUuid() == id)
+                user.email?.takeUnless(String::isBlank)
+            }
+        }
+
     override suspend fun signOut() {
         authorization.logout()
     }

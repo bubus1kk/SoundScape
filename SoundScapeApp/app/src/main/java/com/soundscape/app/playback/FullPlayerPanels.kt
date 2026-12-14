@@ -43,10 +43,13 @@ import com.soundscape.app.core.domain.model.PlaybackState
 import com.soundscape.app.core.domain.model.PlaybackTrack
 import com.soundscape.app.core.domain.repository.TrackMetadata
 import com.soundscape.app.presentation.R as Art
+import com.soundscape.app.presentation.media.TrackArtwork
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun FullPlayerTrackSheet(state: PlaybackState, model: FullPlayerDetailsViewModel, close: () -> Unit) {
+internal fun FullPlayerTrackSheet(
+    state: PlaybackState, model: FullPlayerDetailsViewModel, openArtist: (() -> Unit)? = null, close: () -> Unit,
+) {
     val selected = state.queue.current ?: return
     val grant by produceState(false, selected.id, state.status) { value = model.canDownload(selected.id) }
     var details by remember(selected.id) { mutableStateOf(false) }
@@ -59,7 +62,7 @@ internal fun FullPlayerTrackSheet(state: PlaybackState, model: FullPlayerDetails
             .padding(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
             FullPlayerPanelHeader(if (details) R.string.full_player_details else R.string.full_player_more,
                 close, if (details) ({ details = false }) else null)
-            FullPlayerPanelTrack(track)
+            FullPlayerPanelTrack(track, artworkId = selected.trackId)
             HorizontalDivider(Modifier.padding(vertical = 12.dp), color = colors.outline)
             if (details) {
                 val metadata by produceState<TrackMetadata?>(null, selected.trackId) {
@@ -68,8 +71,7 @@ internal fun FullPlayerTrackSheet(state: PlaybackState, model: FullPlayerDetails
                 FullPlayerTrackDetails(state, metadata)
             } else {
                 FullPlayerMenuRow(Art.drawable.ic_ss05_list_plus, R.string.full_player_add_playlist)
-                FullPlayerMenuRow(Art.drawable.ic_ss05_disc_3, R.string.full_player_album)
-                FullPlayerMenuRow(Art.drawable.ic_ss05_user_round, R.string.full_player_artist)
+                FullPlayerMenuRow(Art.drawable.ic_ss05_user_round, R.string.full_player_artist, openArtist)
                 FullPlayerMenuRow(Art.drawable.ic_info, R.string.full_player_details) { details = true }
                 if (grant) FullPlayerMenuRow(Art.drawable.ic_ss05_download, R.string.full_player_download) {
                     close()
@@ -111,7 +113,8 @@ internal fun FullPlayerPanelHeader(label: Int, close: () -> Unit, back: (() -> U
 
 @Composable
 internal fun FullPlayerPanelTrack(
-    track: PlaybackTrack?, modifier: Modifier = Modifier, actions: @Composable () -> Unit = {},
+    track: PlaybackTrack?, modifier: Modifier = Modifier, artworkId: java.util.UUID? = track?.id,
+    actions: @Composable () -> Unit = {},
 ) {
     val colors = SoundScapeTheme.colors
     Row(modifier.fillMaxWidth().heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically,
@@ -119,6 +122,7 @@ internal fun FullPlayerPanelTrack(
         Box(Modifier.size(48.dp).background(colors.primarySoft, RoundedCornerShape(8.dp)),
             contentAlignment = Alignment.Center) {
             Icon(painterResource(Art.drawable.ic_music), null, Modifier.size(20.dp), colors.primary)
+            TrackArtwork(artworkId, Modifier.matchParentSize(), RoundedCornerShape(8.dp))
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(track?.title ?: stringResource(R.string.playback_track), color = colors.text,

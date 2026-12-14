@@ -35,12 +35,21 @@ internal class DiscoveryPlayback @Inject constructor(
         action?.cancel()
         action = viewModelScope.launch {
             if (track.availability == TrackAvailability.IN_APP) {
-                val result = playback.play(listOf(PlaybackTrack(track.id, track.title, track.artist)))
-                if (result is DomainResult.Failure) failed.tryEmit(Unit)
+                playInApp(PlaybackTrack(track.id, track.title, track.artist))
             } else {
                 openVerified(track, open)
             }
         }
+    }
+
+    /** Re-resolves a previously played recording without opening an external site. */
+    fun playRecent(track: PlaybackTrack) {
+        action?.cancel()
+        action = viewModelScope.launch { playInApp(track) }
+    }
+
+    private suspend fun playInApp(track: PlaybackTrack) {
+        if (playback.play(listOf(track)) is DomainResult.Failure) failed.tryEmit(Unit)
     }
 
     private suspend fun openVerified(track: Track, open: (URI) -> Unit) {

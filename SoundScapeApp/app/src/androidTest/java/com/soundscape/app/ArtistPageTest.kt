@@ -28,6 +28,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.soundscape.app.core.designsystem.ui.theme.SoundScapeMode
 import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTheme
 import com.soundscape.app.core.designsystem.ui.theme.ThemeOptions
+import com.soundscape.app.core.domain.model.DomainResult
 import com.soundscape.app.core.domain.repository.SearchCategory
 import com.soundscape.app.core.domain.repository.SearchHit
 import com.soundscape.app.navigation.installArtistPage
@@ -55,7 +56,12 @@ class ArtistPageTest {
                     val controller = rememberNavController()
                     NavHost(controller, startDestination = "search-fixture") {
                         composable("search-fixture") { Button({ controller.openArtist(hit) }) { Text("Поиск") } }
-                        installArtistPage(controller, null, HomeLayout.Portrait, SnackbarHostState())
+                        installArtistPage(controller, null, HomeLayout.Portrait, SnackbarHostState()) {
+                            { id ->
+                                check(id == hit.id)
+                                DomainResult.Success(emptyList())
+                            }
+                        }
                     }
                 }
             }
@@ -63,7 +69,7 @@ class ArtistPageTest {
         compose.onNodeWithText("Поиск").performClick()
         compose.onNodeWithText(hit.title).assertIsDisplayed()
         compose.onNodeWithText("Популярные треки пока недоступны").assertIsDisplayed()
-        compose.onNodeWithText("Альбомы пока недоступны").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Популярные треки").performScrollTo().assertIsDisplayed()
         compose.onNodeWithContentDescription("Воспроизвести треки исполнителя").assertIsNotEnabled()
         if (screenshot != null) {
             compose.waitForIdle()

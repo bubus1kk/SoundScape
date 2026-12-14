@@ -45,6 +45,7 @@ import androidx.navigation.NavType
 import androidx.navigation.navArgument
 import com.soundscape.app.core.domain.model.MediaImageRequest
 import com.soundscape.app.core.domain.model.MediaObjectType
+import com.soundscape.app.core.domain.model.PlaybackTrack
 import com.soundscape.app.core.domain.model.TrackAvailability
 import com.soundscape.app.core.domain.repository.SearchCategory
 import com.soundscape.app.presentation.search.GlobalSearchScreen
@@ -67,6 +68,7 @@ import androidx.compose.runtime.State
 import com.soundscape.app.core.domain.model.MapPlaceKind
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 
 internal const val SEARCH_ROUTE = "search/{origin}"
@@ -113,15 +115,11 @@ internal fun SoundScapeNavHost(
     NavigateFromSharedPlaylist(controller, sharedPlaylist?.value, consumeShare)
     val snackbar = remember { SnackbarHostState() }
     val layout = currentHomeLayout()
-    val playlistFailure = stringResource(com.soundscape.app.R.string.playback_playlist_unavailable)
-    LaunchedEffect(playback, playlistFailure) {
-        playback?.playlistFailures?.collect { snackbar.showSnackbar(playlistFailure) }
-    }
+    PlaylistFailureNotice(playback, snackbar)
+    val resultTabRequests = remember { MutableSharedFlow<String>(extraBufferCapacity = 1) }
     var generatorChrome by remember { mutableStateOf(true) }
     val route = entry?.destination?.route
-    val ownsTabChrome = routeOwnsTabChrome(route) || route == FULL_PLAYER_ROUTE ||
-        route == COORDINATE_PICKER_ROUTE || route == PIN_EDITOR_ROUTE ||
-        (layout != HomeLayout.Portrait && (route == AppDestination.Map.route || route == MAP_PLACE_ROUTE))
+    val ownsTabChrome = ownsNavigationChrome(route, layout)
     PlaybackUiBindings(controller, playback) {
         Scaffold(
             containerColor = homeScaffoldColor(ownsTabChrome, layout),
@@ -130,7 +128,10 @@ internal fun SoundScapeNavHost(
             } else ScaffoldDefaults.contentWindowInsets,
             snackbarHost = { SnackbarHost(snackbar) },
             bottomBar = {
-                if (!ownsTabChrome) DefaultBottomChrome(entry, playback, generatorChrome, controller, layout, snackbar)
+                if (!ownsTabChrome) DefaultBottomChrome(
+                    entry, playback, generatorChrome, controller, layout, snackbar) {
+                    resultTabRequests.tryEmit(it)
+                }
             },
         ) { padding ->
             val navigationModifier = Modifier.padding(padding).then(
@@ -153,12 +154,14 @@ internal fun SoundScapeNavHost(
                 installFullPlayer(controller, playback, layout, offline, snackbar)
                 installArtistPage(controller, playback, layout, snackbar)
                 installWorkshopRoutes(controller, offline, generatorChrome = { generatorChrome = it },
-                    playTracks = playback?.let { it::play })
+                    previewFor = { state -> playback?.let { workshopPreview(state, it) } },
+                    resultTabRequests = resultTabRequests)
                 composable("$DIARY_ROUTE/{entryId}") {
                     DiaryEntryRoute(controller, snackbar, imageLoader, mapTilerKey, it)
                 }
-                composable(DIARY_ROUTE) { DiaryRoute(controller, snackbar, imageLoader, mapTilerKey) }
-                installProfileRoutes(controller, imageLoader, personalContent)
+                installDiaryEditor(controller)
+                composable(DIARY_ROUTE) { DiaryRoute(controller, imageLoader, mapTilerKey) }
+                installProfileWithChrome(controller, imageLoader, personalContent, layout, playback, snackbar)
                 installSettingsRoutes(controller, offline)
             }
         }
@@ -277,7 +280,7 @@ internal fun rememberHomeRecordingAction(snackbar: SnackbarHostState, owns: () -
             if (!owns()) return@launch
             val track = recording.track
             if (track == null) {
-                snackbar.showSnackbar(unavailable)
+                player.playRecent(PlaybackTrack(recording.id, recording.title, recording.artist))
             } else {
                 val confirmed = track.availability != TrackAvailability.EXTERNAL_ONLY ||
                     snackbar.showSnackbar(external, actionLabel = open) == SnackbarResult.ActionPerformed
@@ -325,4 +328,12 @@ internal fun homeActionRoute(action: HomeAction): String = when (action) {
     HomeAction.CreatePlaylist -> GENERATOR_ROUTE
     is HomeAction.OpenPlaylist -> playlistViewerRoute(action.id, AppDestination.Music.route)
     is HomeAction.City -> "map/place/${action.cityId}?targetKind=${MapPlaceKind.CITY.name}"
+}
+
+@Composable
+private fun PlaylistFailureNotice(playback: PlaybackViewModel?, snackbar: SnackbarHostState) {
+    val playlistFailure = stringResource(com.soundscape.app.R.string.playback_playlist_unavailable)
+    LaunchedEffect(playback, playlistFailure) {
+        playback?.playlistFailures?.collect { snackbar.showSnackbar(playlistFailure) }
+    }
 }

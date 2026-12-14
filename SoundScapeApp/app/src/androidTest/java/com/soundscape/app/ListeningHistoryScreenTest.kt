@@ -72,10 +72,10 @@ class ListeningHistoryScreenTest {
         compose.setContent {
             HistoryFixture {
                 HistoryList(content(), false, false, 0, {}, {}, {})
-                HistoryActionsSheet(row(), {}, {}, { deleted++ })
+                HistoryActionsSheet(row(), {}, {}, delete = { deleted++ })
             }
         }
-        compose.onNodeWithText("Перейти к альбому").assertIsDisplayed().assertIsNotEnabled()
+        compose.onNodeWithText("Перейти к альбому").assertDoesNotExist()
         compose.onNodeWithText("Перейти к исполнителю").assertIsDisplayed().assertIsNotEnabled()
         capture("entry-actions")
         compose.onNodeWithText("Удалить из истории").performScrollTo().assertIsDisplayed().performClick()

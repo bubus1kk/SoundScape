@@ -34,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -66,16 +67,19 @@ internal fun HistorySettingsSheet(enabled: Boolean, close: () -> Unit, toggle: (
 }
 
 @Composable
-internal fun HistoryActionsSheet(row: HistoryRow, close: () -> Unit, play: () -> Unit, delete: () -> Unit) {
+internal fun HistoryActionsSheet(
+    row: HistoryRow, close: () -> Unit, play: () -> Unit, artist: (() -> Unit)? = null, delete: () -> Unit) {
     val colors = SoundScapeTheme.colors
     val subtitle = listOfNotNull(row.track.artist, historyPlayedAt(row)).joinToString(" · ")
-    HistorySheet(row.track.title.orEmpty(), close, subtitle) {
+    val title = row.track.title ?: stringResource(com.soundscape.app.R.string.history_unknown_track)
+    HistorySheet(title, close, subtitle) {
         HistorySheetAction(R.drawable.ic_play, "Воспроизвести повторно", colors.text,
-            enabled = row.availability == TrackAvailability.IN_APP) { close(); play() }
-        HistorySheetAction(R.drawable.ic_ss05_disc_3, "Перейти к альбому", colors.text, enabled = false) {}
-        HistorySheetAction(R.drawable.ic_user, "Перейти к исполнителю", colors.text, enabled = false) {}
+            enabled = row.availability != TrackAvailability.EXTERNAL_ONLY) { close(); play() }
+        HistorySheetAction(R.drawable.ic_user, "Перейти к исполнителю", colors.text, enabled = artist != null) {
+            close()
+            artist?.invoke()
+        }
         HistorySheetAction(R.drawable.ic_trash_2, "Удалить из истории", colors.danger) { close(); delete() }
-        HistorySheetFootnote("Действия доступны только при подтверждённых ID и правах на воспроизведение.")
     }
 }
 

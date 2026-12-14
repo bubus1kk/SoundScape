@@ -2,9 +2,9 @@ package com.soundscape.app.presentation.generation
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -24,7 +24,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -34,14 +35,13 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.zIndex
 import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTheme
 import com.soundscape.app.presentation.haptics.ReorderHaptics
+import com.soundscape.app.presentation.reorder.SETTLE_MILLIS
+import com.soundscape.app.presentation.reorder.reorderRowMotion
 import java.util.UUID
 import kotlinx.coroutines.launch
 
-private const val PICKED_UP_SCALE = .97f
-private const val SETTLE_MILLIS = 190
 private const val EDGE_ZONE_DP = 56
 private const val MAX_SCROLL_DP_PER_SECOND = 620
 private const val NANOS_PER_SECOND = 1_000_000_000f
@@ -67,10 +67,10 @@ internal fun JourneyStops(state: WorkshopState, model: PlaylistWorkshopViewModel
         stops.forEachIndexed { index, stop ->
             key(stop.id) {
                 val handleEnabled = !state.generating && stops.size > 1
-                val handle = journeyHandle(drag, order, index, stop.title, gap, handleEnabled, move)
+                val handle = reorderHandle(drag, order, index, stop.title, gap, handleEnabled, move)
                 GeneratorStop(
                     index, stops.size, stop.title, !state.generating && !drag.active,
-                    journeyRowMotion(drag, order, index), handle,
+                    orderedRowMotion(drag, order, index), handle,
                 ) {
                     if (!drag.active) {
                         model.form { form -> form.copy(stops = form.stops.filterNot { it.id == stop.id }) }
@@ -82,35 +82,25 @@ internal fun JourneyStops(state: WorkshopState, model: PlaylistWorkshopViewModel
 }
 
 @Composable
-private fun journeyRowMotion(drag: JourneyDragState, order: List<UUID>, index: Int): Modifier {
+internal fun orderedRowMotion(drag: JourneyDragState, order: List<UUID>, index: Int): Modifier {
     val id = order[index]
     val lifted = drag.draggedId == id
-    val offset = remember(order) { Animatable(0f) }
-    val preview = drag.neighborOffset(index)
-    LaunchedEffect(offset, preview) { offset.animateTo(preview, tween(SETTLE_MILLIS)) }
-    val scale by animateFloatAsState(
-        if (lifted && drag.holding) PICKED_UP_SCALE else 1f, tween(SETTLE_MILLIS), label = "Journey stop scale",
-    )
-    return Modifier.onSizeChanged { drag.heights[id] = it.height }
-        .zIndex(if (lifted) 1f else 0f)
-        .graphicsLayer {
-            translationY = if (lifted) drag.translation else offset.value
-            scaleX = scale
-            scaleY = scale
-        }
+    val measured = Modifier.onSizeChanged { drag.heights[id] = it.height }
+    return reorderRowMotion(order, lifted, drag.holding, drag.neighborOffset(index), measured) { drag.translation }
 }
 
 @Composable
-private fun journeyHandle(
+internal fun reorderHandle(
     drag: JourneyDragState, order: List<UUID>, index: Int, title: String, gap: Int,
-    enabled: Boolean, move: (UUID, Int) -> Unit,
+    enabled: Boolean, move: (UUID, Int) -> Unit, longPress: Boolean = true,
+    label: String = "Изменить порядок: $title",
 ): Modifier {
     val scope = rememberCoroutineScope()
     val currentMove by rememberUpdatedState(move)
     var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val id = order[index]
     val actions = Modifier.semantics {
-        contentDescription = "Изменить порядок: $title"
+        contentDescription = label
         customActions = if (enabled && !drag.active) buildList {
             if (index > 0) add(CustomAccessibilityAction("Переместить выше") { currentMove(id, index - 1); true })
             if (index < order.lastIndex) {
@@ -124,24 +114,31 @@ private fun journeyHandle(
         fun finish(commit: Boolean) {
             scope.launch { drag.finish(id, commit, currentMove) }
         }
-        detectDragGesturesAfterLongPress(
-            onDragStart = { point ->
-                coordinates?.takeIf { it.isAttached }?.let {
-                    drag.begin(order, index, gap, it.localToRoot(point).y)
-                }
-            },
-            onDragEnd = { finish(true) },
-            onDragCancel = { finish(false) },
-        ) { change, _ ->
+        val start: (Offset) -> Unit = { point ->
+            coordinates?.takeIf { it.isAttached }?.let {
+                drag.begin(order, index, gap, it.localToRoot(point).y, snapToNearest = !longPress)
+            }
+        }
+        val update: (PointerInputChange, Offset) -> Unit = { change, _ ->
+            change.consume()
             coordinates?.takeIf { it.isAttached }?.let {
                 drag.move(id, it.localToRoot(change.position).y)
             }
+        }
+        if (longPress) {
+            detectDragGesturesAfterLongPress(start, { finish(true) }, { finish(false) }, update)
+        } else {
+            detectDragGestures(
+                onDragStart = { down, _, _ -> start(down.position) },
+                onDragEnd = { finish(true) }, onDragCancel = { finish(false) }, onDrag = update,
+                orientationLock = null,
+            )
         }
     }
 }
 
 @Composable
-private fun JourneyAutoScroll(drag: JourneyDragState) {
+internal fun JourneyAutoScroll(drag: JourneyDragState) {
     val density = LocalDensity.current
     val edge = with(density) { EDGE_ZONE_DP * density.density }
     val speed = with(density) { MAX_SCROLL_DP_PER_SECOND * density.density }
@@ -176,13 +173,15 @@ internal class JourneyDragState(private val scroll: ScrollState, private val hap
     val holding: Boolean get() = active && settling == null
     val draggedId: UUID? get() = gesture?.id
     val translation: Float
-        get() = settling?.value ?: gesture?.let { finger - it.startFinger + scroll.value - it.startScroll } ?: 0f
+        get() = settling?.value ?: gesture?.let {
+            it.constrain(finger - it.startFinger + scroll.value - it.startScroll)
+        } ?: 0f
 
-    fun begin(order: List<UUID>, index: Int, gap: Int, y: Float) {
+    fun begin(order: List<UUID>, index: Int, gap: Int, y: Float, snapToNearest: Boolean = false) {
         if (active) return
         val sizes = order.map { heights[it] ?: return }
         finger = y
-        gesture = JourneyGesture(order[index], index, sizes, gap, y, scroll.value)
+        gesture = JourneyGesture(order[index], index, sizes, gap, y, scroll.value, snapToNearest)
         haptics?.grab(index)
     }
 
@@ -248,7 +247,12 @@ private data class JourneyGesture(
     val gap: Int,
     val startFinger: Float,
     val startScroll: Int,
+    val snapToNearest: Boolean,
 ) {
+    private val slots = if (snapToNearest) heights.indices.map(::displacementTo) else null
+
+    fun constrain(distance: Float) = slots?.let { distance.coerceIn(it.first(), it.last()) } ?: distance
+
     val span: Float get() = (heights[index] + gap).toFloat()
 
     fun displacementTo(destination: Int): Float = if (destination >= index) {
@@ -258,6 +262,7 @@ private data class JourneyGesture(
     }
 
     fun destination(translation: Float): Int = when {
+        slots != null -> slots.indices.minBy { kotlin.math.abs(slots[it] - translation) }
         translation > 0f -> ((index + 1)..heights.lastIndex).lastOrNull {
             translation >= displacementTo(it) + (heights[index] - heights[it]) / 2f
         } ?: index

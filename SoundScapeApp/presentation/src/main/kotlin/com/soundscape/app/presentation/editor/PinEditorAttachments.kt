@@ -103,7 +103,7 @@ private fun PinTracks(state: PinEditorScreenState, actions: PinEditorActions) {
                 Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    EditorTrackArtwork()
+                    EditorTrackArtwork(id)
                     Column(Modifier.weight(1f)) {
                         PinLabel(title)
                         track?.artist?.let {

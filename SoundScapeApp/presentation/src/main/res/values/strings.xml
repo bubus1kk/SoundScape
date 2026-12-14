@@ -14,6 +14,7 @@
     <string name="home_recent_empty_description">Начни слушать музыку — недавно открытые треки появятся здесь.</string>
     <string name="home_recent_failed">Не удалось загрузить историю</string>
     <string name="home_recording_unavailable">Композиция недоступна</string>
+    <string name="home_recording_unknown">Неизвестная композиция</string>
     <string name="home_recording_external_source">Композиция доступна во внешнем источнике</string>
     <string name="home_open_external">Открыть во внешнем источнике</string>
     <string name="home_play_recording">Воспроизвести</string>

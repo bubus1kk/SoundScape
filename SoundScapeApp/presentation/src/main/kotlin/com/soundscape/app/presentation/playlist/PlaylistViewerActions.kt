@@ -35,6 +35,7 @@ import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTypography
 import com.soundscape.app.core.domain.model.TrackAvailability
 import com.soundscape.app.core.domain.model.Visibility
 import com.soundscape.app.presentation.R
+import com.soundscape.app.presentation.media.TrackArtwork
 import com.soundscape.app.presentation.home.HomeLayout
 import com.soundscape.app.presentation.library.LibraryMenuDialog
 import com.soundscape.app.presentation.library.LibraryMenuOption
@@ -99,7 +100,7 @@ private fun PlaylistPrimarySocial(
             actions.save, enabled = public && controls.canToggle(controls.saved),
             tint = if (controls.saved == true) colors.primary else colors.textMuted)
         else -> PlaylistIconButton(
-            R.drawable.ic_heart,
+            heartIcon(controls.liked),
             stringResource(likeLabel),
             actions.like, enabled = public && controls.canToggle(controls.liked),
             tint = if (controls.liked == true) colors.primary else colors.textMuted)
@@ -122,7 +123,7 @@ private fun PlaylistMore(
         val close = { menu = false }
         LibraryMenuDialog(content.title, close) {
             if (portrait) {
-                PlaylistMenuItem(R.drawable.ic_heart, likeLabel,
+                PlaylistMenuItem(heartIcon(controls.liked), likeLabel,
                     public && controls.canToggle(controls.liked), close, actions.like)
             } else {
                 PlaylistMenuItem(R.drawable.ic_ss03_bookmark_plus, saveLabel,
@@ -168,6 +169,7 @@ internal fun PlaylistTrackRow(
                 .background(colors.primarySoft, RoundedCornerShape(if (portrait) 9.dp else 12.dp)),
                 contentAlignment = Alignment.Center) {
                 PlaylistIcon(R.drawable.ic_music, null, colors.primary, size = 20.dp)
+                TrackArtwork(track.id, Modifier.matchParentSize(), RoundedCornerShape(if (portrait) 9.dp else 12.dp))
             }
             PlaylistTrackText(track, Modifier.weight(1f).padding(start = if (portrait) 12.dp else 8.dp))
             PlaylistTrackActions(track, layout, controls.playback, current, actions, menuLabel) { menu = true }
@@ -240,11 +242,14 @@ private fun PlaylistTrackMenu(
     LibraryMenuDialog(track.title, close) {
         PlaylistMenuItem(null, R.string.playlist_viewer_next, queueable, close) { actions.next(track) }
         PlaylistMenuItem(null, R.string.playlist_viewer_append, queueable, close) { actions.append(track) }
-        PlaylistMenuItem(R.drawable.ic_heart, favoriteLabel, controls.canToggle(favorite), close) {
+        PlaylistMenuItem(heartIcon(favorite), favoriteLabel, controls.canToggle(favorite), close) {
             actions.favorite(track)
         }
     }
 }
+
+private fun heartIcon(selected: Boolean?) =
+    if (selected == true) R.drawable.ic_ss05_heart_filled else R.drawable.ic_heart
 
 @Composable
 private fun PlaylistMenuItem(icon: Int?, label: Int, enabled: Boolean, dismiss: () -> Unit, click: () -> Unit) {
