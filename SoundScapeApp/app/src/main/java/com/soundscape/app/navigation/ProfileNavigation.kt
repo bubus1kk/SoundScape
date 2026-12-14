@@ -130,6 +130,7 @@ private fun NavHostController.openProfileSection(section: ProfileSection) =
         when (section) {
             ProfileSection.Library -> AppDestination.Library.route
             ProfileSection.History -> LISTENING_HISTORY_ROUTE
+            ProfileSection.Diary -> DIARY_ROUTE
             else -> ProfileNavigation.section(section.name)
         },
     )

@@ -26,7 +26,9 @@ import com.soundscape.app.core.domain.model.AccountDeletionStatus
 import com.soundscape.app.core.domain.model.DiaryDraftInput
 import com.soundscape.app.core.domain.model.DiaryDraftPhoto
 import com.soundscape.app.core.domain.model.DiaryDraftScope
+import com.soundscape.app.core.domain.model.DiaryEntry
 import com.soundscape.app.core.domain.model.DiaryInput
+import com.soundscape.app.core.domain.model.DiaryQuery
 import com.soundscape.app.core.domain.model.DomainError
 import com.soundscape.app.core.domain.model.DomainResult
 import com.soundscape.app.core.domain.model.GeoPoint
@@ -291,6 +293,46 @@ class LocalOfflineDeliveryTest {
         assertEquals(frozen, completed.preparedPayload)
         assertEquals(listOf(a to frozen, a to frozen), fixture.playlistRequests.toList())
         assertEquals(1L, fixture.playlist.get(id).value().revision)
+    }
+
+    @Test fun diaryListUsesAuthorizedRowsAndRetainsOnlyTheCurrentAccountsOfflinePage() = runBlocking {
+        val fixture = fixture()
+        val account = fixture.signIn("a")
+        val diary = fixture.diaryWithCache(fixture.metadata(open()))
+        val id = UUID.randomUUID()
+        val location = "SS16 fixture $id"
+        val date = LocalDate.of(2026, 10, 14)
+        val query = DiaryQuery(from = date, until = date, locationQuery = location)
+        val track = UUID.fromString(configuration.getValue("track"))
+        val point = GeoPoint.create(48.85, 2.35).value()
+        val saved = diary.create(id, DiaryInput("SS16 fixture", date, listOf(track),
+            locationName = location, coordinates = point)).value()
+        try {
+            fun assertOwn(rows: List<DiaryEntry>) {
+                val row = rows.single()
+                assertEquals(id, row.id)
+                assertEquals(account, row.ownerId)
+                assertEquals(point, row.coordinates)
+                assertEquals(Visibility.PRIVATE, row.visibility)
+                assertTrue(row.photos.isEmpty())
+            }
+            assertOwn(diary.list(query).value().items)
+            assertTrue(diary.list(query.copy(mapOnly = true)).value().items.any { it.id == id })
+            assertTrue(diary.list(query.copy(from = date.plusDays(1), until = null)).value().items.isEmpty())
+            fixture.offline = true
+            assertOwn(diary.list(query).value().items)
+            fixture.offline = false
+            fixture.session.signOut()
+            fixture.signIn("b")
+            assertTrue(diary.list(query).value().items.isEmpty())
+            fixture.offline = true
+            assertTrue(diary.list(query).value().items.isEmpty())
+        } finally {
+            fixture.offline = false
+            fixture.session.signOut()
+            fixture.signIn("a")
+            diary.delete(MutationIdentity(account, id, UUID.randomUUID(), saved.revision)).value()
+        }
     }
 
     @Test fun privateDiaryPhotoIsPreparedBeforeParentRequestAndReplayedWithoutDuplication() = runBlocking {
@@ -599,6 +641,9 @@ class LocalOfflineDeliveryTest {
             }
             return result is DomainResult.Success
         }
+
+        fun diaryWithCache(metadata: OfflineMetadata) =
+            RemoteMusicDiary(Lazy { retrofit.create(DiaryApi::class.java) }, session, remote, metadata)
 
         fun metadata(room: SoundScapeDatabase) = OfflineMetadata(room, session, json, clock)
         fun mutations(metadata: OfflineMetadata) = PreparedContentMutations(retrofit, session, remote, json, metadata)

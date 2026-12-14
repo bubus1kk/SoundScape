@@ -45,8 +45,8 @@ internal fun MapLibreMapView(
     apiKey: String,
     initialState: Bundle?,
     callbacks: NativeMapCallbacks,
-    places: List<MapPlace>,
-    selected: MapPlace?,
+    places: List<MapMarker>,
+    selected: MapMarker?,
     markerColor: Int,
     zoom: MapZoomControls,
     modifier: Modifier = Modifier,
@@ -113,6 +113,20 @@ internal class MapZoomControls {
         val start = current.cameraPosition.zoom
         val target = MapZoomRange(current.minZoomLevel, current.maxZoomLevel).step(start, step)
         if (target != start) current.animateCamera(CameraUpdateFactory.zoomTo(target), ZOOM_DURATION_MS)
+    }
+
+    fun framePoints(points: List<GeoPoint>) {
+        val current = map ?: return
+        val coordinates = points.map { LatLng(it.latitude, it.longitude) }.distinct()
+        when (coordinates.size) {
+            0 -> Unit
+            1 -> current.moveCamera(CameraUpdateFactory.newLatLngZoom(coordinates.first(), DIARY_SINGLE_POINT_ZOOM))
+            else -> {
+                val bounds = LatLngBounds.Builder().includes(coordinates).build()
+                val padding = FRAME_PADDING_PX
+                current.moveCamera(CameraUpdateFactory.newLatLngBounds(bounds, padding))
+            }
+        }
     }
 
     fun centerOn(point: GeoPoint) {
@@ -203,6 +217,8 @@ internal data class NativeMapCallbacks(
 
 private val initialMapCamera = CameraPosition.Builder().target(LatLng(48.8566, 2.3522)).zoom(4.0).build()
 private const val PICKER_ZOOM = 14.0
+private const val DIARY_SINGLE_POINT_ZOOM = 10.0
+private const val FRAME_PADDING_PX = 48
 private fun initialCamera(point: GeoPoint?, picker: Boolean): CameraPosition {
     if (!picker) return initialMapCamera
     val target = point?.let { LatLng(it.latitude, it.longitude) } ?: requireNotNull(initialMapCamera.target)
@@ -261,8 +277,8 @@ private class MapViewLifecycle(
     private val density = context.resources.displayMetrics.density
     private var map: MapLibreMap? = null
     private var markers: MapMarkers? = null
-    private var places: List<MapPlace> = emptyList()
-    private var selected: MapPlace? = null
+    private var places: List<MapMarker> = emptyList()
+    private var selected: MapMarker? = null
     private val lifecycle = MapLifecycleState()
     private val memoryCallbacks = object : ComponentCallbacks {
         override fun onConfigurationChanged(newConfig: Configuration) = Unit
@@ -359,7 +375,7 @@ private class MapViewLifecycle(
         report(target?.let { coordinatePickerPoint(it.latitude, it.longitude) })
     }
 
-    fun setPlaces(places: List<MapPlace>, selected: MapPlace?) {
+    fun setPlaces(places: List<MapMarker>, selected: MapMarker?) {
         this.places = places
         this.selected = selected
         markers?.update(places)

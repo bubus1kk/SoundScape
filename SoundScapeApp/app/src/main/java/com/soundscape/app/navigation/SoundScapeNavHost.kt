@@ -154,6 +154,7 @@ internal fun SoundScapeNavHost(
                 installArtistPage(controller, playback, layout, snackbar)
                 installWorkshopRoutes(controller, offline, generatorChrome = { generatorChrome = it },
                     playTracks = playback?.let { it::play })
+                composable(DIARY_ROUTE) { DiaryRoute(controller, snackbar, imageLoader, mapTilerKey) }
                 installProfileRoutes(controller, imageLoader, personalContent)
                 installSettingsRoutes(controller, offline)
             }

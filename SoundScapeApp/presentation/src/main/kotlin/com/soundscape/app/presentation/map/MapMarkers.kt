@@ -8,6 +8,7 @@ import android.graphics.Paint
 import android.graphics.RectF
 import com.soundscape.app.presentation.R
 import androidx.core.graphics.PathParser
+import com.soundscape.app.core.domain.model.GeoPoint
 import com.soundscape.app.core.domain.model.MapPlace
 import java.util.UUID
 import kotlin.math.roundToInt
@@ -29,8 +30,8 @@ internal class MapMarkers(style: Style, context: Context, primary: Int, selected
     private val source = GeoJsonSource(SOURCE, GeoJsonOptions().withCluster(true)
         .withClusterRadius(48).withClusterMaxZoom(16))
     private val focusSource = GeoJsonSource(FOCUS_SOURCE)
-    private var drawn: List<MapPlace>? = null
-    private var focused: MapPlace? = null
+    private var drawn: List<MapMarker>? = null
+    private var focused: MapMarker? = null
     private val cluster = Expression.has("point_count")
     private val pinLayer = SymbolLayer(PLACES, SOURCE)
 
@@ -65,13 +66,13 @@ internal class MapMarkers(style: Style, context: Context, primary: Int, selected
         ))
     }
 
-    fun update(places: List<MapPlace>) {
+    fun update(places: List<MapMarker>) {
         if (drawn == places) return
         drawn = places
-        source.setGeoJson(FeatureCollection.fromFeatures(places.map(MapPlace::asFeature)))
+        source.setGeoJson(FeatureCollection.fromFeatures(places.map(MapMarker::asFeature)))
     }
 
-    fun select(place: MapPlace?) {
+    fun select(place: MapMarker?) {
         if (focused == place) return
         focused = place
         focusSource.setGeoJson(FeatureCollection.fromFeatures(listOfNotNull(place?.asFeature())))
@@ -118,7 +119,11 @@ internal fun dispatchMarkerClick(
     return feature != null
 }
 
-internal fun MapPlace.asFeature(): Feature =
+internal data class MapMarker(val id: UUID, val coordinates: GeoPoint)
+
+internal fun MapPlace.marker() = MapMarker(id, coordinates)
+
+internal fun MapMarker.asFeature(): Feature =
     Feature.fromGeometry(Point.fromLngLat(coordinates.longitude, coordinates.latitude), null, id.toString())
 
 private fun mapPin(context: Context, density: Float, primary: Int): Bitmap {

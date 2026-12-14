@@ -115,7 +115,7 @@ internal class OfflineDiaryViewModel @Inject constructor(
 
 /** Shows local diary drafts and their imported photos. */
 @Composable
-internal fun OfflineDiaryRoute(back: () -> Unit) {
+internal fun OfflineDiaryRoute(draftId: String? = null, back: () -> Unit) {
     val model: OfflineDiaryViewModel = hiltViewModel()
     val account by model.account.collectAsStateWithLifecycle()
     val loaded by model.state.collectAsStateWithLifecycle()
@@ -126,10 +126,11 @@ internal fun OfflineDiaryRoute(back: () -> Unit) {
         item {
             OfflineAction(R.string.offline_back, onClick = back)
             Text(stringResource(R.string.offline_diary))
-            OfflineAction(R.string.offline_diary_create) { model.create(scope) }
+            if (draftId == null) OfflineAction(R.string.offline_diary_create) { model.create(scope) }
             if (error == scope || state is DomainResult.Failure) Text(stringResource(R.string.offline_action_failed))
         }
         val drafts = (state as? DomainResult.Success)?.value.orEmpty()
+            .filter { draftId == null || it.id.toString() == draftId }
         items(drafts, key = { it.id }) { draft -> DiaryDraftEditor(draft, model) }
     }
 }

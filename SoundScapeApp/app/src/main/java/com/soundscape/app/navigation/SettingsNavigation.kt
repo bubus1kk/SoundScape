@@ -13,6 +13,8 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
+import androidx.navigation.NavType
+import androidx.navigation.navArgument
 import androidx.navigation.compose.composable
 import com.soundscape.app.device.DeviceSettingsContent
 import com.soundscape.app.presentation.settings.SettingsActions
@@ -72,6 +74,11 @@ internal fun NavGraphBuilder.installSettingsRoutes(controller: NavHostController
             offline = offline?.collectAsStateWithLifecycle(initialValue = false)?.value == true,
         )
     }
-    composable("settings/offline-diary") { OfflineDiaryRoute { controller.popBackStack() } }
+    composable(
+        "$OFFLINE_DIARY_ROUTE?draftId={draftId}",
+        arguments = listOf(navArgument("draftId") { type = NavType.StringType; nullable = true; defaultValue = null }),
+    ) { entry ->
+        OfflineDiaryRoute(entry.arguments?.getString("draftId")) { controller.popBackStack() }
+    }
     composable(LISTENING_HISTORY_ROUTE) { ListeningHistoryRoute { controller.popBackStack() } }
 }
