@@ -8,6 +8,11 @@ import com.soundscape.app.core.domain.model.CopiedPlaylist
 import com.soundscape.app.core.domain.model.MediaShareToken
 import com.soundscape.app.core.domain.model.PageRequest
 import com.soundscape.app.core.domain.model.Playlist
+import com.soundscape.app.core.domain.model.PlaylistItem
+import com.soundscape.app.core.domain.model.PublicProfile
+import com.soundscape.app.core.domain.model.Track
+import com.soundscape.app.core.domain.model.TrackAvailability
+import com.soundscape.app.core.domain.model.UserProfile
 import com.soundscape.app.core.domain.model.ShareKind
 import com.soundscape.app.core.domain.model.ShareLookup
 import com.soundscape.app.core.domain.model.ShareTarget
@@ -29,6 +34,7 @@ import java.util.UUID
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.resume
 import kotlin.coroutines.suspendCoroutine
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
@@ -202,11 +208,62 @@ class PlaylistViewerSessionTest {
         }
     }
 
+    @Test
+    fun publicProfileOpensViewerByPlaylistIdAndKeepsPinRoute() {
+        assertEquals("playlist/$playlistId?origin=${AppDestination.Library.route}",
+            ProfileNavigation.material(second, playlistId, true))
+        assertEquals("profile/public/$second/pin/$playlistId", ProfileNavigation.material(second, playlistId, false))
+    }
+
+    @Test
+    fun publicPlaylistChecksViewerRoleAndRevokesAccessOnReturn() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val session = Session()
+        val reader = Reader()
+        val profiles = object : ProfileRepository by UnusedProfiles {
+            override suspend fun public(id: UUID): DomainResult<PublicProfile> {
+                assertEquals(second, id)
+                return DomainResult.Success(PublicProfile(UserProfile(id, "Автор"), emptyList(), emptyList()))
+            }
+        }
+        val social = RecordedSocial()
+        val model = model(session, reader, social, profiles)
+        val track = Track(UUID(0, 7), "Композиция", "Группа", 10.seconds, TrackAvailability.IN_APP)
+        val list = Playlist(playlistId, second, "Из каталога", Visibility.PUBLIC, listOf(PlaylistItem(track)),
+            1, description = "Описание", coverPath = "cover.jpg")
+        try {
+            for (viewer in listOf(null, first, second)) {
+                session.use(viewer)
+                runCurrent()
+                reader.complete(PlaylistRead(DomainResult.Success(list)))
+                runCurrent()
+                val account = requireNotNull(model.state.value.account)
+                val content = requireNotNull(model.currentPlaylist(account))
+                assertEquals(viewer == second, content.canEdit(viewer))
+                assertEquals(list.description, content.description)
+                assertEquals(list.coverPath, content.coverPath)
+                assertEquals(track.id, content.occurrences.single().id)
+                if (viewer != second) assertEquals("Автор", content.author)
+                model.refreshOnResume(account)
+                runCurrent()
+                reader.complete(PlaylistRead(DomainResult.Failure(DomainError.NotFound)))
+                runCurrent()
+                assertNull(model.currentPlaylist(account))
+                assertTrue(model.state.value.viewer.inaccessible)
+            }
+            assertTrue(reader.readIds.all { it == playlistId })
+        } finally {
+            model.viewModelScope.cancel()
+            Dispatchers.resetMain()
+        }
+    }
+
     private fun model(
         session: Session, reader: Reader, social: SocialRepository = UnusedSocial,
+        profiles: ProfileRepository = UnusedProfiles,
     ) = PlaylistViewerViewModel(
         SavedStateHandle(mapOf("playlistId" to playlistId.toString())),
-        session, PlaylistViewerLoader(reader, UnusedProfiles, UnusedShares, UnusedMetadata), social,
+        session, PlaylistViewerLoader(reader, profiles, UnusedShares, UnusedMetadata), social,
         PlaylistLinkStore(),
     )
 

@@ -62,10 +62,9 @@ internal object ProfileNavigation {
 
     fun public(id: UUID) = "profile/public/$id"
 
-    fun material(owner: UUID, id: UUID, playlist: Boolean): String {
-        val kind = if (playlist) "playlist" else "pin"
-        return "profile/public/$owner/$kind/$id"
-    }
+    fun material(owner: UUID, id: UUID, playlist: Boolean): String =
+        if (playlist) playlistViewerRoute(id, AppDestination.Library.route)
+        else "profile/public/$owner/pin/$id"
 
     fun section(section: String) = "profile/section/$section"
 }
