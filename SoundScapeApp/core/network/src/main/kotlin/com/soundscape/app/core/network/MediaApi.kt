@@ -3,6 +3,7 @@ package com.soundscape.app.core.network
 import kotlinx.serialization.Serializable
 import okhttp3.ResponseBody
 import retrofit2.Call
+import retrofit2.SkipCallbackExecutor
 import retrofit2.http.Body
 import retrofit2.http.Header
 import retrofit2.http.Headers
@@ -18,6 +19,8 @@ data class MediaRequestDto(
 )
 
 interface MediaApi {
+    // @Streaming bodies are consumed inside onResponse. Retrofit's Android default is Main.
+    @SkipCallbackExecutor
     @Streaming
     @Headers("X-Soundscape-Auth: OptionalUser", "Cache-Control: no-store")
     @POST("functions/v1/v1-media")

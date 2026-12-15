@@ -40,7 +40,7 @@ import com.soundscape.app.core.network.ConnectivityChecker
 import com.soundscape.app.core.network.MediaApi
 import com.soundscape.app.core.network.NetworkConfig
 import com.soundscape.app.core.network.NetworkModule
-import com.soundscape.app.media.EditorialMediaImagesModule
+import com.soundscape.app.media.createEditorialMediaImageLoader
 import com.soundscape.app.media.CityPhoto
 import com.soundscape.app.media.MediaImageException
 import com.soundscape.app.presentation.home.HomeScreen
@@ -273,7 +273,7 @@ class EditorialMediaImagesTest {
             val reader = RemoteMediaReader(Lazy { api }, RemoteCall(
                 config, ConnectivityChecker { false }, NetworkErrorMapper(json),
             ))
-            val loader = EditorialMediaImagesModule.imageLoader(context, reader)
+            val loader = createEditorialMediaImageLoader(context, reader)
             try {
                 block(context, server, loader)
             } finally {

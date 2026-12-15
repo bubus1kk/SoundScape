@@ -23,6 +23,7 @@ import androidx.navigation.navArgument
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import com.soundscape.app.core.domain.model.MediaImageRequest
+import com.soundscape.app.media.coverModel
 import com.soundscape.app.core.domain.model.MediaObjectType
 import com.soundscape.app.core.domain.model.PlaybackState
 import com.soundscape.app.core.domain.model.PlaybackStatus
@@ -151,7 +152,11 @@ private fun PlaylistRouteContent(
     PlaylistExternalDialog(player, allowed)
     PlaylistViewer(access.state.viewer, layout, access.offline, query,
         playlistControls(access, active, playbackAvailable), favoriteStates(access, miniHeart, heartKey), actions,
-    ) { modifier -> PlaylistRouteArtwork(playlist, model, imageLoader, modifier) }
+    ) { modifier ->
+        key(owner, access.offline, playlist?.revision) {
+            PlaylistRouteArtwork(playlist, model, imageLoader, modifier)
+        }
+    }
 }
 
 private fun playlistControls(
@@ -224,8 +229,11 @@ private fun PlaylistRouteArtwork(
     playlist: PlaylistViewerContent?, model: PlaylistViewerViewModel, imageLoader: ImageLoader?, modifier: Modifier,
 ) {
     if (playlist != null && imageLoader != null) {
-        AsyncImage(MediaImageRequest(MediaObjectType.PLAYLIST, playlist.id, shareToken = model.shareToken),
-            null, imageLoader, modifier, contentScale = ContentScale.Crop)
+        val request = MediaImageRequest(MediaObjectType.PLAYLIST, playlist.id, shareToken = model.shareToken)
+        val path = playlist.coverPath.takeIf {
+            playlist.editorial && playlist.visibility == Visibility.PUBLIC && !playlist.sharedOnly
+        }
+        AsyncImage(request.coverModel(path), null, imageLoader, modifier, contentScale = ContentScale.Crop)
     }
 }
 

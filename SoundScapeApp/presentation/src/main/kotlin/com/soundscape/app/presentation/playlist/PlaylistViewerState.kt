@@ -30,11 +30,12 @@ data class PlaylistViewerContent(
     val revision: Long?,
     val occurrences: List<PlaylistOccurrence>,
     val author: String? = null,
+    val coverPath: String? = null,
 ) {
     constructor(playlist: Playlist, author: String? = null) : this(
         playlist.id, playlist.ownerId, playlist.title, playlist.description, playlist.visibility, playlist.isEditorial,
         playlist.revision, playlist.items.mapIndexed { position, item -> PlaylistOccurrence(position, item.track) },
-        author,
+        author, playlist.coverPath,
     )
 
     val playable = occurrences.filter { it.availability == TrackAvailability.IN_APP }

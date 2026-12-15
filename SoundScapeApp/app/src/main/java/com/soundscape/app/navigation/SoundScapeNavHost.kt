@@ -22,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -54,6 +55,9 @@ import com.soundscape.app.BuildConfig
 import com.soundscape.app.core.designsystem.ui.components.SoundScapeButton
 import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTheme
 import com.soundscape.app.media.CityPhoto
+import com.soundscape.app.media.HomePlaylistCover
+import com.soundscape.app.media.coverModel
+import com.soundscape.app.presentation.home.HomeUiState
 import com.soundscape.app.device.DiscoveryPlayback
 import com.soundscape.app.playback.HomePlaybackBar
 import com.soundscape.app.playback.PlaybackViewModel
@@ -220,8 +224,10 @@ private fun SearchRoute(
             else -> null
         }
         if (type != null && imageLoader != null) {
-            AsyncImage(MediaImageRequest(type, hit.id), null, imageLoader, modifier,
-                contentScale = ContentScale.Crop)
+            key(isOffline, hit.coverPath) {
+                AsyncImage(MediaImageRequest(type, hit.id).coverModel(hit.coverPath), null, imageLoader, modifier,
+                    contentScale = ContentScale.Crop)
+            }
         }
     }
 }
@@ -250,16 +256,23 @@ private fun HomeRoute(onAction: (HomeAction) -> Unit, imageLoader: ImageLoader, 
     val snackbar = remember { SnackbarHostState() }
     val playRecording = rememberHomeRecordingAction(snackbar) { feedModel.owns(owner) }
     val feed = HomeFeed(recent?.takeIf { it.first == owner }?.second, playlists, isOffline)
+    val covers = remember(playlists.items) {
+        playlists.items.orEmpty().filter { it.isEditorial }.associate { it.id to it.coverPath }
+    }
+    val cities = remember(state) {
+        (state as? HomeUiState.Content)?.cities.orEmpty().associate { it.id to it.coverPath }
+    }
     Box {
         HomeScreen(state, { model.retry(); feedModel.retry() }, onAction,
             feed = feed, layout = currentHomeLayout(),
             playRecording = playRecording,
             playlistCover = { playlistId, modifier ->
-                AsyncImage(MediaImageRequest(MediaObjectType.PLAYLIST, playlistId), null, imageLoader, modifier,
-                    contentScale = ContentScale.Crop)
+                key(owner, isOffline, covers[playlistId]) {
+                    HomePlaylistCover(playlistId, covers[playlistId], imageLoader, modifier)
+                }
             },
         ) { cityId, modifier ->
-            CityPhoto(cityId, imageLoader, modifier)
+            key(owner, isOffline) { CityPhoto(cityId, imageLoader, modifier, cities[cityId]) }
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
     }

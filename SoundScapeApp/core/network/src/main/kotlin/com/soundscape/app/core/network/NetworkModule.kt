@@ -121,6 +121,8 @@ object AccountApiModule {
 @Module
 @InstallIn(SingletonComponent::class)
 object ContentApiModule {
+    @Provides fun publicCovers(retrofit: Retrofit): PublicCoverApi = retrofit.create(PublicCoverApi::class.java)
+
     /** Reads the PIN and EVENT photo metadata projections. */
     @Provides fun photoGallery(retrofit: Retrofit): PhotoGalleryApi = retrofit.create(PhotoGalleryApi::class.java)
 

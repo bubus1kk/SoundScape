@@ -10,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
@@ -21,6 +22,7 @@ import androidx.navigation.NavHostController
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import com.soundscape.app.core.domain.model.MediaImageRequest
+import com.soundscape.app.media.coverModel
 import com.soundscape.app.core.domain.model.MediaObjectType
 import com.soundscape.app.device.DiscoveryPlayback
 import com.soundscape.app.playback.HomeFavoriteViewModel
@@ -90,10 +92,18 @@ internal fun LibraryDestination(
     LibraryChrome(layout, playback, signInAction, { snackbar.showSnackbar(failed) },
         navigate = { controller.goToTab(it.route) }) {
         key(owner) {
+            val covers = remember(state.collections) {
+                state.collections.values.asSequence().flatMap { it.items }
+                    .filterIsInstance<LibraryItem.Playlist>().filter { it.summary.isEditorial }
+                    .associate { it.id to it.summary.coverPath }
+            }
             LibraryScreen(state, layout, disconnected, actions, playlistCover = { id, modifier ->
                 if (imageLoader != null) {
-                    AsyncImage(MediaImageRequest(MediaObjectType.PLAYLIST, id), null, imageLoader, modifier,
-                        contentScale = ContentScale.Crop)
+                    val request = MediaImageRequest(MediaObjectType.PLAYLIST, id)
+                    key(disconnected) {
+                        AsyncImage(request.coverModel(covers[id]),
+                            null, imageLoader, modifier, contentScale = ContentScale.Crop)
+                    }
                 }
             }, playbackAvailable = playback != null)
         }

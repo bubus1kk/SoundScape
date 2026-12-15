@@ -4,6 +4,7 @@ import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -52,6 +53,16 @@ class HomePlaybackScreenTest {
                         state.status == PlaybackStatus.PLAYING && state.position > Duration.ZERO
                     }
                     captureMiniPlayer()
+                    CoverFixture().whileDownloading {
+                        compose.onNodeWithText(context.getString(PresentationR.string.nav_library)).performClick()
+                        compose.onNodeWithText(context.getString(PresentationR.string.nav_library)).assertIsSelected()
+                        compose.onNodeWithText(context.getString(PresentationR.string.nav_music)).performClick()
+                        compose.onNodeWithTag("home-mini-player").assertIsDisplayed()
+                        compose.onNodeWithContentDescription(context.getString(R.string.playback_pause)).performClick()
+                        compose.waitUntil(5_000) { coordinator.state.value.status == PlaybackStatus.PAUSED }
+                        compose.onNodeWithContentDescription(context.getString(R.string.playback_play)).performClick()
+                        compose.waitUntil(5_000) { coordinator.state.value.status == PlaybackStatus.PLAYING }
+                    }
                     compose.onNodeWithContentDescription(context.getString(R.string.playback_pause)).performClick()
                     compose.waitUntil(5_000) { coordinator.state.value.status == PlaybackStatus.PAUSED }
                     compose.onNodeWithContentDescription(context.getString(R.string.home_favorite)).performClick()

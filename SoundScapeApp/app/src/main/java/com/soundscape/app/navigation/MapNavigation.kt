@@ -32,6 +32,7 @@ import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import com.soundscape.app.core.domain.model.MapPlaceKind
 import com.soundscape.app.core.domain.model.MediaImageRequest
+import com.soundscape.app.media.coverModel
 import com.soundscape.app.core.domain.model.MediaObjectType
 import com.soundscape.app.core.domain.model.Track
 import com.soundscape.app.device.DevicePermission
@@ -122,8 +123,11 @@ private fun MapRoute(
                 layout = layout,
                 artwork = { place, modifier ->
                     if (place.kind == MapPlaceKind.CITY && place.coverPath != null && imageLoader != null) {
-                        AsyncImage(MediaImageRequest(MediaObjectType.PLACE, place.id), null, imageLoader, modifier,
-                            contentScale = ContentScale.Crop)
+                        androidx.compose.runtime.key(isOffline, place.coverPath) {
+                            val request = MediaImageRequest(MediaObjectType.PLACE, place.id)
+                            AsyncImage(request.coverModel(place.coverPath), null, imageLoader, modifier,
+                                contentScale = ContentScale.Crop)
+                        }
                     }
                 },
                 onSignIn = { controller.openProfileRoute(ProfileNavigation.SignIn) },
