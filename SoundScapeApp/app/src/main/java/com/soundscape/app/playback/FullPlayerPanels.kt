@@ -4,12 +4,18 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -20,16 +26,18 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import com.soundscape.app.presentation.media.artistLinks
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -46,37 +54,72 @@ import com.soundscape.app.core.domain.repository.TrackMetadata
 import com.soundscape.app.presentation.R as Art
 import com.soundscape.app.presentation.media.TrackArtwork
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun FullPlayerTrackSheet(
-    state: PlaybackState, model: FullPlayerDetailsViewModel, openArtist: (() -> Unit)? = null, close: () -> Unit,
+    state: PlaybackState, model: FullPlayerDetailsViewModel, openArtist: (() -> Unit)?,
+    addPlaylist: () -> Unit, close: () -> Unit,
 ) {
     val selected = state.queue.current ?: return
     val grant by produceState(false, selected.id, state.status) { value = model.canDownload(selected.id) }
-    var details by remember(selected.id) { mutableStateOf(false) }
-    val track = state.tracks[selected.trackId]
+    var details by rememberSaveable(selected.id) { mutableStateOf(false) }
+    PlayerActionSheet(state.tracks[selected.trackId] ?: PlaybackTrack(selected.trackId),
+        if (details) R.string.full_player_details else R.string.full_player_more,
+        close, if (details) ({ details = false }) else null) {
+        if (details) {
+            val metadata by produceState<TrackMetadata?>(null, selected.trackId) {
+                value = model.readTrack(selected.trackId)
+            }
+            FullPlayerTrackDetails(state, metadata)
+        } else {
+            FullPlayerMenuRow(Art.drawable.ic_ss05_list_plus, R.string.full_player_add_playlist, addPlaylist)
+            FullPlayerMenuRow(Art.drawable.ic_ss05_user_round, R.string.full_player_artist, openArtist)
+            FullPlayerMenuRow(Art.drawable.ic_info, R.string.full_player_details) { details = true }
+            if (grant) FullPlayerMenuRow(Art.drawable.ic_ss05_download, R.string.full_player_download) {
+                close()
+                model.download(selected.id)
+            }
+        }
+    }
+}
+
+private const val TRACK_WIDTH_FRACTION = 0.4f
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun PlayerActionSheet(
+    track: PlaybackTrack, label: Int, close: () -> Unit, back: (() -> Unit)? = null,
+    actions: @Composable () -> Unit,
+) {
     val colors = SoundScapeTheme.colors
+    val landscape = LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
     ModalBottomSheet(onDismissRequest = close, containerColor = colors.surface,
+        sheetMaxWidth = if (landscape) 840.dp else 640.dp,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         scrimColor = colors.text.copy(alpha = 0.42f), shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
         dragHandle = { FullPlayerPanelHandle() }) {
-        Column(Modifier.fillMaxWidth().heightIn(min = 450.dp).verticalScroll(rememberScrollState())
-            .padding(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
-            FullPlayerPanelHeader(if (details) R.string.full_player_details else R.string.full_player_more,
-                close, if (details) ({ details = false }) else null)
-            FullPlayerPanelTrack(track, artworkId = selected.trackId)
-            HorizontalDivider(Modifier.padding(vertical = 12.dp), color = colors.outline)
-            if (details) {
-                val metadata by produceState<TrackMetadata?>(null, selected.trackId) {
-                    value = model.readTrack(selected.trackId)
-                }
-                FullPlayerTrackDetails(state, metadata)
-            } else {
-                FullPlayerMenuRow(Art.drawable.ic_ss05_list_plus, R.string.full_player_add_playlist)
-                FullPlayerMenuRow(Art.drawable.ic_ss05_user_round, R.string.full_player_artist, openArtist)
-                FullPlayerMenuRow(Art.drawable.ic_info, R.string.full_player_details) { details = true }
-                if (grant) FullPlayerMenuRow(Art.drawable.ic_ss05_download, R.string.full_player_download) {
-                    close()
-                    model.download(selected.id)
+        BoxWithConstraints(Modifier.fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+            .padding(horizontal = 16.dp)) {
+            val split = landscape && maxWidth >= 460.dp
+            val short = maxHeight < 180.dp
+            Column(Modifier.heightIn(min = if (split) 300.dp else 450.dp)) {
+                if (!short) FullPlayerPanelHeader(label, close, back)
+                val scroll = Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)
+                if (split) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                        Column(Modifier.weight(TRACK_WIDTH_FRACTION).verticalScroll(rememberScrollState())) {
+                            if (short) FullPlayerPanelHeader(label, close, back)
+                            FullPlayerPanelTrack(track)
+                        }
+                        Column(Modifier.weight(1f - TRACK_WIDTH_FRACTION).then(scroll)) { actions() }
+                    }
+                } else {
+                    Column(Modifier.fillMaxWidth().then(scroll)) {
+                        if (short) FullPlayerPanelHeader(label, close, back)
+                        FullPlayerPanelTrack(track)
+                        HorizontalDivider(Modifier.padding(vertical = 12.dp), color = colors.outline)
+                        actions()
+                    }
                 }
             }
         }
@@ -149,7 +192,7 @@ internal fun FullPlayerMenuRow(icon: Int, label: Int, action: (() -> Unit)? = nu
 }
 
 @Composable
-internal fun FullPlayerSignIn(close: () -> Unit, signIn: () -> Unit) {
+internal fun FullPlayerSignIn(close: () -> Unit, signIn: () -> Unit, hint: Int = R.string.full_player_sign_in_hint) {
     val colors = SoundScapeTheme.colors
     Dialog(onDismissRequest = close) {
         Surface(shape = RoundedCornerShape(20.dp), color = colors.surface) {
@@ -158,7 +201,7 @@ internal fun FullPlayerSignIn(close: () -> Unit, signIn: () -> Unit) {
                 Icon(painterResource(Art.drawable.ic_ss03_lock_keyhole), null, Modifier.size(30.dp), colors.primary)
                 Text(stringResource(R.string.full_player_sign_in), color = colors.text,
                     style = SoundScapeTypography.titleLarge, textAlign = TextAlign.Center)
-                Text(stringResource(R.string.full_player_sign_in_hint), color = colors.textMuted,
+                Text(stringResource(hint), color = colors.textMuted,
                     style = SoundScapeTypography.bodyMedium, textAlign = TextAlign.Center)
                 Button(onClick = signIn, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                     shape = RoundedCornerShape(10.dp)) { Text(stringResource(R.string.full_player_login)) }

@@ -10,7 +10,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
@@ -33,6 +32,7 @@ import com.soundscape.app.playback.HomeFavoriteButton
 import com.soundscape.app.playback.FullPlayerQueue
 import com.soundscape.app.playback.PlaybackViewModel
 import com.soundscape.app.presentation.home.HomeLayout
+import com.soundscape.app.core.domain.model.PlaybackTrack
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
 
@@ -81,7 +81,7 @@ internal fun FullPlayerRoute(
             { if (playback.currentPlaylistOrigin == shown) openPlaylist(shown.id) }
         }
         FullPlayerContent(FullPlayerUi(state, origin?.title ?: stringResource(R.string.full_player_queue_title),
-            outputName(), disconnected, cached), layout, playback, options, close, signIn, openSource) {
+            outputName(), disconnected, cached), layout, playback, options, close, signIn, openSource, openPlaylist) {
             snackbar.showSnackbar(error)
         }
     }
@@ -91,13 +91,13 @@ internal fun FullPlayerRoute(
 private fun FullPlayerContent(
     ui: FullPlayerUi, layout: HomeLayout, playback: PlaybackViewModel, options: FullPlayerDetailsViewModel,
     close: () -> Unit, signIn: () -> Unit, openSource: (() -> Unit)?,
-    onError: suspend () -> Unit,
+    openSourcePlaylist: (UUID) -> Unit, onError: suspend () -> Unit,
 ) {
     val state = ui.state
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
     var queue by rememberSaveable { mutableStateOf(false) }
-    var more by remember(state.queue.currentId) { mutableStateOf(false) }
+    var more by rememberSaveable(state.queue.currentId) { mutableStateOf(false) }
     var auth by rememberSaveable { mutableStateOf(false) }
     val output: (() -> Unit)? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
         { MediaRouter2.getInstance(context).showSystemOutputSwitcher() }
@@ -111,20 +111,45 @@ private fun FullPlayerContent(
         HomeFavoriteButton(track, { auth = true }, onError, 26.dp, fullPlayer = true)
     }
     if (queue) FullPlayerQueue(state, playback, { queue = false }, { queue = false; auth = true }, onError)
+    PlayerOptions(ui, options, playback, more, { more = false }, signIn, openSourcePlaylist)
+    if (auth) FullPlayerSignIn({ auth = false }, { auth = false; signIn() })
+}
+
+@Composable
+private fun PlayerOptions(
+    ui: FullPlayerUi, options: FullPlayerDetailsViewModel, playback: PlaybackViewModel,
+    more: Boolean, dismiss: () -> Unit, signIn: () -> Unit, openSourcePlaylist: (UUID) -> Unit,
+) {
+    val state = ui.state
+    val playlists: PlayerPlaylistViewModel = hiltViewModel()
+    val picker by playlists.state.collectAsStateWithLifecycle()
+    var playlistLogin by rememberSaveable { mutableStateOf(false) }
+    val identity by options.identity.collectAsStateWithLifecycle()
+    picker?.takeIf { it.owner.identity == identity }?.let {
+        PlayerPlaylistSheet(it, playlists, ui.offline, signIn, openSourcePlaylist)
+    }
+    if (playlistLogin) FullPlayerSignIn({ playlistLogin = false }, {
+        playlistLogin = false
+        signIn()
+    }, R.string.player_playlist_login)
     if (more) {
         val occurrence = state.queue.current
         val open = LocalOpenTrackArtists.current
         val artist: (() -> Unit)? = if (occurrence != null && open != null && !ui.offline) {
             {
                 if (playback.state.value.queue.current?.id == occurrence.id) {
-                    more = false
+                    dismiss()
                     open(occurrence.trackId, state.tracks[occurrence.trackId]?.credits.orEmpty())
                 }
             }
         } else null
-        FullPlayerTrackSheet(state, options, openArtist = artist) { more = false }
+        FullPlayerTrackSheet(state, options, artist, addPlaylist = {
+            if (occurrence != null && playback.state.value.queue.current?.id == occurrence.id) {
+                dismiss()
+                playlistLogin = !playlists.open(state.tracks[occurrence.trackId] ?: PlaybackTrack(occurrence.trackId))
+            }
+        }, close = dismiss)
     }
-    if (auth) FullPlayerSignIn({ auth = false }, { auth = false; signIn() })
 }
 
 @Composable

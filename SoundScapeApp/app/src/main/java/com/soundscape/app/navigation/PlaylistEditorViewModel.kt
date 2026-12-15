@@ -252,7 +252,7 @@ internal fun editorLoaded(
         revision, server, input)
 }
 
-private fun Playlist.editorInput() =
+internal fun Playlist.editorInput() =
     PlaylistInput(title, visibility, items.map { it.track.id }, description, coverPath, genreIds, tagIds)
 
 private fun SyncOperation.editorPhase() = when (state) {

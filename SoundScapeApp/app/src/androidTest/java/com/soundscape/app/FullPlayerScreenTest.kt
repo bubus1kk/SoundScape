@@ -100,6 +100,15 @@ class FullPlayerScreenTest {
         }
         compose.waitUntil(5_000) { player.state.value.position > 20.seconds }
         capture("paused")
+        val paused = player.state.value
+        tap(R.string.full_player_more)
+        capture("menu")
+        compose.onNodeWithText(context.getString(R.string.full_player_add_playlist)).performClick()
+        compose.onNodeWithText(context.getString(R.string.player_playlist_login)).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.full_player_cancel)).performClick()
+        assertEquals(paused.queue, player.state.value.queue)
+        assertEquals(paused.position, player.state.value.position)
+        assertEquals(PlaybackStatus.PAUSED, player.state.value.status)
         verifyArtistReturn(player, "full-player")
         tap(R.string.playback_queue)
         verifyArtistReturn(player, "queue")

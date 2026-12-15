@@ -37,4 +37,20 @@
     <string name="full_player_queue_play_next">Воспроизвести следующим</string>
     <string name="full_player_queue_move_last">Переместить в конец</string>
     <string name="full_player_reorder">Изменить порядок трека</string>
+    <string name="player_playlist_login">Чтобы добавить трек в плейлист, войди или зарегистрируйся.</string>
+    <string name="player_playlist_duplicate">Трек уже есть в этом плейлисте</string>
+    <string name="player_playlist_full">В плейлисте уже 100 треков</string>
+    <string name="player_playlist_invalid">Проверь название и параметры плейлиста</string>
+    <string name="player_playlist_failed">Не удалось получить подтверждение. Попробуй ещё раз.</string>
+    <string name="player_playlist_conflict">Плейлист изменился. Выбери его снова, чтобы добавить трек в актуальную версию.</string>
+    <string name="player_playlist_denied">Плейлист больше недоступен для изменения</string>
+    <string name="player_playlist_empty">У тебя пока нет плейлистов</string>
+    <string name="player_playlist_new">Создать плейлист</string>
+    <string name="player_playlist_name">Название приватного плейлиста</string>
+    <string name="player_playlist_create">Создать и добавить</string>
+    <string name="player_playlist_more">Показать ещё</string>
+    <string name="player_playlist_retry">Повторить</string>
+    <string name="player_playlist_offline">Для добавления трека подключись к интернету</string>
+    <string name="player_playlist_saved">Трек добавлен в «%1$s»</string>
+    <string name="player_playlist_open">Открыть плейлист</string>
 </resources>
