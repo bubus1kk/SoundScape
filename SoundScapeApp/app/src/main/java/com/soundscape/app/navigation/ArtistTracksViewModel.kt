@@ -8,6 +8,6 @@ import javax.inject.Inject
 
 @HiltViewModel
 internal class ArtistTracksViewModel @Inject constructor(private val catalog: ArtistCatalog) : ViewModel() {
-    suspend fun primaryArtist(track: UUID) = catalog.primaryArtist(track)
+    suspend fun credits(track: UUID) = catalog.credits(track)
     suspend fun tracks(artist: UUID) = catalog.tracks(artist)
 }

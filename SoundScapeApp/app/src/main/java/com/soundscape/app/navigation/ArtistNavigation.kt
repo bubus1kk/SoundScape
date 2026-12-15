@@ -32,9 +32,15 @@ import java.util.UUID
 internal const val ARTIST_PAGE_ROUTE = "artist/{artistId}?name={name}"
 
 internal fun NavHostController.openArtist(hit: SearchHit) {
-    if (hit.category == SearchCategory.ARTIST && hit.title.isNotBlank()) {
-        navigate("artist/${hit.id}?name=${Uri.encode(hit.title)}") { launchSingleTop = true }
-    }
+    if (hit.category == SearchCategory.ARTIST) openArtist(hit.id, hit.title)
+}
+
+internal fun NavHostController.openArtist(id: UUID?, name: String) {
+    if (id == null || name.isBlank()) return
+    val current = currentBackStackEntry
+    if (current?.destination?.route == ARTIST_PAGE_ROUTE &&
+        current.arguments?.getString("artistId") == id.toString()) return
+    navigate("artist/$id?name=${Uri.encode(name)}")
 }
 
 internal fun NavGraphBuilder.installArtistPage(

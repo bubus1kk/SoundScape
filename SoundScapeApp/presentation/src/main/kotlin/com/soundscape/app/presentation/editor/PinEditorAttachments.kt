@@ -18,6 +18,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import com.soundscape.app.presentation.media.artistLinks
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -107,7 +108,8 @@ private fun PinTracks(state: PinEditorScreenState, actions: PinEditorActions) {
                     Column(Modifier.weight(1f)) {
                         PinLabel(title)
                         track?.artist?.let {
-                            Text(it, color = colors.textMuted, style = SoundScapeTypography.bodySmall)
+                            Text(artistLinks(id, it, track.credits), color = colors.textMuted,
+                                style = SoundScapeTypography.bodySmall)
                         }
                     }
                     if (state.editable) {

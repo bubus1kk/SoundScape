@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import com.soundscape.app.presentation.media.artistLinks
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -211,7 +212,8 @@ private fun FullPlayerTrack(state: PlaybackState, compact: Boolean, favorite: @C
                     else R.string.playback_track), color = colors.text, style = SoundScapeTypography.titleLarge,
                     maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis)
                 val artist = track?.artist ?: if (id == null) stringResource(R.string.full_player_empty_hint) else null
-                artist?.let { Text(it, color = colors.textMuted, style = SoundScapeTypography.bodyMedium,
+                artist?.let { Text(artistLinks(id, it, track?.credits.orEmpty()),
+                    color = colors.textMuted, style = SoundScapeTypography.bodyMedium,
                     maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis) }
             }
         }

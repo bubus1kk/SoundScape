@@ -4,6 +4,7 @@ import com.soundscape.app.core.domain.model.DomainError
 import com.soundscape.app.core.domain.model.DomainResult
 import com.soundscape.app.core.domain.model.PlaylistSummary
 import com.soundscape.app.core.domain.model.Track
+import com.soundscape.app.core.domain.model.ArtistCredit
 import java.util.UUID
 
 /** One local history entry, including entries whose catalog metadata is no longer available. */
@@ -12,6 +13,7 @@ data class HomeRecording(
     val track: Track?,
     val title: String? = track?.title,
     val artist: String? = track?.artist,
+    val credits: List<ArtistCredit> = emptyList(),
 )
 
 /** Retains the last successful list during reloads and failed refreshes. */

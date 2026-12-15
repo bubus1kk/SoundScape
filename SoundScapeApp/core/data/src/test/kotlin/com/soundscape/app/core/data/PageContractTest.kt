@@ -45,6 +45,34 @@ class PageContractTest {
     private fun page(vararg items: String) =
         """{"items":[${items.joinToString()}],"limit":20,"offset":0,"hasMore":true}"""
 
+    @Test fun `artist lookup requests all credits by recording id and preserves credit order`() = runTest {
+        MockWebServer().use { server ->
+            val api = retrofit(server).create(TracksApi::class.java)
+            val catalog = ArtistCatalog(Lazy { api }, call())
+            val main = UUID(0, 7)
+            val guest = UUID(0, 8)
+            val credits = """[{"credit_order":2,"artist_id":"$guest","artists":{"name":"Guest"}},
+                {"credit_order":1,"artist_id":"$main","artists":{"name":"A, B"}}]"""
+            server.enqueue(MockResponse().setBody(credits))
+            val result = catalog.credits(UUID.fromString(id)) as DomainResult.Success
+            assertEquals(listOf(main, guest), result.value.map { it.id })
+            val url = requireNotNull(server.takeRequest().requestUrl)
+            assertEquals("/rest/v1/track_artists", url.encodedPath)
+            assertEquals("eq.$id", url.queryParameter("track_id"))
+            assertEquals("credit_order,artist_id,artists(name)", url.queryParameter("select"))
+            assertNull(url.queryParameter("credit_type"))
+            assertNull(url.queryParameter("limit"))
+
+            server.enqueue(MockResponse().setBody(
+                """[{"id":"$id","title":"Title","duration_ms":1000,"track_artists":$credits}]"""))
+            val track = (catalog.tracks(guest) as DomainResult.Success).value.single()
+            assertEquals(result.value, track.credits)
+            val byArtist = requireNotNull(server.takeRequest().requestUrl)
+            assertEquals("eq.$guest", byArtist.queryParameter("credit.artist_id"))
+            assertTrue(byArtist.queryParameter("select").orEmpty().contains("artist_id"))
+        }
+    }
+
     @Test fun `supabase twenty cities deserialize with production JSON and nullable playlists`() = runTest {
         MockWebServer().use { server ->
             val json = NetworkModule.json()

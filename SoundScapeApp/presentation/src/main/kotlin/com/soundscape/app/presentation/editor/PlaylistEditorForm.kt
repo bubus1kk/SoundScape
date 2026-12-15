@@ -4,9 +4,12 @@ import com.soundscape.app.core.domain.model.DomainResult
 import com.soundscape.app.core.domain.model.PlaylistInput
 import com.soundscape.app.core.domain.model.Visibility
 import com.soundscape.app.core.domain.usecase.SavePlaylistUseCase
+import com.soundscape.app.core.domain.model.ArtistCredit
 import java.util.UUID
 
-data class EditorTrack(val id: UUID, val title: String, val artist: String?)
+data class EditorTrack(
+    val id: UUID, val title: String, val artist: String?, val credits: List<ArtistCredit> = emptyList(),
+)
 
 data class PlaylistEditorForm(
     val input: PlaylistInput = PlaylistInput("", Visibility.PRIVATE, emptyList()),

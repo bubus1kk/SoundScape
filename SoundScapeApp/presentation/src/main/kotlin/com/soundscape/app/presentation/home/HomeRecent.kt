@@ -17,6 +17,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import com.soundscape.app.presentation.media.artistLinks
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -129,7 +130,7 @@ private fun RecordingWideContent(recording: HomeRecording?, layout: HomeLayout, 
             RecordingTitle(recording, Modifier.fillMaxWidth(), wide = true)
             recording.artist?.let {
                 Text(
-                    it, color = SoundScapeTheme.colors.textMuted,
+                    artistLinks(recording.id, it, recording.credits), color = SoundScapeTheme.colors.textMuted,
                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp, lineHeight = 16.sp),
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )

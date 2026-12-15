@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import com.soundscape.app.presentation.media.artistLinks
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -174,7 +175,8 @@ private fun AlbumTrackRow(number: Int, track: AlbumTrack) {
         if (track.id != null) TrackThumbnail(track.id)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(track.title, color = colors.text, style = SoundScapeTypography.labelLarge)
-            track.artist?.let { Text(it, color = colors.textMuted, style = SoundScapeTypography.bodySmall) }
+            track.artist?.let { Text(artistLinks(track.id, it), color = colors.textMuted,
+                style = SoundScapeTypography.bodySmall) }
         }
         track.duration?.let { Text(it, color = colors.textMuted, style = SoundScapeTypography.bodySmall) }
         AlbumIcon(Art.drawable.ic_ss02_ellipsis_vertical, R.string.album_track_actions)

@@ -62,7 +62,8 @@ class TrackArtworkScreenTest {
         val page = Page(listOf(HistoryRow(event, track, TrackAvailability.IN_APP)), false)
         val state = HistoryState(LocalAccountScope.Guest, true, DomainResult.Success(page),
             signIn = null, retained = page)
-        compose.setContent {
+        val artists = ArtistTapProbe(compose)
+        artists.setContent {
             SoundScapeTheme(ThemeOptions()) {
                 CompositionLocalProvider(LocalTrackArtwork provides renderer) {
                     HistoryList(state, false, false, 0, {}, {}, {}, retry = {})
@@ -70,6 +71,7 @@ class TrackArtworkScreenTest {
             }
         }
         compose.onNodeWithText("Fixture").assertIsDisplayed()
+        artists.check("Artist", track.id)
         compose.onNodeWithTag("art-${track.id}", useUnmergedTree = true).assertDoesNotExist()
     }
 }

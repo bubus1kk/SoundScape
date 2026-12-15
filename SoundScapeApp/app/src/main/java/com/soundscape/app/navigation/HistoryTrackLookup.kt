@@ -24,7 +24,8 @@ internal class HistoryTrackLookup @Inject constructor(
         }
         return cached.mapValues { (id, track) ->
             HistoryTrackDetails(track, PlaybackTrack(id, track?.title ?: remote[id]?.title,
-                track?.artist?.takeUnless(String::isBlank) ?: remote[id]?.artists?.takeUnless(String::isBlank)))
+                track?.artist?.takeUnless(String::isBlank) ?: remote[id]?.artists?.takeUnless(String::isBlank),
+                remote[id]?.credits.orEmpty()))
         }
     }
 }

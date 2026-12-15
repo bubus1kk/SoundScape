@@ -88,7 +88,7 @@ internal fun workshopPreview(state: WorkshopState, player: PlaybackViewModel): W
     return WorkshopPlayback(playing) { index ->
         val tracks = state.draft?.tracks.orEmpty().map { item ->
             val metadata = state.metadata[item.id]
-            PlaybackTrack(item.id, metadata?.title, metadata?.artists)
+            PlaybackTrack(item.id, metadata?.title, metadata?.artists, metadata?.credits.orEmpty())
         }
         val selected = tracks.getOrNull(index) ?: return@WorkshopPlayback
         val current = player.state.value

@@ -119,7 +119,7 @@ internal fun SoundScapeNavHost(
     var generatorChrome by remember { mutableStateOf(true) }
     val route = entry?.destination?.route
     val ownsTabChrome = ownsNavigationChrome(route, layout)
-    PlaybackUiBindings(controller, playback) {
+    PlaybackUiBindings(controller, playback, offline) {
         Scaffold(
             containerColor = homeScaffoldColor(ownsTabChrome, layout),
             contentWindowInsets = if (ownsTabChrome) {
@@ -280,7 +280,7 @@ internal fun rememberHomeRecordingAction(snackbar: SnackbarHostState, owns: () -
             if (!owns()) return@launch
             val track = recording.track
             if (track == null) {
-                player.playRecent(PlaybackTrack(recording.id, recording.title, recording.artist))
+                player.playRecent(PlaybackTrack(recording.id, recording.title, recording.artist, recording.credits))
             } else {
                 val confirmed = track.availability != TrackAvailability.EXTERNAL_ONLY ||
                     snackbar.showSnackbar(external, actionLabel = open) == SnackbarResult.ActionPerformed

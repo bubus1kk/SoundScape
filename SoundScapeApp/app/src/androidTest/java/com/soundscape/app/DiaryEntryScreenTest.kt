@@ -54,8 +54,9 @@ import org.junit.Test
 
 class DiaryEntryScreenTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    private val artists = ArtistTapProbe(compose)
     private val first = Track(UUID.randomUUID(), "Midnight City", "M83", 4.minutes, TrackAvailability.IN_APP)
-    private val second = first.copy(id = UUID.randomUUID(), title = "Nightcall",
+    private val second = first.copy(id = UUID.randomUUID(), title = "Nightcall", artist = "Kavinsky",
         availability = TrackAvailability.EXTERNAL_ONLY)
     private val entry = DiaryEntry(UUID.randomUUID(), UUID.randomUUID(), "Ночной Париж", LocalDate.of(2026, 10, 14),
         listOf(first.id, second.id), emptyList(), 1, locationName = "Париж, Франция", body = "Вечерние огни у реки.")
@@ -70,6 +71,7 @@ class DiaryEntryScreenTest {
         capture("content")
         assertEquals(emptyList<Track>(), played)
         compose.onNodeWithText("Nightcall").performScrollTo()
+        artists.check(first.artist, first.id, scroll = true)
         compose.onNodeWithContentDescription(compose.activity.getString(
             com.soundscape.app.presentation.R.string.map_play)).performClick()
         compose.onNodeWithContentDescription(compose.activity.getString(
@@ -170,7 +172,7 @@ class DiaryEntryScreenTest {
     }
 
     private fun show(mode: SoundScapeMode = SoundScapeMode.Light, play: (Track) -> Unit = { played.add(it) }) {
-        compose.setContent {
+        artists.setContent {
             SoundScapeTheme(ThemeOptions(mode = mode)) {
                 Surface(Modifier.safeDrawingPadding()) {
                     DiaryEntryScreen(ui.value, EntryActions({}, { ui.value = EntryUi(entry) }, {}, {},

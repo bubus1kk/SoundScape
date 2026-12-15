@@ -22,6 +22,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import com.soundscape.app.presentation.media.artistLinks
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -255,7 +256,8 @@ private fun SearchResult(
                     overflow = TextOverflow.Ellipsis,
                 )
                 hit.subtitle?.takeIf(String::isNotBlank)?.let {
-                    Text(it, color = colors.textMuted, style = MaterialTheme.typography.bodySmall,
+                    val track = hit.id.takeIf { hit.category == SearchCategory.TRACK }
+                    Text(artistLinks(track, it), color = colors.textMuted, style = MaterialTheme.typography.bodySmall,
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 when (hit.availability) {

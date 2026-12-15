@@ -42,6 +42,7 @@ class GlobalSearchScreenTest {
 
     @Test fun showsTrackActionsAppendsResultsAndRetriesAfterAFilterError() {
         val catalog = Fixture()
+        val artists = ArtistTapProbe(compose)
         val opened = mutableListOf<UUID>()
         val enqueued = mutableListOf<Pair<UUID, Boolean>>()
         val store = ViewModelStore()
@@ -51,7 +52,7 @@ class GlobalSearchScreenTest {
             store.put("search", model)
         }
         try {
-            compose.setContent {
+            artists.setContent {
                 val state by model.state.collectAsState()
                 SoundScapeTheme {
                     GlobalSearchScreen(state, model, offline = false, back = {}, openResult = {},
@@ -62,6 +63,7 @@ class GlobalSearchScreenTest {
             compose.onNodeWithText(text(PresentationR.string.search_hint)).performTextReplacement("Ambient")
             compose.onNodeWithText("Ambient").performImeAction()
             waitForTrack(model, catalog.first.id)
+            artists.check("Artist", catalog.first.id, scroll = true)
             scrollTo(text(PresentationR.string.search_play_track)).performClick()
             compose.runOnIdle { assertEquals(listOf(catalog.first.id), opened) }
             val queueAdd = text(PresentationR.string.search_queue_add)

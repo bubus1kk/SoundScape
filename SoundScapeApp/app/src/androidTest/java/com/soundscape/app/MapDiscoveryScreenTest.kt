@@ -125,8 +125,9 @@ class MapDiscoveryScreenTest {
         val store = ViewModelStore()
         val model = compose.runOnUiThread { source.model().also { store.put("discovery", it) } }
         val feedback = mutableListOf<HapticEffect>()
+        val artists = ArtistTapProbe(compose)
         try {
-            compose.setContent {
+            artists.setContent {
                 SoundScapeTheme {
                     CompositionLocalProvider(LocalHapticFeedbackController provides HapticFeedbackController {
                         feedback += it
@@ -145,6 +146,7 @@ class MapDiscoveryScreenTest {
             source.music.complete(Unit)
             compose.waitUntil(10_000) { compose.onAllNodes(hasText("Fixture track")).fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithText("Fixture track").assertIsDisplayed()
+            artists.check(source.track.artist, source.track.id)
             assertTrue(feedback.isEmpty())
 
             compose.onNodeWithContentDescription(text(PresentationR.string.map_card_close)).performClick()
@@ -198,7 +200,7 @@ internal class DiscoveryFixture(private val populateMap: Boolean = false) : Musi
     override val shakeAccess = flowOf(DeviceAccess.AVAILABLE)
     override val locationAccess = flowOf(DeviceAccess.PERMISSION_REQUIRED)
     override val preferences = flowOf(DiscoveryPreferences())
-    private val track = Track(UUID.randomUUID(), "Fixture track", "Fixture artist", 30.seconds,
+    val track = Track(UUID.randomUUID(), "Fixture track", "Fixture artist", 30.seconds,
         TrackAvailability.EXTERNAL_ONLY)
 
     fun model(position: GeoPoint? = null): MapViewModel {

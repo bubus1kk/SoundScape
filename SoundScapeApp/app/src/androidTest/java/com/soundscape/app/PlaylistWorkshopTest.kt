@@ -85,7 +85,8 @@ class PlaylistWorkshopTest {
         compose.runOnUiThread { store.put("workshop", model) }
         val playing = mutableStateOf<UUID?>(null)
         val tabRequests = MutableSharedFlow<String>(extraBufferCapacity = 1)
-        compose.setContent {
+        val artists = ArtistTapProbe(compose)
+        artists.setContent {
             SoundScapeTheme {
                 val controller = rememberNavController()
                 Scaffold(bottomBar = {
@@ -125,6 +126,7 @@ class PlaylistWorkshopTest {
         compose.onNodeWithText("Сгенерировать плейлист").performClick()
         waitFor("Результат генерации")
         waitFor("1. Fantasia Blu (lofi house mix)", scroll = true)
+        artists.check("Blake Tree", fixture.second, scroll = true, prefix = true)
         compose.onNodeWithText("Карта").performClick()
         waitFor("Выйти без сохранения?")
         compose.onNodeWithText("Продолжить редактирование").performClick()
@@ -144,6 +146,7 @@ class PlaylistWorkshopTest {
         compose.onNodeWithText("Поиск по названию или исполнителю").performTextReplacement("Love me")
         closeSoftKeyboard()
         waitFor(fixture.extra.title, scroll = true)
+        artists.check("Beats Love", fixture.extra.id)
         compose.onNodeWithText(fixture.extra.title).performClick()
         compose.onNodeWithTag("workshop-lookup-done").performClick()
         compose.onNodeWithContentDescription("Назад").performClick()
@@ -422,7 +425,7 @@ class PlaylistWorkshopTest {
     private class Fixture : ProfileSession, PlaylistGenerator, PlaylistRepository, GlobalSearchRepository, TrackMetadataReader {
         private val owner = UUID(0, 17)
         val first = UUID.fromString("c34008ef-f3de-466f-ba64-333011dd15fe")
-        private val second = UUID.fromString("a0dfd280-b98e-4836-9363-8a884ea21480")
+        val second = UUID.fromString("a0dfd280-b98e-4836-9363-8a884ea21480")
         val extra = SearchHit(SearchCategory.TRACK, UUID.fromString("69fc9ed9-3b57-490a-8003-643b02c705a1"),
             "Lofi Type Beat  Love me", "Beats Love", null, TrackAvailability.EXTERNAL_ONLY)
         private val tracks = listOf(

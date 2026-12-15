@@ -47,7 +47,8 @@ class PinEditorScreenTest {
         val dark = mutableStateOf(false)
         val phase = mutableStateOf(EditorPhase.Ready)
         var saved = false
-        compose.setContent {
+        val artists = ArtistTapProbe(compose)
+        artists.setContent {
             SoundScapeTheme(ThemeOptions(mode = if (dark.value) SoundScapeMode.Dark else SoundScapeMode.Light)) {
                 PinEditorScreen(
                     PinEditorScreenState(input.value, phase.value, editing.value, phase.value == EditorPhase.Ready,
@@ -74,6 +75,7 @@ class PinEditorScreenTest {
             editing.value = true
             dark.value = true
         }
+        artists.check("Synthetic artist", track.id, scroll = true)
         val visibility = label(PresentationR.string.playlist_editor_unlisted)
         compose.onNodeWithText(visibility, useUnmergedTree = true).performScrollTo().assertIsDisplayed()
         capture("ss12-edit-dark.png")

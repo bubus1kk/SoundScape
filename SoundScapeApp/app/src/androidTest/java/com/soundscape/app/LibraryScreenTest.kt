@@ -153,6 +153,7 @@ class LibraryScreenTest {
         compose.onNodeWithText("Избранные треки").performClick()
         feed.performScrollToNode(hasText(track.title))
         compose.onNodeWithText(track.title).assertIsDisplayed()
+        artists.check(track.artist, track.id)
         compose.runOnIdle { assertEquals(emptyList<UUID>(), played) }
         compose.onNodeWithContentDescription("Воспроизвести «${track.title}»").performClick()
         compose.runOnIdle { assertEquals(listOf(track.id), played) }
@@ -169,8 +170,10 @@ class LibraryScreenTest {
         }
     }
 
+    private val artists = ArtistTapProbe(compose)
+
     private fun show(state: LibraryState, actions: LibraryActions, layout: HomeLayout = HomeLayout.Portrait) {
-        compose.setContent {
+        artists.setContent {
             SoundScapeTheme {
                 Surface(Modifier.safeDrawingPadding()) {
                     LibraryScreen(state, layout, false, actions, { _, _ -> }, playbackAvailable = true)

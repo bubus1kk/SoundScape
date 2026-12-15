@@ -8,4 +8,6 @@
     <string name="artist_page_shuffle">Перемешать треки исполнителя</string>
     <string name="artist_page_play">Воспроизвести треки исполнителя</string>
     <string name="artist_tracks_retry">Не удалось загрузить треки. Повторить</string>
+    <string name="artist_choice_title">Исполнители трека</string>
+    <string name="artist_choice_close">Закрыть</string>
 </resources>

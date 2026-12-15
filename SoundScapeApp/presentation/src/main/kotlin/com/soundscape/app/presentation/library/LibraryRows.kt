@@ -19,6 +19,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import com.soundscape.app.presentation.media.artistLinks
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,7 +60,8 @@ internal fun LibraryItemRow(
                 Modifier.clickable(role = Role.Button, onClick = it)
             } ?: Modifier
             LibraryItemText(item.title.ifBlank { stringResource(R.string.library_untitled) },
-                librarySubtitle(item), Modifier.weight(1f).then(titleTarget))
+                librarySubtitle(item), Modifier.weight(1f).then(titleTarget),
+                (item as? LibraryItem.Favorite)?.track?.id)
             when {
                 landscape || item is LibraryItem.Favorite -> LibraryPlayButton(item, playbackAvailable, actions.play)
                 portrait && item is LibraryItem.Playlist -> LibraryItemMenuButton(item) { menu(item) }
@@ -125,6 +127,7 @@ private fun LibraryTile(
             item?.title?.ifBlank { stringResource(R.string.library_untitled) }
                 ?: stringResource(R.string.library_favorite_tracks),
             item?.let { librarySubtitle(it) } ?: stringResource(R.string.library_track_collection),
+            track = (item as? LibraryItem.Favorite)?.track?.id,
         )
     }
 }
@@ -158,12 +161,12 @@ private fun LibraryArtwork(item: LibraryItem?, modifier: Modifier, cover: @Compo
 }
 
 @Composable
-private fun LibraryItemText(title: String, subtitle: String, modifier: Modifier = Modifier) {
+private fun LibraryItemText(title: String, subtitle: String, modifier: Modifier = Modifier, track: UUID? = null) {
     val colors = SoundScapeTheme.colors
     Column(modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Text(title, style = MaterialTheme.typography.labelLarge, color = colors.text,
             maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Text(subtitle, style = MaterialTheme.typography.bodySmall, color = colors.textMuted,
+        Text(artistLinks(track, subtitle), style = MaterialTheme.typography.bodySmall, color = colors.textMuted,
             maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }

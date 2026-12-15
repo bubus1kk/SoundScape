@@ -36,6 +36,7 @@ import com.soundscape.app.core.domain.model.PlaybackTrack
 import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTheme
 import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTypography
 import com.soundscape.app.presentation.media.TrackThumbnail
+import com.soundscape.app.presentation.media.artistLinks
 import com.soundscape.app.presentation.R as Art
 
 @Composable
@@ -99,12 +100,23 @@ private fun ArtistMusicSections(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             TrackThumbnail(track.id)
-                            Text(track.title.orEmpty(), Modifier.weight(1f), color = colors.text,
-                                style = SoundScapeTypography.bodyMedium)
+                            ArtistTrackLabels(track, Modifier.weight(1f))
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ArtistTrackLabels(track: PlaybackTrack, modifier: Modifier) {
+    val colors = SoundScapeTheme.colors
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(track.title.orEmpty(), color = colors.text, style = SoundScapeTypography.bodyMedium)
+        track.artist?.let { label ->
+            Text(artistLinks(track.id, label, track.credits), color = colors.textMuted,
+                style = SoundScapeTypography.bodySmall)
         }
     }
 }

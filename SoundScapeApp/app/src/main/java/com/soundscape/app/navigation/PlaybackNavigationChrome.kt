@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import com.soundscape.app.presentation.media.LocalOpenTrackArtists
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -24,17 +25,19 @@ import com.soundscape.app.playback.LocalPlaybackFavorite
 import com.soundscape.app.playback.PlaybackViewModel
 import com.soundscape.app.presentation.home.HomeLayout
 import com.soundscape.app.presentation.settings.SettingsPage
+import kotlinx.coroutines.flow.Flow
 
 @Composable
 internal fun PlaybackUiBindings(
-    controller: NavHostController, playback: PlaybackViewModel?, content: @Composable () -> Unit,
+    controller: NavHostController, playback: PlaybackViewModel?, offline: Flow<Boolean>?,
+    content: @Composable () -> Unit,
 ) {
     val favorite = if (playback == null) null else hiltViewModel<HomeFavoriteViewModel>()
     val openPlayer: (() -> Unit)? = if (playback == null) null else {
         { controller.navigate(FULL_PLAYER_ROUTE) { launchSingleTop = true } }
     }
     CompositionLocalProvider(LocalOpenFullPlayer provides openPlayer, LocalPlaybackFavorite provides favorite,
-        content = content)
+        LocalOpenTrackArtists provides rememberArtistNavigation(controller, offline), content = content)
 }
 
 @Composable

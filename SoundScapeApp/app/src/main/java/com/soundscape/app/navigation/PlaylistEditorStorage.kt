@@ -67,7 +67,7 @@ internal class PlaylistEditorStorage @Inject constructor(
 
     suspend fun metadata(ids: List<UUID>): Map<UUID, EditorTrack> =
         (tracks.read(ids.distinct()) as? DomainResult.Success)?.value.orEmpty()
-            .associate { it.id to EditorTrack(it.id, it.title, it.artists) }
+            .associate { it.id to EditorTrack(it.id, it.title, it.artists, it.credits) }
 
     suspend fun saveDraft(
         scope: LocalAccountScope.Account, id: UUID, input: PlaylistInput, known: LocalContentDraft?, revision: Long?,

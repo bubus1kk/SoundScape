@@ -132,4 +132,4 @@ internal fun PlaylistViewerContent.occurrenceId(track: PlaylistOccurrence): UUID
 internal fun PlaylistViewerContent.currentPosition(id: UUID?): Int? =
     id?.let { current -> playable.firstOrNull { occurrenceId(it) == current }?.position }
 
-private fun PlaylistOccurrence.playbackTrack() = PlaybackTrack(id, title, artist)
+private fun PlaylistOccurrence.playbackTrack() = PlaybackTrack(id, title, artist, credits)

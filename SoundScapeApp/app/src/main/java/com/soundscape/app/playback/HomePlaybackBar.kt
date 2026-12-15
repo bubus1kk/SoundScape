@@ -16,6 +16,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import com.soundscape.app.presentation.media.artistLinks
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.compositionLocalOf
@@ -131,8 +132,10 @@ private fun HomePlayingTrack(
         Column(Modifier.padding(start = metrics.titleGap)) {
             Text(track?.title ?: stringResource(R.string.playback_track), color = colors.text,
                 style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val artist = state.message()?.let { stringResource(it) } ?: track?.artist
-            if (artist != null) Text(artist, color = colors.textMuted, style = MaterialTheme.typography.bodySmall,
+            val message = state.message()
+            val artist = message?.let { stringResource(it) } ?: track?.artist
+            if (artist != null) Text(artistLinks(id.takeIf { message == null }, artist, track?.credits.orEmpty()),
+                color = colors.textMuted, style = MaterialTheme.typography.bodySmall,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }

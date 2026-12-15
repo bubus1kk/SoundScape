@@ -129,6 +129,20 @@ class HomeScreenTest {
         compose.onNodeWithText(text(PresentationR.string.home_timeout)).assertDoesNotExist()
     }
 
+    @Test fun wideRecentArtistDoesNotStartPlayback() {
+        val track = Track(UUID.randomUUID(), "Трек", "Автор", 3.minutes, TrackAvailability.IN_APP)
+        val recent = HomeFeed(recent = DomainResult.Success(listOf(HomeRecording(track.id, track))))
+        val artists = ArtistTapProbe(compose)
+        artists.setContent {
+            SoundScapeTheme {
+                HomeScreen(HomeUiState.Empty(), {}, {}, feed = recent,
+                    layout = com.soundscape.app.presentation.home.HomeLayout.Landscape,
+                    playRecording = { error("Artist tap started playback") })
+            }
+        }
+        artists.check(track.artist, track.id)
+    }
+
     @Test fun musicFeedPreservesPublicShelvesWhenHistoryIsEmptyAndOnRefreshError() {
         val artist = "Исполнитель тестового каталога"
         val recording = Track(UUID.randomUUID(), "Композиция из истории", artist, 3.minutes, TrackAvailability.IN_APP)

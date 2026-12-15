@@ -79,7 +79,7 @@ internal class PinEditorStorage @Inject constructor(
 
     private suspend fun metadata(ids: List<UUID>) =
         (tracks.read(ids) as? DomainResult.Success)?.value.orEmpty()
-            .associate { it.id to EditorTrack(it.id, it.title, it.artists) }
+            .associate { it.id to EditorTrack(it.id, it.title, it.artists, it.credits) }
 
     private suspend fun gallery(pin: MusicPin) =
         (gallery.read(PhotoGalleryType.PIN, pin.id) as? DomainResult.Success)?.value

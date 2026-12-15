@@ -27,6 +27,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import com.soundscape.app.presentation.media.artistLinks
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -247,7 +248,7 @@ private fun EntryTrack(id: UUID, track: Track?, playing: Boolean, play: (Track) 
             Column(Modifier.weight(1f)) {
                 Text(track?.title ?: stringResource(R.string.home_recording_unavailable),
                     style = MaterialTheme.typography.titleSmall, color = colors.text)
-                if (track != null) Text(track.artist,
+                if (track != null) Text(artistLinks(track.id, track.artist),
                     style = MaterialTheme.typography.bodySmall, color = colors.textMuted)
             }
             if (track != null) {

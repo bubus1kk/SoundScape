@@ -7,7 +7,12 @@ import kotlin.time.Duration
 data class QueueEntry(val id: UUID, val trackId: UUID)
 
 /** Catalog identity and display fields used by playback clients and media controls. */
-data class PlaybackTrack(val id: UUID, val title: String? = null, val artist: String? = null)
+data class PlaybackTrack(
+    val id: UUID,
+    val title: String? = null,
+    val artist: String? = null,
+    val credits: List<ArtistCredit> = emptyList(),
+)
 
 /** Playback progression at the queue boundary. */
 enum class RepeatMode { OFF, ONE, ALL }

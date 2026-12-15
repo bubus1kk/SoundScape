@@ -56,7 +56,8 @@ internal class HomeFeedViewModel @Inject constructor(
                         val tracks = metadata.read(result.value, offline)
                         DomainResult.Success(result.value.map { id ->
                             val details = tracks.getValue(id)
-                            HomeRecording(id, details.cached, details.playback.title, details.playback.artist)
+                            HomeRecording(id, details.cached, details.playback.title, details.playback.artist,
+                                details.playback.credits)
                         })
                     }
                     is DomainResult.Failure -> result

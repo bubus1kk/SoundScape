@@ -27,6 +27,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import com.soundscape.app.presentation.media.artistLinks
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -223,7 +224,8 @@ private fun RelatedTrack(track: Track, play: ((Track) -> Unit)?) {
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(track.title, style = MaterialTheme.typography.labelLarge, color = colors.text)
-            Text(track.artist, style = MaterialTheme.typography.bodySmall, color = colors.textMuted)
+            Text(artistLinks(track.id, track.artist), style = MaterialTheme.typography.bodySmall,
+                color = colors.textMuted)
         }
         if (play != null) {
             Surface(shape = CircleShape, color = colors.primarySoft) {

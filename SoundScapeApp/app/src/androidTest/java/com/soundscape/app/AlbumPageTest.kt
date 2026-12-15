@@ -43,12 +43,13 @@ import org.junit.Test
 
 class AlbumPageTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    private val artists = ArtistTapProbe(compose)
     private val album = AlbumUi(UUID(0, 7), "Тестовый релиз", "Исполнитель", "Альбом · 2025 · 2 трека · 7 мин")
 
     @Test
     fun populatedAlbumKeepsTheGivenTrackOrderAndReturnsToOrigin() {
         show(album.copy(tracks = listOf(AlbumTrack("Начало", "Исполнитель", "3:18"),
-            AlbumTrack("Финал", "Исполнитель", "4:02"))))
+            AlbumTrack("Финал", "Гость", "4:02", UUID(0, 40)))))
         capture("content")
         val albumList = compose.onNode(hasScrollToIndexAction())
         val firstTrack = compose.onNodeWithText("Начало")
@@ -56,6 +57,7 @@ class AlbumPageTest {
         albumList.performScrollToNode(hasText("Финал"))
         firstTrack.assertIsDisplayed()
         secondTrack.assertIsDisplayed()
+        artists.check("Гость", UUID(0, 40))
         assertTrue(
             "Начало должно быть выше Финала",
             firstTrack.getUnclippedBoundsInRoot().top < secondTrack.getUnclippedBoundsInRoot().top,
@@ -79,7 +81,7 @@ class AlbumPageTest {
     private fun show(data: AlbumUi) {
         compose.activityRule.scenario.onActivity { it.enableEdgeToEdge() }
         val dark = InstrumentationRegistry.getArguments().getString("ss07Screenshot") == "dark"
-        compose.setContent {
+        artists.setContent {
             SoundScapeTheme(ThemeOptions(mode = if (dark) SoundScapeMode.Dark else SoundScapeMode.Light)) {
                 Box(Modifier.statusBarsPadding()) {
                     val nav = rememberNavController()

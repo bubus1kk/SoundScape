@@ -20,6 +20,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import com.soundscape.app.presentation.media.artistLinks
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -207,7 +208,10 @@ private fun WorkshopLookupRow(hit: SearchHit, selected: Boolean, offline: Boolea
         }
         Column(Modifier.weight(1f)) {
             Text(hit.title)
-            hit.subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            hit.subtitle?.let {
+                val track = hit.id.takeIf { hit.category == SearchCategory.TRACK }
+                Text(artistLinks(track, it), style = MaterialTheme.typography.bodySmall)
+            }
         }
         WorkshopIcon(if (selected) R.drawable.ic_circle_check else R.drawable.ic_plus)
     }

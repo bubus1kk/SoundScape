@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import com.soundscape.app.presentation.media.artistLinks
 import androidx.compose.runtime.key
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
@@ -117,7 +118,7 @@ private fun EditorTrackRows(
                 move = { _, to -> actions.move(index, to) }, longPress = false,
                 label = stringResource(R.string.playlist_editor_reorder, title),
             )
-            EditorTrackRow(id, title, track?.artist, orderedRowMotion(drag, order, index), handle,
+            EditorTrackRow(id, title, track, orderedRowMotion(drag, order, index), handle,
                 enabled && !drag.active) { actions.remove(index) }
         }
     }
@@ -125,7 +126,7 @@ private fun EditorTrackRows(
 
 @Composable
 private fun EditorTrackRow(
-    trackId: UUID, title: String, artist: String?, motion: Modifier, handle: Modifier,
+    trackId: UUID, title: String, track: EditorTrack?, motion: Modifier, handle: Modifier,
     enabled: Boolean, remove: () -> Unit,
 ) {
     val colors = SoundScapeTheme.colors
@@ -134,7 +135,8 @@ private fun EditorTrackRow(
         EditorTrackArtwork(trackId)
         Column(Modifier.weight(1f)) {
             Text(title, color = colors.text, style = SoundScapeTypography.labelLarge)
-            artist?.let { Text(it, color = colors.textMuted, style = SoundScapeTypography.bodySmall) }
+            track?.artist?.let { Text(artistLinks(trackId, it, track.credits),
+                color = colors.textMuted, style = SoundScapeTypography.bodySmall) }
         }
         Box(handle.size(48.dp), contentAlignment = Alignment.Center) {
             PlaylistIcon(R.drawable.ic_grip_vertical, null, colors.textMuted, size = 20.dp)

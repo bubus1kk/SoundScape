@@ -14,6 +14,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTheme
 import com.soundscape.app.presentation.R
@@ -22,7 +23,7 @@ import java.util.UUID
 
 @Composable
 internal fun OrderedWorkshopRow(
-    trackId: UUID, index: Int, title: String, subtitle: String?, motion: Modifier, handle: Modifier?,
+    trackId: UUID, index: Int, title: String, subtitle: AnnotatedString?, motion: Modifier, handle: Modifier?,
     playing: Boolean, play: (() -> Unit)?, remove: (() -> Unit)?,
 ) {
     val colors = SoundScapeTheme.colors

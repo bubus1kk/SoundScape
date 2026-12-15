@@ -47,6 +47,7 @@ import org.junit.Test
 
 class PlaylistEditorScreenTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    private val artists = ArtistTapProbe(compose)
     private val first = EditorTrack(UUID(0, 1), "Контрольный трек", "Исполнитель")
     private val second = EditorTrack(UUID(0, 2), "Другой трек", "Другой исполнитель")
 
@@ -70,6 +71,7 @@ class PlaylistEditorScreenTest {
         compose.onNodeWithContentDescription("Название плейлиста").performTextReplacement("Тест SS04")
         compose.onNodeWithContentDescription("Описание").performTextReplacement("Данные сохраняются")
         compose.onNodeWithText("Добавить").performScrollTo().performClick()
+        artists.check("Исполнитель", first.id)
         compose.onNodeWithContentDescription("Добавить «Контрольный трек»").performClick()
         capture("track-picker")
         compose.onNodeWithText("Готово").performClick()
@@ -96,6 +98,7 @@ class PlaylistEditorScreenTest {
                     { form = form.remove(it) })) {}
         }
         capture("edit")
+        artists.check("Исполнитель", first.id, scroll = true)
         compose.onNodeWithContentDescription("Удалить «Контрольный трек»").performScrollTo().performClick()
         compose.onNodeWithText("Сохранить изменения").performClick()
         compose.runOnIdle { assertEquals(listOf(second.id), saved) }
@@ -145,7 +148,7 @@ class PlaylistEditorScreenTest {
         val bars = if (dark) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
             else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
         compose.activityRule.scenario.onActivity { it.enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars) }
-        compose.setContent {
+        artists.setContent {
             SoundScapeTheme(ThemeOptions(mode = mode)) {
                 Column(Modifier.fillMaxSize().background(SoundScapeTheme.colors.background).statusBarsPadding()) {
                     Box(Modifier.weight(1f)) { content() }

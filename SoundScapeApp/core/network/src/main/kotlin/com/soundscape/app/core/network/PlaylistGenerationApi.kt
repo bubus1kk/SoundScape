@@ -59,7 +59,11 @@ data class SavePlaylistDto(
 )
 
 @Serializable
-data class TrackCreditDto(@SerialName("credit_order") val order: Int, val artists: TrackArtistDto?)
+data class TrackCreditDto(
+    @SerialName("credit_order") val order: Int,
+    val artists: TrackArtistDto? = null,
+    @SerialName("artist_id") val artistId: String? = null,
+)
 
 @Serializable
 data class TrackArtistDto(val name: String)
@@ -95,6 +99,6 @@ interface PlaylistGenerationApi {
     ): Response<PlaylistDetailDto>
 
     @Headers("X-Soundscape-Auth: Public")
-    @GET("rest/v1/tracks?select=id,title,duration_ms,track_artists(credit_order,artists(name))")
+    @GET("rest/v1/tracks?select=id,title,duration_ms,track_artists(credit_order,artist_id,artists(name))")
     suspend fun metadata(@Query("id") ids: String): Response<List<CatalogMetadataDto>>
 }

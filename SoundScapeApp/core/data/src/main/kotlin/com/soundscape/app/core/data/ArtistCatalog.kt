@@ -1,11 +1,11 @@
 package com.soundscape.app.core.data
 
+import com.soundscape.app.core.domain.model.ArtistCredit
 import com.soundscape.app.core.domain.model.PlaybackTrack
+import com.soundscape.app.core.domain.model.artistLabel
 import com.soundscape.app.core.network.CatalogMetadataDto
 import com.soundscape.app.core.network.TracksApi
-import com.soundscape.app.core.network.TrackArtistLinkDto
-import com.soundscape.app.core.domain.repository.SearchCategory
-import com.soundscape.app.core.domain.repository.SearchHit
+import com.soundscape.app.core.network.TrackCreditDto
 import dagger.Lazy
 import java.util.UUID
 import javax.inject.Inject
@@ -16,8 +16,8 @@ class ArtistCatalog @Inject constructor(
     private val catalog: Lazy<TracksApi>,
     private val remote: RemoteCall,
 ) {
-    suspend fun primaryArtist(track: UUID) =
-        remote.execute({ catalog.get().primaryArtists("eq.$track") }, ::unambiguousArtist)
+    suspend fun credits(track: UUID) =
+        remote.execute({ catalog.get().artistCredits("eq.$track") }, ::orderedCredits)
 
     suspend fun tracks(artist: UUID) =
         remote.execute({ catalog.get().byArtist("eq.$artist", MAX_ARTIST_TRACKS) }, ::artistPlaybackTracks)
@@ -27,15 +27,15 @@ internal fun artistPlaybackTracks(rows: List<CatalogMetadataDto>): List<Playback
     rows.map { row ->
         val id = UUID.fromString(row.id)
         require(id.toString().equals(row.id, ignoreCase = true) && row.title.isNotBlank())
-        val credits = row.credits.sortedBy { it.order }.mapNotNull { it.artists?.name }
-            .distinct().joinToString(", ").ifBlank { null }
-        PlaybackTrack(id, row.title, credits)
+        val credits = orderedCredits(row.credits)
+        PlaybackTrack(id, row.title, credits.artistLabel(), credits)
     }.distinctBy { it.id }
 
-internal fun unambiguousArtist(rows: List<TrackArtistLinkDto>): SearchHit? {
-    val row = rows.singleOrNull() ?: return null
-    val id = UUID.fromString(row.artistId)
-    require(id.toString().equals(row.artistId, ignoreCase = true))
-    val name = row.artists?.name?.takeUnless(String::isBlank)
-    return name?.let { SearchHit(SearchCategory.ARTIST, id, it, null, null, null) }
-}
+internal fun orderedCredits(rows: List<TrackCreditDto>): List<ArtistCredit> =
+    rows.sortedBy { it.order }.mapNotNull { row ->
+        val name = row.artists?.name?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+        val id = row.artistId?.let { raw ->
+            runCatching { UUID.fromString(raw) }.getOrNull()?.takeIf { it.toString().equals(raw, ignoreCase = true) }
+        }
+        ArtistCredit(id, name)
+    }.distinctBy { it.id ?: it.name }

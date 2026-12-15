@@ -6,6 +6,7 @@ import com.soundscape.app.core.domain.model.Track
 import com.soundscape.app.core.domain.model.TrackAvailability
 import com.soundscape.app.core.domain.model.Visibility
 import com.soundscape.app.core.domain.repository.TrackMetadata
+import com.soundscape.app.core.domain.model.ArtistCredit
 import java.util.UUID
 
 data class PlaylistOccurrence(
@@ -14,10 +15,12 @@ data class PlaylistOccurrence(
     val title: String,
     val artist: String?,
     val availability: TrackAvailability?,
+    val credits: List<ArtistCredit> = emptyList(),
 ) {
     constructor(position: Int, track: Track) : this(position, track.id, track.title, track.artist, track.availability)
 
-    constructor(position: Int, track: TrackMetadata) : this(position, track.id, track.title, track.artists, null)
+    constructor(position: Int, track: TrackMetadata) :
+        this(position, track.id, track.title, track.artists, null, track.credits)
 }
 
 data class PlaylistViewerContent(

@@ -18,6 +18,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import com.soundscape.app.presentation.media.artistLinks
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -278,7 +279,8 @@ private fun WorkshopTracks(
                 edit { it.copy(tracks = it.tracks.filterNot { row -> row.id == track.id }) }
             }
             OrderedWorkshopRow(
-                track.id, index, title, subtitle,
+                track.id, index, title,
+                subtitle?.let { artistLinks(track.id, it, data?.credits.orEmpty(), data?.artists) },
                 orderedRowMotion(drag, order, index), handle, playback?.playing == track.id,
                 play = playback?.let { player -> { player.toggle(index) } },
                 remove = remove.takeIf { canEdit },

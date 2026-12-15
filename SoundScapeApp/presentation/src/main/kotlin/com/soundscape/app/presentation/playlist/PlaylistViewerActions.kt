@@ -18,6 +18,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import com.soundscape.app.presentation.media.artistLinks
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -224,7 +225,8 @@ private fun PlaylistTrackText(track: PlaylistOccurrence, modifier: Modifier) {
     Column(modifier.padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         val tint = if (external) colors.textMuted else colors.text
         Text(track.title, color = tint, style = SoundScapeTypography.labelLarge)
-        subtitle?.let { Text(it, color = colors.textMuted, style = SoundScapeTypography.bodySmall) }
+        subtitle?.let { Text(artistLinks(track.id, it, track.credits, track.artist),
+            color = colors.textMuted, style = SoundScapeTypography.bodySmall) }
     }
 }
 

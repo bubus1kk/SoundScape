@@ -4,6 +4,7 @@ import android.media.MediaRouter2
 import android.os.Build
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import com.soundscape.app.presentation.media.LocalOpenTrackArtists
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -22,8 +23,6 @@ import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.composable
 import com.soundscape.app.R
-import com.soundscape.app.core.domain.model.DomainResult
-import com.soundscape.app.core.domain.repository.SearchHit
 import com.soundscape.app.playback.FullPlayerActions
 import com.soundscape.app.playback.FullPlayerDetailsViewModel
 import com.soundscape.app.playback.FullPlayerScreen
@@ -47,10 +46,7 @@ internal fun NavGraphBuilder.installFullPlayer(
     composable(FULL_PLAYER_ROUTE) {
         FullPlayerRoute(playback, layout, offline, snackbar, close = { controller.popBackStack() },
             signIn = { controller.openProfileRoute(ProfileNavigation.SignIn) },
-            openPlaylist = { id -> controller.openFullPlayerPlaylist(id) },
-            openArtist = { hit ->
-                if (controller.currentDestination?.route == FULL_PLAYER_ROUTE) controller.openArtist(hit)
-            })
+            openPlaylist = { id -> controller.openFullPlayerPlaylist(id) })
     }
 }
 
@@ -64,7 +60,7 @@ private fun NavHostController.openFullPlayerPlaylist(id: UUID) {
 @Composable
 internal fun FullPlayerRoute(
     playback: PlaybackViewModel, layout: HomeLayout, offline: Flow<Boolean>?, snackbar: SnackbarHostState,
-    close: () -> Unit, signIn: () -> Unit, openPlaylist: (UUID) -> Unit, openArtist: (SearchHit) -> Unit,
+    close: () -> Unit, signIn: () -> Unit, openPlaylist: (UUID) -> Unit,
 ) {
     val state by playback.state.collectAsStateWithLifecycle()
     val options: FullPlayerDetailsViewModel = hiltViewModel()
@@ -85,7 +81,7 @@ internal fun FullPlayerRoute(
             { if (playback.currentPlaylistOrigin == shown) openPlaylist(shown.id) }
         }
         FullPlayerContent(FullPlayerUi(state, origin?.title ?: stringResource(R.string.full_player_queue_title),
-            outputName(), disconnected, cached), layout, playback, options, close, signIn, openSource, openArtist) {
+            outputName(), disconnected, cached), layout, playback, options, close, signIn, openSource) {
             snackbar.showSnackbar(error)
         }
     }
@@ -95,7 +91,7 @@ internal fun FullPlayerRoute(
 private fun FullPlayerContent(
     ui: FullPlayerUi, layout: HomeLayout, playback: PlaybackViewModel, options: FullPlayerDetailsViewModel,
     close: () -> Unit, signIn: () -> Unit, openSource: (() -> Unit)?,
-    openArtist: (SearchHit) -> Unit, onError: suspend () -> Unit,
+    onError: suspend () -> Unit,
 ) {
     val state = ui.state
     val context = LocalContext.current
@@ -117,23 +113,16 @@ private fun FullPlayerContent(
     if (queue) FullPlayerQueue(state, playback, { queue = false }, { queue = false; auth = true }, onError)
     if (more) {
         val occurrence = state.queue.current
-        val artist = if (occurrence != null && !ui.offline) {
-            val catalog: ArtistTracksViewModel = hiltViewModel()
-            key(occurrence.id) {
-                val hit by produceState<SearchHit?>(null, catalog, occurrence.trackId) {
-                    value = (catalog.primaryArtist(occurrence.trackId) as? DomainResult.Success)?.value
+        val open = LocalOpenTrackArtists.current
+        val artist: (() -> Unit)? = if (occurrence != null && open != null && !ui.offline) {
+            {
+                if (playback.state.value.queue.current?.id == occurrence.id) {
+                    more = false
+                    open(occurrence.trackId, state.tracks[occurrence.trackId]?.credits.orEmpty())
                 }
-                hit
             }
         } else null
-        FullPlayerTrackSheet(state, options, openArtist = artist?.let { hit ->
-            {
-                if (playback.state.value.queue.current?.id == occurrence?.id) {
-                    more = false
-                    openArtist(hit)
-                }
-            }
-        }) { more = false }
+        FullPlayerTrackSheet(state, options, openArtist = artist) { more = false }
     }
     if (auth) FullPlayerSignIn({ auth = false }, { auth = false; signIn() })
 }

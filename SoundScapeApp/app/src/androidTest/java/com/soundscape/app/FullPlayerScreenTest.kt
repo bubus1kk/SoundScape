@@ -7,6 +7,9 @@ import androidx.annotation.OptIn
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -16,7 +19,9 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSpec
 import androidx.test.core.app.ActivityScenario
+import androidx.test.espresso.Espresso.pressBack
 import androidx.test.platform.app.InstrumentationRegistry
+import com.soundscape.app.core.domain.model.ArtistCredit
 import com.soundscape.app.core.domain.model.PlaybackQueue
 import com.soundscape.app.core.domain.model.PlaybackSource
 import com.soundscape.app.core.domain.model.PlaybackStatus
@@ -65,7 +70,9 @@ class FullPlayerScreenTest {
                 try {
                     runBlocking { player.play(sources.mapIndexed { index, item ->
                         PlaybackTrack(item.trackId, if (index == 0) "Первый тестовый трек" else "Второй тестовый трек",
-                            "Локальная запись")
+                            if (index == 0) "Дуэт, Гость" else "Солист",
+                            if (index == 0) listOf(ArtistCredit(UUID(0, 7), "Дуэт"), ArtistCredit(UUID(0, 8), "Гость"))
+                            else listOf(ArtistCredit(UUID(0, 9), "Солист")))
                     }) }
                     exercise(player, sources)
                 } finally {
@@ -93,6 +100,10 @@ class FullPlayerScreenTest {
         }
         compose.waitUntil(5_000) { player.state.value.position > 20.seconds }
         capture("paused")
+        verifyArtistReturn(player, "full-player")
+        tap(R.string.playback_queue)
+        verifyArtistReturn(player, "queue")
+        tap(R.string.full_player_panel_close)
         tap(R.string.playback_next)
         compose.waitUntil(10_000) {
             player.state.value.queue.current?.trackId == sources[1].trackId &&
@@ -120,8 +131,31 @@ class FullPlayerScreenTest {
         assertEquals(PlaybackStatus.PLAYING, player.state.value.status)
         tap(R.string.playback_pause)
         compose.waitUntil(5_000) { player.state.value.status == PlaybackStatus.PAUSED }
+        verifyArtistReturn(player, "home-mini-player")
         compose.onNodeWithText("Первый тестовый трек").performClick()
         compose.onNodeWithContentDescription(context.getString(R.string.playback_play)).assertIsDisplayed()
+    }
+
+    private fun verifyArtistReturn(player: PlaybackCoordinator, source: String) {
+        val before = player.state.value
+        val label = hasText("Дуэт, Гость")
+        val target = if (source == "queue") label and !hasAnyAncestor(hasTestTag("full-player")) else label
+        compose.onNode(target, useUnmergedTree = true).performTouchInput {
+            click(Offset(width * 0.8f, center.y))
+        }
+        compose.onNodeWithTag("artist-page").assertIsDisplayed()
+        compose.onNodeWithText("Гость").assertIsDisplayed()
+        if (source == "full-player") capture("artist")
+        compose.awaitActivityFocus()
+        pressBack()
+        if (source == "queue") {
+            compose.onNodeWithText(context.getString(R.string.full_player_queue_now)).assertIsDisplayed()
+        } else {
+            compose.onNodeWithTag(source).assertIsDisplayed()
+        }
+        assertEquals(before.queue, player.state.value.queue)
+        assertEquals(before.position, player.state.value.position)
+        assertEquals(PlaybackStatus.PAUSED, player.state.value.status)
     }
 
     private fun tap(id: Int) = compose.onNodeWithContentDescription(context.getString(id)).performClick()

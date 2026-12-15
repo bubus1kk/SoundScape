@@ -22,6 +22,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import com.soundscape.app.presentation.media.artistLinks
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -87,7 +88,8 @@ private fun FullPlayerTrackDetails(state: PlaybackState, metadata: TrackMetadata
     val colors = SoundScapeTheme.colors
     val duration = state.duration?.inWholeMilliseconds?.takeIf { it > 0 } ?: metadata?.durationMs
     val artist = metadata?.artists?.takeIf(String::isNotBlank)
-    if (artist != null) Text(artist, color = colors.text, style = SoundScapeTypography.bodyMedium)
+    if (artist != null) Text(artistLinks(metadata.id, artist, metadata.credits),
+        color = colors.text, style = SoundScapeTypography.bodyMedium)
     if (duration != null && duration > 0) Text(
         stringResource(R.string.full_player_duration, PlayerPosition(duration, duration).elapsedLabel),
         color = colors.text, style = SoundScapeTypography.bodyMedium,
@@ -127,7 +129,7 @@ internal fun FullPlayerPanelTrack(
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(track?.title ?: stringResource(R.string.playback_track), color = colors.text,
                 style = SoundScapeTypography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            track?.artist?.let { Text(it, color = colors.textMuted,
+            track?.artist?.let { Text(artistLinks(track.id, it, track.credits), color = colors.textMuted,
                 style = SoundScapeTypography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
         actions()

@@ -25,6 +25,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import com.soundscape.app.presentation.media.artistLinks
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -119,8 +120,9 @@ private fun EditorPickerRow(track: EditorTrack, added: Boolean, add: () -> Unit)
         Column(Modifier.weight(1f)) {
             Text(track.title, color = colors.text, style = SoundScapeTypography.labelLarge)
             val suffix = if (added) stringResource(R.string.playlist_editor_found_added) else null
-            Text(listOfNotNull(track.artist, suffix).joinToString(" · "), color = colors.textMuted,
-                style = SoundScapeTypography.bodySmall)
+            val subtitle = listOfNotNull(track.artist, suffix).joinToString(" · ")
+            Text(artistLinks(track.id, subtitle, track.credits, track.artist),
+                color = colors.textMuted, style = SoundScapeTypography.bodySmall)
         }
         if (added) {
             Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {

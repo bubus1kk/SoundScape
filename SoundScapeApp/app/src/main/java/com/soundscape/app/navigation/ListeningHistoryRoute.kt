@@ -21,10 +21,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import com.soundscape.app.presentation.media.artistLinks
+import com.soundscape.app.presentation.media.LocalOpenTrackArtists
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -45,7 +46,6 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTheme
 import com.soundscape.app.core.domain.model.DomainResult
-import com.soundscape.app.core.domain.repository.SearchHit
 import com.soundscape.app.presentation.R
 import java.time.LocalDate
 import java.time.ZoneId
@@ -57,7 +57,7 @@ private const val HISTORY_PLACEHOLDER_ROWS = 6
 internal const val LISTENING_HISTORY_ROUTE = "settings/listening-history"
 
 @Composable
-internal fun ListeningHistoryRoute(openArtist: ((SearchHit) -> Unit)? = null, back: () -> Unit) {
+internal fun ListeningHistoryRoute(back: () -> Unit) {
     val model: ListeningHistoryViewModel = hiltViewModel()
     val account by model.account.collectAsStateWithLifecycle()
     val signIn by model.signIn.collectAsStateWithLifecycle()
@@ -85,17 +85,11 @@ internal fun ListeningHistoryRoute(openArtist: ((SearchHit) -> Unit)? = null, ba
             }
         }
         selected?.let { row ->
-            val artist = if (openArtist != null && !offline && state != null) {
-                val catalog: ArtistTracksViewModel = hiltViewModel()
-                key(row.track.id) {
-                    val hit by produceState<SearchHit?>(null, catalog, row.track.id) {
-                        value = (catalog.primaryArtist(row.track.id) as? DomainResult.Success)?.value
-                    }
-                    hit
-                }
+            val open = LocalOpenTrackArtists.current
+            val artist: (() -> Unit)? = if (open != null && !offline && state != null) {
+                { open(row.track.id, row.track.credits) }
             } else null
-            HistoryActionsSheet(row, { selected = null }, { model.play(scope, row, signIn) },
-                artist?.let { hit -> openArtist?.let { { it(hit) } } }) {
+            HistoryActionsSheet(row, { selected = null }, { model.play(scope, row, signIn) }, artist) {
                 model.delete(scope, row, signIn)
             }
         }
@@ -197,7 +191,8 @@ private fun HistoryEntry(row: HistoryRow, zone: ZoneId, actions: () -> Unit) {
                 Text(title, style = MaterialTheme.typography.labelLarge, color = colors.text,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 row.track.artist?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall, color = colors.textMuted,
+                    Text(artistLinks(row.track.id, it, row.track.credits),
+                        style = MaterialTheme.typography.bodySmall, color = colors.textMuted,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
