@@ -56,14 +56,19 @@ internal fun NavGraphBuilder.installWorkshopRoutes(
         val tabs = resultTabRequests?.let { requests ->
             remember(entry, requests) {
                 WorkshopResultTabs(requests) { route ->
-                    if (controller.currentBackStackEntry == entry) controller.goToTab(route)
+                    if (controller.currentBackStackEntry == entry) {
+                        controller.goToTab(route)
+                        if (route == AppDestination.Library.route && model.state.value.draft?.confirmed == true) {
+                            controller.currentBackStackEntry?.savedStateHandle?.set(PLAYLIST_EDITOR_RESULT, true)
+                        }
+                    }
                 }
             }
         }
         PlaylistResultScreen(state, model, disconnected, { controller.popBackStack() }, signIn, preview,
             openSaved = { id ->
                 if (controller.currentBackStackEntry == entry) {
-                    controller.navigate(playlistViewerRoute(id, AppDestination.Music.route)) { launchSingleTop = true }
+                    controller.openNested(playlistViewerRoute(id, AppDestination.Music.route))
                 }
             }, tabs = tabs)
     }

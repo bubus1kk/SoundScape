@@ -12,6 +12,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -44,6 +47,8 @@ import com.soundscape.app.core.domain.repository.*
 import com.soundscape.app.navigation.AppBottomBar
 import com.soundscape.app.navigation.AppDestination
 import com.soundscape.app.navigation.GENERATOR_ROUTE
+import com.soundscape.app.navigation.PLAYLIST_EDITOR_RESULT
+import com.soundscape.app.navigation.openNested
 import com.soundscape.app.navigation.installWorkshopRoutes
 import com.soundscape.app.presentation.generation.GenerationForm
 import com.soundscape.app.presentation.generation.GenerationMode
@@ -86,7 +91,17 @@ class PlaylistWorkshopTest {
                 Scaffold(bottomBar = {
                     AppBottomBar(AppDestination.Music.route) { tabRequests.tryEmit(it.route) }
                 }) { padding ->
-                    NavHost(controller, GENERATOR_ROUTE, Modifier.padding(padding)) {
+                    NavHost(controller, AppDestination.Music.route, Modifier.padding(padding)) {
+                        composable(AppDestination.Music.route) {
+                            androidx.compose.material3.Button({ controller.openNested(GENERATOR_ROUTE) }) {
+                                Text("Начать генерацию")
+                            }
+                        }
+                        composable(AppDestination.Library.route) {
+                            if (it.savedStateHandle.get<Boolean>(PLAYLIST_EDITOR_RESULT) == true) {
+                                Text("Обновить мои плейлисты")
+                            }
+                        }
                         installWorkshopRoutes(controller, null, modelFor = { model }, signIn = {},
                             previewFor = { state ->
                                 WorkshopPlayback(playing.value) { index ->
@@ -101,6 +116,7 @@ class PlaylistWorkshopTest {
                 }
             }
         }
+        compose.onNodeWithText("Начать генерацию").performClick()
         waitFor("Генератор плейлистов")
         screenshot("SS14-fixture")
         compose.onNodeWithText("Твой запрос *").performScrollTo().performTextReplacement("Ночная поездка")
@@ -126,7 +142,8 @@ class PlaylistWorkshopTest {
         compose.onNodeWithContentDescription("Удалить: Fantasia Blu (lofi house mix)").performScrollTo().performClick()
         compose.onNodeWithText("Добавить из каталога").performScrollTo().performClick()
         compose.onNodeWithText("Поиск по названию или исполнителю").performTextReplacement("Love me")
-        waitFor(fixture.extra.title)
+        closeSoftKeyboard()
+        waitFor(fixture.extra.title, scroll = true)
         compose.onNodeWithText(fixture.extra.title).performClick()
         compose.onNodeWithTag("workshop-lookup-done").performClick()
         compose.onNodeWithContentDescription("Назад").performClick()
@@ -162,6 +179,14 @@ class PlaylistWorkshopTest {
         val savedId = requireNotNull(model.state.value.draft).id
         compose.onNodeWithText("Открыть плейлист").performClick()
         waitFor("Сохранённый ID: $savedId")
+        compose.awaitActivityFocus()
+        pressBack()
+        waitFor("Плейлист сохранён")
+        compose.onNodeWithText("Моя медиатека").performClick()
+        waitFor("Обновить мои плейлисты")
+        compose.awaitActivityFocus()
+        pressBack()
+        waitFor("Начать генерацию")
         assertEquals(1, fixture.creates)
         compose.runOnIdle { store.clear() }
     }
@@ -516,6 +541,64 @@ class PlaylistWorkshopNavigationTest {
             waitFor("Генератор плейлистов")
             waitFor("Мелодии для прогулки")
             screenshot("SS14-app")
+        }
+    }
+
+    @Test fun tabSwitchKeepsGeneratorPromptUntilExplicitReopen() {
+        ActivityScenario.launch(MainActivity::class.java).use { activity ->
+            awaitHomeHistory()
+            val home = compose.onNodeWithTag("home-feed")
+            val create = hasText("Создать плейлист") or hasText("Создать с ИИ")
+            home.performScrollToNode(create)
+            compose.onNode(create).performClick()
+            waitFor("Генератор плейлистов")
+            compose.onNodeWithText("Твой запрос *").performScrollTo().performTextReplacement("Весенний вечер")
+            compose.awaitActivityFocus()
+            closeSoftKeyboard()
+            compose.onNodeWithText("Карта").performClick()
+            compose.onNodeWithText("Карта").assertIsSelected()
+            activity.recreate()
+            compose.onNodeWithText("Музыка").performClick()
+            compose.onNode(create).assertIsDisplayed().performClick()
+            waitFor("Генератор плейлистов")
+            compose.onNodeWithText("Весенний вечер").performScrollTo().assertIsDisplayed()
+        }
+    }
+
+    @Test fun musicAndMapSearchKeepSeparateQueriesAcrossTabSwitches() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val search = context.getString(PresentationR.string.home_search)
+        val mapSearch = context.getString(PresentationR.string.search_title)
+        val homeSearch = compose.onNode(hasText(search) or hasContentDescription(search))
+        ActivityScenario.launch(MainActivity::class.java).use { activity ->
+            awaitHomeHistory()
+            homeSearch.performClick()
+            compose.onNode(hasSetTextAction()).performTextReplacement("A")
+            compose.awaitActivityFocus()
+            closeSoftKeyboard()
+            compose.onNodeWithText("Карта").performClick()
+            compose.onNodeWithContentDescription(mapSearch).performClick()
+            compose.onNodeWithText("Карта").assertIsSelected()
+            // History is shared. Only the editable query belongs to this search entry.
+            compose.onNode(hasSetTextAction() and hasText("A")).assertDoesNotExist()
+            compose.onNode(hasSetTextAction()).performTextReplacement("B")
+            compose.awaitActivityFocus()
+            closeSoftKeyboard()
+            compose.onNodeWithText("Музыка").performClick()
+            compose.onNodeWithTag("home-feed").assertExists()
+            activity.recreate()
+            homeSearch.performClick()
+            compose.onNodeWithText("Музыка").assertIsSelected()
+            compose.onNode(hasSetTextAction() and hasText("A")).assertIsDisplayed()
+            compose.onNodeWithText("Карта").performClick()
+            compose.onNodeWithContentDescription(mapSearch).performClick()
+            compose.onNode(hasSetTextAction() and hasText("B")).assertIsDisplayed()
+            compose.awaitActivityFocus()
+            pressBack()
+            compose.onNodeWithText("Карта").assertIsSelected()
+            compose.onNodeWithText("Музыка").performClick()
+            compose.onNodeWithTag("home-feed").assertExists()
+            screenshot("SS01-tabs")
         }
     }
 

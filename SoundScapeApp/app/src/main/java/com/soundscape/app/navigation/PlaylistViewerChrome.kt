@@ -94,7 +94,7 @@ internal fun PlaylistChrome(
         Column(Modifier.weight(1f)) {
             if (!portrait) PlaylistWideHeader(
                 title = if (layout == HomeLayout.Landscape) stringResource(R.string.playlist_viewer_title) else "",
-                search = { controller.navigate("search/${origin.route}") { launchSingleTop = true } },
+                search = { controller.openNested("search/${origin.route}") },
                 profile = { controller.openProfileRoute(ProfileNavigation.Own) },
             )
             Box(Modifier.weight(1f)) { content() }

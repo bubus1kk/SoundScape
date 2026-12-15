@@ -111,7 +111,7 @@ private fun MapRoute(
         MapRouteChrome(controller, layout, playback, snackbar) {
             Box {
             MapScreen(mapTilerKey, model, isOffline,
-                onSearch = { controller.navigate("search/map") { launchSingleTop = true } },
+                onSearch = { controller.openNested("search/map") },
                 onProfile = { controller.openProfileRoute(ProfileNavigation.Own) },
                 placeId = placeId,
                 requireMusicPlaylist = musicOnly,
@@ -132,7 +132,7 @@ private fun MapRoute(
                 },
                 onSignIn = { controller.openProfileRoute(ProfileNavigation.SignIn) },
                 permissionDialogVisible = dialog,
-                openPlaylist = { controller.navigate(playlistViewerRoute(it, AppDestination.Map.route)) },
+                openPlaylist = { controller.openNested(playlistViewerRoute(it, AppDestination.Map.route)) },
                 openCoordinatePicker = { controller.openCoordinatePicker() },
                 editPin = { controller.navigate(pinEditorRoute(it, editing = true)) { launchSingleTop = true } },
                 pinRefresh = pinRefresh,

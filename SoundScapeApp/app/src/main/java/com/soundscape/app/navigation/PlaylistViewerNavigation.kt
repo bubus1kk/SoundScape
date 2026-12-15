@@ -62,8 +62,7 @@ internal fun NavGraphBuilder.installPlaylistViewer(
         navArgument("origin") { type = NavType.StringType; defaultValue = AppDestination.Music.route },
         navArgument("shareRequestId") { type = NavType.StringType; nullable = true; defaultValue = null },
     )) { entry ->
-        val origin = AppDestination.entries.firstOrNull { it.route == entry.arguments?.getString("origin") }
-            ?: AppDestination.Music
+        val origin = activeTab(entry.destination.route, entry.arguments?.getString("origin"))
         PlaylistDestination(controller, layout, origin, playback, offline, imageLoader, snackbar)
     }
 }

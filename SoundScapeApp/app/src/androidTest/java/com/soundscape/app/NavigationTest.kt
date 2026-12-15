@@ -221,6 +221,51 @@ class NavigationTest {
         return restoration
     }
 
+    @Test fun musicTabLeavesCityAndProfileAtHomeEvenAfterRecreation() {
+        val restoration = setContent()
+        compose.awaitActivityFocus()
+        compose.runOnIdle { requireNotNull(dispatch)(HomeAction.City(UUID.randomUUID(), UUID.randomUUID())) }
+        compose.onNodeWithText(text(PresentationR.string.nav_map)).assertIsSelected()
+        compose.onNodeWithContentDescription(text(PresentationR.string.map_open_profile)).performClick()
+        compose.onNodeWithText(text(PresentationR.string.profile_mine)).assertIsDisplayed()
+        restoration.emulateSavedInstanceStateRestore()
+        repeat(3) { compose.onNodeWithText(text(PresentationR.string.nav_music)).performClick() }
+        compose.onNodeWithTag("home-feed").assertExists()
+        compose.onNodeWithText(text(PresentationR.string.nav_music)).assertIsSelected()
+    }
+
+    @Test fun backFromProfileReturnsToMapThenMusicSelectsHome() {
+        setContent()
+        compose.awaitActivityFocus()
+        compose.runOnIdle { requireNotNull(dispatch)(HomeAction.City(UUID.randomUUID(), null)) }
+        compose.onNodeWithContentDescription(text(PresentationR.string.map_open_profile)).performClick()
+        compose.onNodeWithText(text(PresentationR.string.profile_mine)).assertIsDisplayed()
+        compose.awaitActivityFocus()
+        pressBack()
+        compose.onNodeWithText(text(PresentationR.string.nav_map)).assertIsSelected()
+        compose.onNodeWithText(text(PresentationR.string.nav_music)).performClick()
+        compose.onNodeWithTag("home-feed").assertExists()
+    }
+
+    @Test fun profileMapMusicAndRepeatedTabTapsNeverReplayNestedRoutes() {
+        setContent()
+        compose.awaitActivityFocus()
+        compose.runOnIdle { requireNotNull(dispatch)(HomeAction.Profile) }
+        compose.onNodeWithText(text(PresentationR.string.profile_mine)).assertIsDisplayed()
+        repeat(3) { compose.onNodeWithText(text(PresentationR.string.nav_map)).performClick() }
+        compose.onNodeWithText(text(PresentationR.string.nav_map)).assertIsSelected()
+        compose.onNodeWithText(text(PresentationR.string.nav_music)).performClick()
+        compose.onNodeWithTag("home-feed").assertExists()
+        compose.onNodeWithText(text(PresentationR.string.nav_map)).performClick()
+        compose.onNodeWithContentDescription(text(PresentationR.string.map_open_profile)).performClick()
+        compose.awaitActivityFocus()
+        pressBack()
+        compose.onNodeWithText(text(PresentationR.string.nav_map)).assertIsSelected()
+        compose.awaitActivityFocus()
+        pressBack()
+        compose.onNodeWithTag("home-feed").assertExists()
+    }
+
     @Test fun tabsRestoreHomeAndBackReturnsToMusicAfterStateRestoration() {
         val restoration = setContent()
         compose.onNodeWithTag("home-feed").performScrollToNode(hasText("Свой плейлист с ИИ"))

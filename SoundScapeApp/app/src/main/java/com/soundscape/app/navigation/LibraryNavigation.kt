@@ -74,14 +74,14 @@ internal fun LibraryDestination(
     SyncLibraryFavorite(model, state)
     val actions = LibraryActions(
         profile = { controller.openProfileRoute(ProfileNavigation.Own) },
-        search = { controller.navigate("search/library") { launchSingleTop = true } },
+        search = { controller.openNested("search/library") },
         signIn = signInAction,
         retry = { owner?.let(model::refresh) },
         loadMore = { source -> owner?.let { model.loadMore(it, source) } },
         play = { item -> if (owner != null && model.owns(owner)) play(item) },
         openSaved = { item ->
             if (owner != null && model.owns(owner)) {
-                controller.navigate(playlistViewerRoute(item.id, AppDestination.Library.route))
+                controller.openNested(playlistViewerRoute(item.id, AppDestination.Library.route))
             }
         },
         mutate = { item, mutation -> if (owner != null && !disconnected) model.mutate(owner, item, mutation) },

@@ -56,12 +56,7 @@ internal fun DefaultBottomChrome(
             )
         }
         if (showsBottomBar(route, generatorChrome)) {
-            val selected = when (route) {
-                MAP_PLACE_ROUTE -> AppDestination.Map.route
-                SEARCH_ROUTE -> entry?.arguments?.getString("origin")
-                GENERATOR_ROUTE, GENERATION_RESULT_ROUTE, LISTENING_HISTORY_ROUTE -> AppDestination.Music.route
-                else -> if (route?.startsWith("profile") == true) AppDestination.Library.route else route
-            }
+            val selected = activeTab(route).route
             AppBottomBar(selected, personalProfile = route == ProfileNavigation.Own) { destination ->
                 if (controller.currentDestination?.route == GENERATION_RESULT_ROUTE) resultTab(destination.route)
                 else controller.goToTab(destination.route)

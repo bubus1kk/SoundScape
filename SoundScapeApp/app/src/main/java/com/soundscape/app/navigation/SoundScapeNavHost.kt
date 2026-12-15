@@ -33,7 +33,6 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -42,8 +41,6 @@ import androidx.navigation.compose.rememberNavController
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import androidx.compose.ui.layout.ContentScale
-import androidx.navigation.NavType
-import androidx.navigation.navArgument
 import com.soundscape.app.core.domain.model.MediaImageRequest
 import com.soundscape.app.core.domain.model.MediaObjectType
 import com.soundscape.app.core.domain.model.PlaybackTrack
@@ -74,8 +71,6 @@ import java.util.UUID
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
-
-internal const val SEARCH_ROUTE = "search/{origin}"
 
 @Composable
 internal fun SoundScapeNavHost(
@@ -150,9 +145,9 @@ internal fun SoundScapeNavHost(
                     LibraryDestination(controller, libraryEntry, layout, playback, snackbar, offline,
                         imageLoader, libraryContent)
                 }
-                composable(SEARCH_ROUTE, arguments = listOf(navArgument("origin") { type = NavType.StringType })) {
-                    SearchRoute(controller, imageLoader, offline, playback,
-                        origin = it.arguments?.getString("origin") ?: AppDestination.Music.route)
+                // Saved navigation entries are indexed by destination ID, not by arguments.
+                searchOrigins.forEach { (route, origin) ->
+                    composable(route) { SearchRoute(controller, imageLoader, offline, playback, origin.route) }
                 }
                 installPlaylistScreens(controller, layout, playback, offline, imageLoader, snackbar)
                 installFullPlayer(controller, playback, layout, offline, snackbar)
@@ -187,14 +182,6 @@ private fun NavigateFromNotification(
     }
 }
 
-internal fun NavHostController.goToTab(route: String) {
-    navigate(route) {
-        popUpTo(graph.findStartDestination().id) { saveState = true }
-        launchSingleTop = true
-        restoreState = true
-    }
-}
-
 @Composable
 private fun SearchRoute(
     controller: NavHostController, imageLoader: ImageLoader?, offline: Flow<Boolean>?, playback: PlaybackViewModel?,
@@ -209,8 +196,8 @@ private fun SearchRoute(
         { hit ->
             when (hit.category) {
                 SearchCategory.USER -> controller.openProfileRoute(ProfileNavigation.public(hit.id))
-                SearchCategory.PLACE -> controller.navigate("map/place/${hit.id}") { launchSingleTop = true }
-                SearchCategory.PLAYLIST -> controller.navigate(playlistViewerRoute(hit.id, origin))
+                SearchCategory.PLACE -> controller.openNested("map/place/${hit.id}")
+                SearchCategory.PLAYLIST -> controller.openNested(playlistViewerRoute(hit.id, origin))
                 SearchCategory.ARTIST -> controller.openArtist(hit)
                 else -> Unit
             }
@@ -321,7 +308,7 @@ private fun HomeDestination(
             if (layout != HomeLayout.Portrait) HomeNavigationRail(layout) { controller.goToTab(it.route) }
             Column(Modifier.weight(1f)) {
                 Box(Modifier.weight(1f)) {
-                    homeContent { action -> controller.navigate(homeActionRoute(action)) { launchSingleTop = true } }
+                    homeContent { action -> controller.openNested(homeActionRoute(action)) }
                 }
                 if (playback != null) HomePlaybackBar(playback, layout,
                     signIn = { controller.openProfileRoute(ProfileNavigation.SignIn) },

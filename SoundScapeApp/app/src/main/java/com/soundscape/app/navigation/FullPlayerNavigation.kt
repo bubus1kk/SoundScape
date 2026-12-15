@@ -57,13 +57,7 @@ internal fun NavGraphBuilder.installFullPlayer(
 private fun NavHostController.openFullPlayerPlaylist(id: UUID) {
     if (currentDestination?.route != FULL_PLAYER_ROUTE) return
     val previous = previousBackStackEntry
-    val tab = previous?.arguments?.getString("origin")?.takeIf { value ->
-        AppDestination.entries.any { it.route == value }
-    } ?: when (previous?.destination?.route) {
-        MAP_PLACE_ROUTE, AppDestination.Map.route -> AppDestination.Map.route
-        AppDestination.Library.route -> AppDestination.Library.route
-        else -> AppDestination.Music.route
-    }
+    val tab = activeTab(previous?.destination?.route, previous?.arguments?.getString("origin")).route
     navigate(playlistViewerRoute(id, tab)) { launchSingleTop = true }
 }
 

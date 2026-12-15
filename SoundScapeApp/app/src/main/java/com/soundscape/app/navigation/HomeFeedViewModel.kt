@@ -23,7 +23,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
@@ -47,24 +46,23 @@ internal class HomeFeedViewModel @Inject constructor(
     private var refresh: Job? = null
 
     val recent = combine(account, identity, ::Pair).flatMapLatest { owner ->
-        flow {
-            emit(owner to null)
-            combine(history.recentTracks(owner.first.localScope(), HOME_RECENT_COUNT),
-                connectivity.observeOffline(), ::Pair)
-                .transformLatest { (result, offline) ->
-                    val recordings = when (result) {
-                        is DomainResult.Success -> {
-                            val tracks = metadata.read(result.value, offline)
-                            DomainResult.Success(result.value.map { id ->
-                                val details = tracks.getValue(id)
-                                HomeRecording(id, details.cached, details.playback.title, details.playback.artist)
-                            })
-                        }
-                        is DomainResult.Failure -> result
+        // On tab return keep the last same-owner shelf until refresh. A temporary empty
+        // emission collapses the lazy list to its error row and destroys the saved offset.
+        combine(history.recentTracks(owner.first.localScope(), HOME_RECENT_COUNT),
+            connectivity.observeOffline(), ::Pair)
+            .transformLatest { (result, offline) ->
+                val recordings = when (result) {
+                    is DomainResult.Success -> {
+                        val tracks = metadata.read(result.value, offline)
+                        DomainResult.Success(result.value.map { id ->
+                            val details = tracks.getValue(id)
+                            HomeRecording(id, details.cached, details.playback.title, details.playback.artist)
+                        })
                     }
-                    if (owns(owner)) emit(owner to recordings)
-                }.collect { emit(it) }
-        }
+                    is DomainResult.Failure -> result
+                }
+                if (owns(owner)) emit(owner to recordings)
+            }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(), null)
 
     init { retry() }
