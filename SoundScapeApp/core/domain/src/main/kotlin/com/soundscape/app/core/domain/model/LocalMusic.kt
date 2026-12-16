@@ -29,7 +29,7 @@ class AuthorizedDownload private constructor(val source: PlaybackSource.InApp) {
         /** Evaluates the independent grant and the lifetime of the download source. */
         fun from(source: PlaybackSource.InApp, now: Instant): DomainResult<AuthorizedDownload> = when {
             !source.downloadAllowed -> DomainResult.Failure(DomainError.Forbidden)
-            source.isExpired(now) -> DomainResult.Failure(DomainError.PlaybackSourceExpired(source.trackId))
+            source.isDownloadExpired(now) -> DomainResult.Failure(DomainError.PlaybackSourceExpired(source.trackId))
             else -> DomainResult.Success(AuthorizedDownload(source))
         }
     }

@@ -1,7 +1,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = public, extensions, pg_catalog;
-SELECT plan(13);
+SELECT plan(16);
 
 CREATE TEMP TABLE audius_test_batch ON COMMIT DROP AS
 SELECT '[
@@ -45,8 +45,22 @@ SELECT ok(NOT EXISTS (
   WHERE s.can_cache OR s.can_download
 ), 'Neither source permits caching or downloads');
 
+UPDATE public.track_sources SET can_cache = true
+WHERE provider_track_id = 'SoundScapeTestUno';
+SELECT public.edge_mark_streamable(id, provider_track_id, true)
+FROM audius_test_ids WHERE provider_track_id = 'SoundScapeTestUno';
+SELECT ok((SELECT can_cache AND NOT can_download FROM public.track_sources
+  WHERE provider_track_id = 'SoundScapeTestUno'), 'Stream verification preserves independent cache approval');
+UPDATE public.track_sources SET can_download = true
+WHERE provider_track_id = 'SoundScapeTestUno';
+SELECT public.edge_mark_streamable(id, provider_track_id, true)
+FROM audius_test_ids WHERE provider_track_id = 'SoundScapeTestUno';
+SELECT ok((SELECT can_cache AND can_download FROM public.track_sources
+  WHERE provider_track_id = 'SoundScapeTestUno'), 'Stream verification preserves reviewed file rights');
 SELECT public.edge_mark_streamable(id, provider_track_id, null)
 FROM audius_test_ids WHERE provider_track_id = 'SoundScapeTestUno';
+SELECT ok((SELECT NOT can_cache AND NOT can_download FROM public.track_sources
+  WHERE provider_track_id = 'SoundScapeTestUno'), 'Withdrawal revokes both rights');
 SELECT is((SELECT count(*)
   FROM public.edge_search_catalog('Audius pgTAP Artist', '{}', '{}', false, '{}', 0, 10) result
   JOIN audius_test_ids ids USING (id)

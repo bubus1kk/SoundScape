@@ -44,4 +44,10 @@
     <string name="ss30_partial">Файл сохранён не полностью</string>
     <string name="ss30_partial_detail">Частичный кеш нельзя воспроизвести без сети.</string>
     <string name="ss30_partial_row">Частичный кеш — не офлайн</string>
+    <plurals name="ss30_tracks">
+        <item quantity="one">%d трек</item>
+        <item quantity="few">%d трека</item>
+        <item quantity="many">%d треков</item>
+        <item quantity="other">%d треков</item>
+    </plurals>
 </resources>

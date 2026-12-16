@@ -69,6 +69,7 @@ data class PlaylistViewerActions(
     val like: () -> Unit,
     val copy: () -> Unit,
     val edit: (() -> Unit)? = null,
+    val download: (@Composable (UUID) -> Unit)? = null,
 )
 
 @Composable

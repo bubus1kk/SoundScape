@@ -38,6 +38,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
@@ -96,7 +97,7 @@ internal fun AudioStorageScreen(
                     Spacer(Modifier.height(4.dp))
                     StorageHeading(R.string.ss30_cache_title)
                     Spacer(Modifier.height(17.dp))
-                    CacheMetrics(bytes, limit, state.currentPartial && bytes > 0)
+                    CacheMetrics(bytes, limit, state.reading.tracks)
                     Spacer(Modifier.height(17.dp))
                     StorageHeading(R.string.ss30_limit)
                     Spacer(Modifier.height(8.dp))
@@ -143,7 +144,7 @@ private fun StorageHeader(back: () -> Unit) {
 }
 
 @Composable
-private fun CacheMetrics(bytes: Long, limit: AudioCacheLimit, currentPartial: Boolean) {
+private fun CacheMetrics(bytes: Long, limit: AudioCacheLimit, tracks: Int) {
     val colors = SoundScapeTheme.colors
     val fraction = (bytes.toDouble() / limit.bytes).toFloat().coerceIn(0f, 1f)
     Column(
@@ -176,13 +177,11 @@ private fun CacheMetrics(bytes: Long, limit: AudioCacheLimit, currentPartial: Bo
         ) {
             StorageIcon(PresentationR.drawable.ic_music, 19, colors.primary)
             StorageText(
-                stringResource(if (currentPartial) R.string.ss30_partial_row else R.string.ss30_offline_available),
+                stringResource(R.string.ss30_offline_available),
                 Modifier.weight(1f), size = 12,
                 weight = FontWeight.Medium,
             )
-            if (bytes == 0L) {
-                StorageText(stringResource(R.string.ss30_zero_tracks), size = 12, emphasized = true)
-            }
+            StorageText(pluralStringResource(R.plurals.ss30_tracks, tracks, tracks), size = 12, emphasized = true)
         }
         Spacer(Modifier.height(26.dp))
         StorageText(stringResource(R.string.ss30_offline_policy))

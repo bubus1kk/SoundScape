@@ -247,6 +247,7 @@ private fun PlaylistTrackMenu(
         PlaylistMenuItem(heartIcon(favorite), favoriteLabel, controls.canToggle(favorite), close) {
             actions.favorite(track)
         }
+        if (queueable && controls.socialOnline) actions.download?.invoke(track.id)
     }
 }
 

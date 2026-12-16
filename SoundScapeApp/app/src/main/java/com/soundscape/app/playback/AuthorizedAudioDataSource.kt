@@ -2,7 +2,9 @@ package com.soundscape.app.playback
 
 import android.net.Uri
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSink
 import androidx.media3.datasource.DataSource
+import java.io.IOException
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.TransferListener
 
@@ -43,6 +45,29 @@ internal class AuthorizedAudioDataSource(
             val unpin = release
             release = null
             unpin?.invoke()
+        }
+    }
+}
+
+/** A failed cache write must never stop delivery of already received samples to the renderer. */
+@UnstableApi
+internal class OptionalCacheSink(private val sink: DataSink) : DataSink {
+    private var failed = false
+
+    override fun open(dataSpec: DataSpec) = attempt { sink.open(dataSpec) }
+
+    override fun write(buffer: ByteArray, offset: Int, length: Int) =
+        attempt { sink.write(buffer, offset, length) }
+
+    override fun close() = attempt { sink.close() }
+
+    private inline fun attempt(operation: () -> Unit) {
+        if (failed) return
+        try {
+            operation()
+        } catch (_: IOException) {
+            failed = true
+            runCatching { sink.close() }
         }
     }
 }

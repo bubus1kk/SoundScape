@@ -7,4 +7,7 @@ import java.util.UUID
 interface PlaybackSourceResolver {
     /** Returns the current source and its playback information for the identified track. */
     suspend fun resolve(trackId: UUID): DomainResult<PlaybackSource>
+
+    /** Requests a fresh, independent file grant only after explicit user action. */
+    suspend fun resolveDownload(trackId: UUID): DomainResult<PlaybackSource> = resolve(trackId)
 }

@@ -33,6 +33,7 @@ import com.soundscape.app.core.domain.model.Visibility
 import com.soundscape.app.playback.HomeFavorite
 import com.soundscape.app.playback.HomeFavoriteKey
 import com.soundscape.app.playback.HomeFavoriteViewModel
+import com.soundscape.app.playback.FullPlayerMenuRow
 import com.soundscape.app.playback.PlaybackViewModel
 import com.soundscape.app.presentation.R
 import com.soundscape.app.presentation.home.HomeLayout
@@ -212,6 +213,12 @@ private fun playlistActions(
         play = { access.content?.let { player.play(it, allowed = allowed) } },
         shuffle = { access.content?.let { player.play(it, shuffle = true, allowed = allowed) } },
         track = playTrack, external = playTrack,
+        download = { id ->
+            AudioDownloadControl(id) { start ->
+                FullPlayerMenuRow(com.soundscape.app.presentation.R.drawable.ic_ss05_download,
+                    com.soundscape.app.R.string.full_player_download) { if (allowed()) start() }
+            }
+        },
         next = { player.enqueue(it, next = true, allowed = allowed) },
         append = { player.enqueue(it, next = false, allowed = allowed) },
         favorite = { signedIn { favorite(it.id) } },

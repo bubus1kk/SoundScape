@@ -10,6 +10,7 @@ import retrofit2.http.Tag
 @Serializable
 data class ResolveTrackRequestDto(
     val trackId: String,
+    val download: Boolean = false,
 )
 
 @Serializable
@@ -23,6 +24,9 @@ data class ResolvedSourceDto(
     val streamUrl: String? = null,
     val streamExpiresAt: String? = null,
     val externalUrl: String? = null,
+    val downloadUrl: String? = null,
+    val downloadExpiresAt: String? = null,
+    val cacheVariant: String? = null,
 )
 
 interface ResolveTrackApi {

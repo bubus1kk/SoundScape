@@ -34,6 +34,7 @@ import com.soundscape.app.core.data.RemoteCall
 import com.soundscape.app.core.data.RemotePlaybackSourceResolver
 import com.soundscape.app.core.domain.model.DomainResult
 import com.soundscape.app.core.domain.model.AuthorizedDownload
+import com.soundscape.app.core.domain.model.PlaybackTrack
 import com.soundscape.app.core.domain.model.PlaybackQueue
 import com.soundscape.app.core.domain.model.PlaybackSource
 import com.soundscape.app.core.domain.model.LocalAccountScope
@@ -254,11 +255,14 @@ class AudiusPlaybackTest {
     @Test
     @OptIn(UnstableApi::class)
     fun authorizedCompleteAudioDecodesAfterTheOriginalFileIsRemoved() {
+        val profile = (test.targetContext.applicationContext as SoundScapeApplication).profile
+        runBlocking { profile.restore() }
+        val owner = profile.accountId.value
         val cache = audioFixture().audioCache()
         val file = File.createTempFile("allowed-audio-", ".wav", test.targetContext.cacheDir)
+        val source = PlaybackSource.InApp(UUID.randomUUID(), file.toURI(), cacheAllowed = true, provider = "fixture")
         try {
             writePcmFixture(file)
-            val source = PlaybackSource.InApp(UUID.randomUUID(), file.toURI(), cacheAllowed = true, provider = "fixture")
             val spec = DataSpec.Builder().setUri(android.net.Uri.fromFile(file)).build()
             val factory = cache.factory()
             fillAudio(factory.createDataSource(), spec)
@@ -266,11 +270,11 @@ class AudiusPlaybackTest {
             val keyed = spec.buildUpon().setKey(checkNotNull(cache.key(source))).build()
             fillAudio(factory.createDataSource(), keyed.buildUpon().setLength(128).build())
             assertFalse(runBlocking { cache.read(source.trackId)?.complete == true })
-            assertEquals(null, runBlocking { cache.offlineSource(source.trackId, null) })
+            assertEquals(null, runBlocking { cache.offlineSource(source.trackId, owner) })
             fillAudio(factory.createDataSource(), keyed)
             assertTrue(runBlocking { cache.read(source.trackId)?.complete == true })
             assertTrue(file.delete())
-            val cached = checkNotNull(runBlocking { cache.offlineSource(source.trackId, null) })
+            val cached = checkNotNull(runBlocking { cache.offlineSource(source.trackId, owner) })
             withPlaybackActivity { _, fixture ->
                 val controller = fixture.connect()
                 waitFor("playback activity has focus") { fixture.activity.hasWindowFocus() }
@@ -280,10 +284,10 @@ class AudiusPlaybackTest {
                     "playback=${playback.state.value.status}, issue=${playback.state.value.issue}"
                 }) { controller.isPlaying && controller.currentPosition > 500 }
             }
-            runBlocking { cache.reviewSource(source.copy(cacheAllowed = false), null) }
-            assertEquals(null, runBlocking { cache.offlineSource(source.trackId, null) })
         } finally {
             file.delete()
+            runBlocking { cache.reviewSource(source.copy(cacheAllowed = false), owner) }
+            assertEquals(null, runBlocking { cache.offlineSource(source.trackId, owner) })
         }
     }
 
@@ -296,7 +300,7 @@ class AudiusPlaybackTest {
             val frame = ByteArray(417).apply {
                 byteArrayOf(0xff.toByte(), 0xfb.toByte(), 0x90.toByte(), 0xc4.toByte()).copyInto(this)
             }
-            file.outputStream().use { output -> repeat(80) { output.write(frame) } }
+            file.outputStream().use { output -> repeat(320) { output.write(frame) } }
             val source = PlaybackSource.InApp(UUID.randomUUID(), file.toURI(),
                 downloadAllowed = true, downloadUri = file.toURI())
             val time = Instant.now()
@@ -309,6 +313,29 @@ class AudiusPlaybackTest {
                 assertTrue(runBlocking { audioFixture().audioCache().clear() } is DomainResult.Success)
                 val content = test.targetContext.contentResolver
                 assertEquals("audio/mpeg", content.getType(completed.uri))
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val path = MediaStore.MediaColumns.RELATIVE_PATH
+                    content.query(completed.uri, arrayOf(path), null, null, null)!!.use {
+                        assertTrue(it.moveToFirst())
+                        assertEquals("Download/SoundScape/", it.getString(0))
+                    }
+                }
+                if (args.getString("externalMp3") == "true") {
+                    test.targetContext.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW)
+                        .setDataAndType(completed.uri, "audio/mpeg")
+                        .setPackage(args.getString("externalPlayerPackage"))
+                        .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                            android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                    val deadline = SystemClock.elapsedRealtime() + 8_000
+                    var active = false
+                    while (!active && SystemClock.elapsedRealtime() < deadline) {
+                        active = shell("dumpsys audio").lineSequence().any {
+                            "state:started" in it && "USAGE_MEDIA" in it
+                        }
+                        SystemClock.sleep(100)
+                    }
+                    assertTrue("External preview started playback", active)
+                }
                 content.openInputStream(completed.uri)!!.use { assertEquals(file.readBytes().size, it.readBytes().size) }
             } finally {
                 test.targetContext.contentResolver.delete(completed.uri, null, null)
@@ -405,16 +432,24 @@ class AudiusPlaybackTest {
         val phase = InstrumentationRegistry.getArguments().getString("offlineAudioPhase")
         assumeTrue(phase == "save" || phase == "restore")
         val id = UUID.fromString("caa98f2d-36c0-4f69-b43e-b7aaefdabb30")
+        val profile = (test.targetContext.applicationContext as SoundScapeApplication).profile
+        runBlocking { profile.restore() }
+        val owner = profile.accountId.value
         val cache = audioFixture().audioCache()
         val file = File(test.targetContext.cacheDir, "offline-audio-process.wav")
         val source = PlaybackSource.InApp(id, file.toURI(), cacheAllowed = true, provider = "fixture")
         if (phase == "save") {
             try {
-                runBlocking { cache.reviewSource(source.copy(cacheAllowed = false), null) }
+                runBlocking { cache.reviewSource(source.copy(cacheAllowed = false), owner) }
                 writePcmFixture(file)
-                val spec = DataSpec.Builder().setUri(android.net.Uri.fromFile(file))
-                    .setKey(checkNotNull(cache.key(source))).build()
-                fillAudio(cache.factory().createDataSource(), spec)
+                withPlaybackActivity { _, fixture ->
+                    val controller = fixture.connect()
+                    runBlocking { fixture.activity.playbackCoordinator.play(source) }
+                    waitFor("normal playback populates complete cache") {
+                        controller.isPlaying && controller.currentPosition > 500 &&
+                            runBlocking { cache.read(id)?.complete == true }
+                    }
+                }
                 assertTrue(runBlocking { cache.read(id)?.complete == true })
             } finally {
                 file.delete()
@@ -422,16 +457,21 @@ class AudiusPlaybackTest {
         } else {
             try {
                 assertFalse(file.exists())
-                val cached = checkNotNull(runBlocking { cache.offlineSource(id, null) })
+                checkNotNull(runBlocking { cache.offlineSource(id, owner) })
                 withPlaybackActivity { _, fixture ->
                     val controller = fixture.connect()
-                    runBlocking { fixture.activity.playbackCoordinator.play(cached) }
+                    runBlocking { fixture.activity.playbackCoordinator.play(listOf(PlaybackTrack(id)), 0) }
                     waitFor("cache-only rendering after force-stop") {
                         controller.isPlaying && controller.currentPosition > 500
                     }
+                    assertTrue(runBlocking { cache.clear() } is DomainResult.Success)
+                    waitFor("clearing the cache does not interrupt the active track") {
+                        controller.isPlaying && controller.currentPosition > 1_500
+                    }
+                    assertEquals(null, runBlocking { cache.offlineSource(id, owner) })
                 }
             } finally {
-                runBlocking { cache.reviewSource(source.copy(cacheAllowed = false), null) }
+                runBlocking { cache.reviewSource(source.copy(cacheAllowed = false), owner) }
             }
         }
     }

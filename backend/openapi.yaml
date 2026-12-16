@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: SoundScape — серверные HTTP-контракты
-  version: 1.7.1
+  version: 1.8.0
   description: |
     Контракт HTTP API SoundScape (Supabase/PostgreSQL/PostGIS/Auth/Storage/Edge). Спецификация включает локальные изменения BE-02. Доступность каждой операции в облаке зависит от применённых миграций и развёрнутых функций.
 
@@ -705,7 +705,14 @@ paths:
       tags: [Catalog]
       summary: Получить актуальный допустимый аудиоисточник
       operationId: resolveTrack
-      description: Проверяет текущие метаданные Audius, ограничения доступа и начальные байты официального аудиопотока. Возвращает временный URL для Media3 либо точную внешнюю ссылку для доступной страницы композиции. Кэширование и скачивание отключены для Audius.
+      description: |
+        Проверяет текущие метаданные Audius, ограничения доступа и начальные байты официального потока.
+        Для IN_APP разрешения на кеш и на скачивание устанавливаются отдельно для каждой записи.
+        По умолчанию оба закрыты. Обычный запрос не обращается к методу скачивания провайдера.
+        По явной команде пользователя download=true запрашивает отдельный MP3, если есть разрешение
+        на скачивание и автор открыл публичный доступ к файлу без дополнительных условий.
+        Успешный ответ может содержать только поток или внешнюю ссылку. Отсутствие downloadUrl
+        исключает экспорт, в том числе из кеша. Временные ссылки нельзя записывать в логи или сохранять.
       security: [{PublishableKey: []}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ResolveTrackRequest'}}}}
       responses:
@@ -1342,10 +1349,29 @@ components:
         streamUrl: {type: string, format: uri, nullable: true}
         streamExpiresAt: {type: string, format: date-time, nullable: true}
         externalUrl: {type: string, format: uri, nullable: true}
-        cacheAllowed: {type: boolean}
-        downloadAllowed: {type: boolean}
+        cacheAllowed:
+          type: boolean
+          description: Разрешает автоматический кеш потока. Офлайн доступна только полная запись до отзыва или вытеснения.
+        cacheVariant:
+          type: string
+          description: Идентификатор записи провайдера для разделения фрагментов в кеше. Выдаётся при разрешённом кеше Audius.
+        downloadAllowed:
+          type: boolean
+          description: |
+            При обычном разрешении источника указывает на возможность запроса файла.
+            При download=true подтверждает наличие проверенного отдельного адреса MP3.
+        downloadUrl:
+          type: string
+          format: uri
+          pattern: '^https://'
+          description: Адрес отдельного MP3 только при download=true и downloadAllowed=true. Отличается от streamUrl.
+        downloadExpiresAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: Срок ссылки на MP3, если его удалось определить. Не продлевает срок потока.
       required: [trackId, availability, provider, cacheAllowed, downloadAllowed]
-      description: streamUrl выдаётся только для IN_APP, externalUrl — для EXTERNAL_ONLY; временный URL нельзя сохранять постоянно.
+      description: Для IN_APP выдаётся streamUrl. Для EXTERNAL_ONLY выдаётся externalUrl, оба разрешения равны false.
     ShareResult:
       type: object
       properties:
@@ -1556,6 +1582,10 @@ components:
       type: object
       properties:
         trackId: {type: string, format: uuid, description: Канонический 36-символьный UUID каталога. Допускаются исторические значения PostgreSQL.}
+        download:
+          type: boolean
+          default: false
+          description: Запросить отдельную ссылку на MP3 по явному действию пользователя.
       required: [trackId]
     GeneratePlaylistRequest:
       type: object

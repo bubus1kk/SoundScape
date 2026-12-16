@@ -12,6 +12,11 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.soundscape.app.core.domain.model.AudioCacheLimit
 import com.soundscape.app.core.domain.model.PlaybackQueue
 import com.soundscape.app.core.domain.model.PlaybackSource
+import com.soundscape.app.core.domain.model.DomainError
+import com.soundscape.app.core.domain.model.DomainResult
+import com.soundscape.app.core.domain.repository.PlaybackSourceResolver
+import com.soundscape.app.core.network.ConnectivityChecker
+import com.soundscape.app.playback.CachedPlaybackSources
 import com.soundscape.app.playback.AudioCacheEvictor
 import com.soundscape.app.playback.PlaybackResources
 import com.soundscape.app.playback.PlaybackSnapshot
@@ -101,6 +106,56 @@ class AudioCacheEvictionTest {
             cache.reviewSource(denied, other)
             cache.reviewSource(denied, null)
             cache.purgeAccount(account)
+            file.delete()
+        }
+        Unit
+    }
+
+    @Test
+    fun offlineNeverResolvesRemotelyAndDefinitiveDenialRevokesVariant() = runBlocking {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as SoundScapeApplication
+        val cache = EntryPointAccessors.fromApplication(app, PlaybackResources::class.java).audioCache()
+        val track = UUID.randomUUID()
+        val file = File.createTempFile("variant-", ".wav", app.cacheDir)
+        val owner = app.profile.accountId.value
+        val source = PlaybackSource.InApp(track, file.toURI(), cacheAllowed = true,
+            provider = "fixture", cacheVariant = "version1")
+        var offline = true
+        var calls = 0
+        var verdict: DomainResult<PlaybackSource> = DomainResult.Failure(DomainError.Network)
+        val remote = object : PlaybackSourceResolver {
+            override suspend fun resolve(trackId: UUID): DomainResult<PlaybackSource> {
+                calls++
+                return verdict
+            }
+        }
+        val sources = CachedPlaybackSources(remote, app.profile, cache, ConnectivityChecker { offline })
+        try {
+            assertTrue(sources.resolve(track) is DomainResult.Failure)
+            file.writeBytes(ByteArray(9_000))
+            val spec = DataSpec.Builder().setUri(android.net.Uri.fromFile(file)).setKey(cache.key(source)).build()
+            cache.factory().createDataSource().useLoad(spec) {
+                val data = ByteArray(4096)
+                while (it.read(data, 0, data.size) >= 0) Unit
+            }
+            val local = checkNotNull(cache.offlineSource(track, owner))
+            assertEquals(cache.key(source), cache.key(local))
+            assertTrue(cache.key(local) != cache.key(source.copy(cacheVariant = "version2")))
+            assertEquals(DomainResult.Success(local), sources.resolve(track))
+            assertEquals(0, calls)
+            offline = false
+            assertEquals(DomainResult.Success(local), sources.resolve(track))
+            verdict = DomainResult.Success(source.copy(expiresAt = java.time.Instant.now().plusSeconds(120)))
+            assertEquals(verdict, sources.resolve(track))
+            assertEquals(DomainResult.Success(local), sources.resolve(track))
+            assertEquals(2, calls)
+            verdict = DomainResult.Failure(DomainError.Forbidden)
+            val cold = CachedPlaybackSources(remote, app.profile, cache, ConnectivityChecker { false })
+            assertTrue(cold.resolve(track) is DomainResult.Failure)
+            assertNull(cache.offlineSource(track, owner))
+            assertEquals(3, calls)
+        } finally {
+            cache.revoke(track, owner)
             file.delete()
         }
         Unit

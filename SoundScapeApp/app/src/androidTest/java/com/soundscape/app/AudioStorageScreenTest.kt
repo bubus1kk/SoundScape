@@ -63,6 +63,8 @@ class AudioStorageScreenTest {
                     .apply { maximumFractionDigits = 2 }.format(file.length() / 1_000.0)
                 val sizeLabel = context.getString(R.string.ss30_size_kb, cachedSize)
                 compose.onNodeWithText(sizeLabel).assertIsDisplayed()
+                val tracks = context.resources.getQuantityString(R.plurals.ss30_tracks, 1, 1)
+                compose.onNodeWithText(tracks).assertIsDisplayed()
                 selectLimit(R.string.offline_cache_500)
                 capture("limit-500")
                 selectLimit(R.string.offline_cache_1000)

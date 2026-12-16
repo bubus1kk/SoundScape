@@ -56,7 +56,8 @@ import com.soundscape.app.presentation.R as PresentationR
 internal fun StorageNotices(state: AudioStorageContent, refresh: () -> Unit) {
     val colors = SoundScapeTheme.colors
     val hasOperationNotice = state.action in setOf(
-        AudioStorageAction.Cleared, AudioStorageAction.ClearFailed, AudioStorageAction.LimitFailed,
+        AudioStorageAction.PendingClear, AudioStorageAction.Cleared,
+        AudioStorageAction.ClearFailed, AudioStorageAction.LimitFailed,
     )
     val partial = state.currentPartial && state.reading.bytes != 0L
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -89,6 +90,9 @@ private fun StorageOperationNotice(action: AudioStorageAction) {
     val colors = SoundScapeTheme.colors
     val error = lerp(colors.surface, colors.danger, 0.12f)
     when (action) {
+        AudioStorageAction.PendingClear -> StorageMessage(
+            PresentationR.drawable.ic_info, body = R.string.offline_clear_pending,
+        )
         AudioStorageAction.Cleared -> StorageMessage(
             PresentationR.drawable.ic_circle_check, R.string.ss30_cleared, R.string.ss30_cleared_detail,
         )

@@ -5,7 +5,6 @@ import android.os.Build
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import com.soundscape.app.presentation.media.LocalOpenTrackArtists
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -72,10 +71,6 @@ internal fun FullPlayerRoute(
         value = disconnected && track != null && options.isCached(track)
     }
     val error = stringResource(R.string.full_player_action_failed)
-    val saved = stringResource(R.string.full_player_download_saved)
-    LaunchedEffect(options, error, saved) {
-        options.downloadResults.collect { snackbar.showSnackbar(if (it) saved else error) }
-    }
     key(identity) {
         val openSource = origin?.let { shown ->
             { if (playback.currentPlaylistOrigin == shown) openPlaylist(shown.id) }

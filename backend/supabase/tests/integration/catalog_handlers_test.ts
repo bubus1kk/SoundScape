@@ -38,6 +38,7 @@ for (const keyKind of ['current', 'legacy'] as const) Deno.test(`catalog and Edg
     duration: 130, permalink: '/stab/' + prefix + '-' + index, genre: fixtureGenre,
     mood: 'Fixture mood ' + prefix, is_streamable: index !== 2, access: { stream: index !== 2 },
   }));
+  let downloads = 0;
   let loseNetwork = false;
   let malformedStream = false;
   let malformedMetadata = false;
@@ -82,6 +83,10 @@ for (const keyKind of ['current', 'legacy'] as const) Deno.test(`catalog and Edg
       }
       const track = tracks.find(track => url.pathname.startsWith('/v1/tracks/' + track.id));
       if (!track || track === tracks[3]) return Promise.resolve(new Response(null, { status: 404 }));
+      if (url.pathname.endsWith('/download')) {
+        downloads++;
+        return new Response(null, {status:302, headers:{location:providerUrl + '-file'}});
+      }
       if (url.pathname.endsWith('/stream')) {
         peakProbes = Math.max(peakProbes, ++activeProbes);
         try {
@@ -93,7 +98,7 @@ for (const keyKind of ['current', 'legacy'] as const) Deno.test(`catalog and Edg
       }
       return Response.json({ data: malformedMetadata ? null : track });
     }
-    if (url.href === providerUrl) {
+    if (url.href === providerUrl || url.href === providerUrl + '-file') {
       const bytes = malformedStream ? 'invalid data' : 'ID3\0\0\0\0\0\0\0\0\0';
       return new Response(bytes, { status: 206, headers: mediaHeaders });
     }
@@ -200,6 +205,30 @@ for (const keyKind of ['current', 'legacy'] as const) Deno.test(`catalog and Edg
     assert.equal(source.availability, 'IN_APP');
     assert.equal(source.cacheAllowed, false);
     assert.equal(source.downloadAllowed, false);
+    const review = async (can_cache: boolean, can_download: boolean) => {
+      const updated = await adminRest('track_sources?track_id=eq.' + first.items[0].id, {
+        method:'PATCH', body:JSON.stringify({can_cache,can_download}),
+      });
+      assert.equal(updated.status,204);
+    };
+    const downloadRequest = {trackId:first.items[0].id, download:true};
+    await review(true,true);
+    const refused = await invoke(resolveTrack,downloadRequest);
+    assert.equal(refused.cacheAllowed,true);
+    assert.equal(refused.downloadAllowed,false);
+    assert.equal(downloads,0);
+    Object.assign(tracks[0],{is_downloadable:true,is_download_gated:false,access:{stream:true,download:true}});
+    await review(false,true);
+    const playback = await invoke(resolveTrack,{trackId:first.items[0].id});
+    assert.equal(playback.cacheAllowed,false);
+    assert.equal(playback.downloadAllowed,true);
+    assert.equal(playback.downloadUrl,undefined);
+    assert.equal(downloads,0);
+    const permitted = await invoke(resolveTrack,downloadRequest);
+    assert.equal(permitted.downloadUrl,providerUrl+'-file');
+    assert.equal(permitted.downloadAllowed,true);
+    assert.equal(downloads,1);
+    await review(false,false);
     assert.equal((await invoke(resolveTrack, { trackId: third.items[0].id })).availability, 'EXTERNAL_ONLY');
     await invoke(resolveTrack, { trackId: crypto.randomUUID() }, 404);
     loseNetwork = true;

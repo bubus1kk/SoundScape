@@ -46,6 +46,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.soundscape.app.R
+import com.soundscape.app.navigation.AudioDownloadControl
 import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTheme
 import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTypography
 import com.soundscape.app.core.domain.model.PlaybackState
@@ -60,7 +61,6 @@ internal fun FullPlayerTrackSheet(
     addPlaylist: () -> Unit, close: () -> Unit,
 ) {
     val selected = state.queue.current ?: return
-    val grant by produceState(false, selected.id, state.status) { value = model.canDownload(selected.id) }
     var details by rememberSaveable(selected.id) { mutableStateOf(false) }
     PlayerActionSheet(state.tracks[selected.trackId] ?: PlaybackTrack(selected.trackId),
         if (details) R.string.full_player_details else R.string.full_player_more,
@@ -74,9 +74,8 @@ internal fun FullPlayerTrackSheet(
             FullPlayerMenuRow(Art.drawable.ic_ss05_list_plus, R.string.full_player_add_playlist, addPlaylist)
             FullPlayerMenuRow(Art.drawable.ic_ss05_user_round, R.string.full_player_artist, openArtist)
             FullPlayerMenuRow(Art.drawable.ic_info, R.string.full_player_details) { details = true }
-            if (grant) FullPlayerMenuRow(Art.drawable.ic_ss05_download, R.string.full_player_download) {
-                close()
-                model.download(selected.id)
+            AudioDownloadControl(selected.trackId) { start ->
+                FullPlayerMenuRow(Art.drawable.ic_ss05_download, R.string.full_player_download, start)
             }
         }
     }

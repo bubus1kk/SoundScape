@@ -52,4 +52,12 @@
     <string name="saved_diary_editor_leave">Выйти без сохранения?</string>
     <string name="saved_diary_editor_discard">Отменить правки</string>
     <string name="saved_diary_editor_continue">Продолжить редактирование</string>
+    <string name="offline_download_check">Проверить доступность MP3</string>
+    <string name="offline_download_checking">Проверяем доступность MP3…</string>
+    <string name="offline_download_space">Недостаточно места. Освободи память и повтори скачивание.</string>
+    <string name="offline_download_error">Не удалось скачать MP3. Проверь подключение и повтори попытку.</string>
+    <string name="offline_download_denied">Для записи в Downloads нужно разрешение на доступ к памяти.</string>
+    <string name="offline_open_failed">Нет приложения для открытия файла или файл удалён.</string>
+    <string name="offline_folder_failed">Открой папку Downloads/SoundScape в файловом менеджере.</string>
+    <string name="offline_clear_pending">Кеш активного трека удалится после освобождения плеером.</string>
 </resources>

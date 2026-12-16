@@ -73,6 +73,19 @@ class ContentRulesTest {
         }
     }
 
+    @Test fun `a fresh stream never extends a download and an expired stream need not invalidate a fresh file`() {
+        val file = PlaybackSource.InApp(tracks.first(), URI("https://example.invalid/stream"),
+            expiresAt = now.plusSeconds(60), downloadAllowed = true,
+            downloadUri = URI("https://example.invalid/file"), downloadExpiresAt = now)
+        assertFalse(file.isExpired(now))
+        assertEquals(DomainResult.Failure(DomainError.PlaybackSourceExpired(file.trackId)),
+            AuthorizedDownload.from(file, now))
+        val renewed = file.copy(expiresAt = now, downloadExpiresAt = now.plusSeconds(1))
+        assertTrue(renewed.isExpired(now))
+        assertTrue(AuthorizedDownload.from(renewed, now) is DomainResult.Success)
+        assertFalse(renewed.toString().contains("https"))
+    }
+
     @Test fun `cache and download grants are independent from playback and each other`() {
         val source = PlaybackSource.InApp(tracks[0], URI("https://example.invalid/track"))
         val cached = CachedAudio(tracks[0], 1000, true)

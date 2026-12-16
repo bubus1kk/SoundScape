@@ -6,6 +6,7 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.cache.Cache
 import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.CacheDataSink
 import com.soundscape.app.core.data.settings.AudioStoragePreferences
 import com.soundscape.app.core.domain.model.AudioCacheLimit
 import com.soundscape.app.core.domain.model.CachedAudio
@@ -52,7 +53,8 @@ internal class PlaybackAudioCache @Inject constructor(
     suspend fun offlineSource(trackId: UUID, owner: UUID?): PlaybackSource.InApp? = withContext(Dispatchers.IO) {
         val id = files.matchingKeys(trackId, owner).singleOrNull { files.completeLength(it) != null }
         id?.let { PlaybackSource.InApp(trackId, URI.create("$LOCAL_CACHE_SCHEME://recording/$trackId"),
-            cacheAllowed = true, provider = it.substringAfterLast('/')) }
+            cacheAllowed = true, provider = it.substringAfterLast('/').substringBefore(':'),
+            cacheVariant = it.substringAfterLast('/').substringAfter(':', "").ifEmpty { null }) }
     }
 
     override suspend fun read(trackId: UUID): CachedAudio? = withContext(Dispatchers.IO) {
@@ -71,7 +73,9 @@ internal class PlaybackAudioCache @Inject constructor(
     /** Returns a stable key for a provider, recording and local partition. */
     fun key(source: PlaybackSource.InApp, owner: UUID? = profile.accountId.value): String? {
         val provider = source.provider?.takeIf(providerName::matches) ?: return null
-        return if (source.cacheAllowed) "$KEY_PREFIX${owner ?: "guest"}/${source.trackId}/$provider" else null
+        val variant = source.cacheVariant?.let { ":$it" }.orEmpty()
+        val allowed = source.cacheAllowed && source.cacheVariant?.matches(providerName) != false
+        return if (allowed) "$KEY_PREFIX${owner ?: "guest"}/${source.trackId}/$provider$variant" else null
     }
 
     /** Builds source routing with writable cache only for explicitly marked MediaItems. */
@@ -94,11 +98,27 @@ internal class PlaybackAudioCache @Inject constructor(
                     val selected = CacheDataSource.Factory().setCache(files.cache)
                     if (local) selected.setCacheWriteDataSinkFactory(null)
                     else selected.setUpstreamDataSourceFactory(upstream)
+                        .setCacheWriteDataSinkFactory {
+                            OptionalCacheSink(CacheDataSink.Factory().setCache(files.cache).createDataSink())
+                        }
                         .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
                     selected.createDataSource() to release
                 }
             }
         }
+    }
+
+    /** A definitive denial applies even when the resolver returned no playable source. */
+    suspend fun revoke(track: UUID, owner: UUID?) = withContext(Dispatchers.IO) {
+        files.matchingKeys(track, owner).forEach(files::invalidate)
+    }
+
+    /** Counts only unambiguous full recordings of this account, never another profile's library. */
+    suspend fun completeCount() = withContext(Dispatchers.IO) {
+        val prefix = "$KEY_PREFIX${profile.accountId.value ?: "guest"}/"
+        files.cache.keys.asSequence().filter {
+            it.startsWith(prefix) && files.accepts(it) && files.completeLength(it) != null
+        }.groupingBy { it.removePrefix(prefix).substringBefore('/') }.eachCount().count { it.value == 1 }
     }
 
     /** Reports cache bytes across partitions without exposing any partition's track metadata. */
@@ -115,16 +135,16 @@ internal class PlaybackAudioCache @Inject constructor(
 
     /** Retires only the deleted account's audio and defers removal when a reader holds a span. */
     suspend fun purgeAccount(account: UUID) = withContext(Dispatchers.IO) { files.purge(account) }
-
-    private suspend inline fun storage(crossinline block: suspend () -> Unit): DomainResult<Unit> =
-        withContext(Dispatchers.IO) {
-            try {
-                block()
-                DomainResult.Success(Unit)
-            } catch (error: CancellationException) {
-                throw error
-            } catch (_: Exception) {
-                DomainResult.Failure(DomainError.Unexpected)
-            }
-        }
 }
+
+private suspend inline fun storage(crossinline block: suspend () -> Unit): DomainResult<Unit> =
+    withContext(Dispatchers.IO) {
+        try {
+            block()
+            DomainResult.Success(Unit)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            DomainResult.Failure(DomainError.Unexpected)
+        }
+    }

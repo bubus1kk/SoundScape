@@ -3,9 +3,6 @@ package com.soundscape.app.playback
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
 import com.soundscape.app.core.data.offline.DeletedAccountPlayback
-import com.soundscape.app.core.domain.model.DomainError
-import com.soundscape.app.core.domain.model.DomainResult
-import com.soundscape.app.core.domain.model.PlaybackSource
 import com.soundscape.app.core.domain.repository.AudioCache
 import com.soundscape.app.core.domain.repository.AudioDownloads
 import com.soundscape.app.core.domain.repository.PlaybackController
@@ -21,7 +18,6 @@ import dagger.Provides
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
-import java.util.UUID
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -53,18 +49,7 @@ internal abstract class PlaybackModule {
             connectivity: ConnectivityChecker,
         ): PlaybackCoordinator {
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-            val sources = object : PlaybackSourceResolver {
-                override suspend fun resolve(trackId: UUID): DomainResult<PlaybackSource> {
-                    val owner = profile.accountId.value
-                    if (connectivity.isOffline()) {
-                        return cache.offlineSource(trackId, owner)?.let { DomainResult.Success(it) }
-                            ?: DomainResult.Failure(DomainError.Network)
-                    }
-                    return resolver.resolve(trackId).also {
-                        if (it is DomainResult.Success) cache.reviewSource(it.value, owner)
-                    }
-                }
-            }
+            val sources = CachedPlaybackSources(resolver, profile, cache, connectivity)
             return PlaybackCoordinator(sources, profile, store, connection::connect, scope, Dispatchers.IO)
                 .also { playback ->
                     scope.launch(start = CoroutineStart.UNDISPATCHED) {
