@@ -7,7 +7,6 @@ import com.soundscape.app.core.domain.model.Track
 import com.soundscape.app.core.domain.model.ArtistCredit
 import java.util.UUID
 
-/** One local history entry, including entries whose catalog metadata is no longer available. */
 data class HomeRecording(
     val id: UUID,
     val track: Track?,
@@ -16,10 +15,8 @@ data class HomeRecording(
     val credits: List<ArtistCredit> = emptyList(),
 )
 
-/** Retains the last successful list during reloads and failed refreshes. */
 data class HomeShelf<T>(val items: List<T>? = null, val error: DomainError? = null)
 
-/** The music sections displayed alongside the existing city viewport. */
 data class HomeFeed(
     val recent: DomainResult<List<HomeRecording>>? = null,
     val playlists: HomeShelf<PlaylistSummary> = HomeShelf(),
@@ -33,7 +30,6 @@ data class HomeFeed(
         return hasMusic && (cityRefreshFailed || playlists.error != null)
     }
 
-    /** A feed-level error is useful only when no loaded section can still be displayed. */
     internal fun showsUnavailable(state: HomeUiState): Boolean {
         return state is HomeUiState.Error && !hasMusic && playlists.error != null
     }
@@ -43,7 +39,6 @@ internal enum class HomeSection {
     Header, Failure, Refresh, LandscapeMusic, Recent, Recommendations, WideCreation, Cities, PortraitCreation,
 }
 
-/** The order in which the user encounters the sections of an approved SS01 variant. */
 internal fun HomeFeed.sections(state: HomeUiState, layout: HomeLayout): List<HomeSection> = buildList {
     if (layout == HomeLayout.Portrait) add(HomeSection.Header)
     if (showsUnavailable(state)) {

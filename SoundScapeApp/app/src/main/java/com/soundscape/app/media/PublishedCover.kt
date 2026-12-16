@@ -9,7 +9,6 @@ private val immutableCover = Regex(
         "covers/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})[.](?:png|webp|jpe?g)",
 )
 
-/** A hint for revalidation, never an authorization decision. */
 internal data class PublishedCover(val request: MediaImageRequest, val path: String) {
     init {
         require(request.shareToken == null)

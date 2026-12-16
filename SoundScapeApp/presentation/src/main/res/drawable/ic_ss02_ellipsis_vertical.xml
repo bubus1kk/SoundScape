@@ -1,5 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Lucide ellipsis-vertical; vector paths from the SS02 Figma asset. See lucide_license.txt. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="20dp" android:height="20dp"
     android:viewportWidth="20" android:viewportHeight="20">

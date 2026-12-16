@@ -47,7 +47,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.intOrNull
 
-/** JSON-only sharing for existing API clients. */
 class RemoteShares @Inject constructor(
     private val api: Lazy<ShareApi>, private val session: SupabaseProfileSession, private val remote: RemoteCall,
 ) : ShareRepository {
@@ -128,7 +127,6 @@ private const val MAX_SHARED_PLAYLIST_ITEMS = 100
 
 private fun ShareTarget.routePath() = "/share/${kind.name}/$id"
 
-/** Server-authoritative interactions, independent copies and collection pagination. */
 class RemoteSocial @Inject constructor(
     private val api: Lazy<SocialApi>, private val session: SupabaseProfileSession, private val remote: RemoteCall,
     private val metadata: OfflineMetadata? = null,

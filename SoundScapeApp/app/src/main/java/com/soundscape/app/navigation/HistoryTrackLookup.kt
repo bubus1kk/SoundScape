@@ -10,7 +10,6 @@ import javax.inject.Inject
 
 internal data class HistoryTrackDetails(val cached: Track?, val playback: PlaybackTrack)
 
-/** History is independent of search: a played track need not belong to a cached search page. */
 internal class HistoryTrackLookup @Inject constructor(
     private val cache: TrackMetadataCache,
     private val catalog: TrackMetadataReader,

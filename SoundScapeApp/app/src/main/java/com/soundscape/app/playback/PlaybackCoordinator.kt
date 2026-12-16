@@ -29,7 +29,6 @@ internal class PlaybackCoordinator private constructor(
         connect: suspend () -> Boolean,
     ) : this(runtime, PlaybackSelection(runtime, resolver, connect))
 
-    /** Emits actual playback starts for a future local ListeningHistory adapter. */
     val historyStarts = observer.historyStarts
 
     fun attach(engine: PlaybackEngine) = observer.attach(engine)
@@ -38,7 +37,6 @@ internal class PlaybackCoordinator private constructor(
     fun onForegroundDenied() = observer.onForegroundDenied()
     fun checkpoint() = runtime.checkpoint()
 
-    /** Returns the current source decision on the player dispatcher, without exposing URLs. */
     fun downloadAllowed(track: UUID): Boolean? {
         val source = runtime.loaded
             ?: return runtime.state.value.external?.takeIf { it.trackId == track }?.let { false }

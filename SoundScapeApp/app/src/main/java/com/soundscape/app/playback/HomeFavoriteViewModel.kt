@@ -26,7 +26,6 @@ internal data class HomeFavorite(
     val loading: Boolean = false,
 )
 
-/** Binds the heart to the server's FAVORITE state for this track and sign-in. */
 @HiltViewModel
 internal class HomeFavoriteViewModel @Inject constructor(
     private val profile: ProfileSession,

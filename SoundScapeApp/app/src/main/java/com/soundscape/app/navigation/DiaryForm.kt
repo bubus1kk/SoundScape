@@ -29,6 +29,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.soundscape.app.R
 import com.soundscape.app.core.domain.model.DiaryDraftInput
+import com.soundscape.app.core.domain.model.DomainError
+import com.soundscape.app.core.domain.model.Visibility
 import com.soundscape.app.core.designsystem.ui.components.SoundScapeButton
 import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTheme
 import com.soundscape.app.presentation.R as Ui
@@ -68,9 +70,14 @@ internal fun DiaryForm(
             Text(stringResource(if (status.editing) R.string.d18_edit else R.string.d18_new),
                 style = MaterialTheme.typography.titleMedium, color = colors.text)
         }
-        if (status.error) {
-            val error = if (status.conflict) R.string.saved_diary_editor_conflict else R.string.offline_action_failed
-            Text(stringResource(error), Modifier.padding(12.dp), color = colors.danger,
+        val attemptedPin = androidx.compose.runtime.remember(status.busy, status.cause) {
+            form.pin to form.visibility
+        }
+        val changedPin = attemptedPin != (form.pin to form.visibility)
+        val pinError = (status.cause as? DomainError.Validation)?.field == "pin"
+        val current = if (pinError && changedPin) status.copy(error = false, cause = null) else status
+        diaryNotice(form, current)?.let { notice ->
+            Text(stringResource(notice), Modifier.padding(12.dp), color = colors.danger,
                 style = MaterialTheme.typography.bodySmall)
         }
         Column(Modifier.weight(1f).fillMaxWidth().then(order.viewport).padding(18.dp),
@@ -92,15 +99,40 @@ internal fun DiaryForm(
     }) { deleting = false; confirm = false }
 }
 
+internal fun diaryNotice(form: DiaryFormState, status: DiaryFormStatus): Int? {
+    val cause = status.cause
+    return when {
+        status.conflict -> R.string.saved_diary_editor_conflict
+        form.restrictedPin -> R.string.d18_pin_private
+        status.offline || cause == DomainError.Network || cause == DomainError.Timeout -> R.string.d18_offline
+        cause is DomainError.Validation -> form.validationNotice(cause.field)
+        cause == DomainError.Unauthenticated || cause is DomainError.SessionUnavailable -> R.string.d18_session
+        status.error -> R.string.offline_action_failed
+        else -> null
+    }
+}
+
+private fun DiaryFormState.validationNotice(field: String): Int? = when (field) {
+    "pin" -> when {
+        pin == null -> null
+        visibility == Visibility.PRIVATE -> R.string.d18_pin_unavailable
+        else -> R.string.d18_pin_private
+    }
+    "media", "photo" -> R.string.d18_photo_error
+    else -> R.string.offline_action_failed
+}
+
 @Composable
 private fun DiaryFooter(
     form: DiaryFormState, actions: DiaryFormActions, status: DiaryFormStatus, dragging: Boolean,
 ) {
     val colors = SoundScapeTheme.colors
     Box(Modifier.fillMaxWidth().background(colors.surface).padding(horizontal = 18.dp, vertical = 12.dp)) {
-        SoundScapeButton(stringResource(R.string.d18_save),
-            { actions.save(status.saveLocally(form.valid)) }, Modifier.fillMaxWidth(), loading = status.busy,
-            enabled = !status.busy && !dragging && (form.valid || form.input(form.initial) != DiaryDraftInput()))
+        val local = status.saveLocally(form.valid)
+        SoundScapeButton(stringResource(if (local) R.string.d18_draft else R.string.d18_save),
+            { actions.save(local) }, Modifier.fillMaxWidth(), loading = status.busy,
+            enabled = !status.busy && !dragging && (local || !form.restrictedPin) &&
+                (form.valid || form.input(form.initial) != DiaryDraftInput()))
     }
 }
 

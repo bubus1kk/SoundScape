@@ -70,7 +70,6 @@ internal sealed interface DownloadProgress {
     data object Cancelled : DownloadProgress
 }
 
-/** Publishes only a validated, independently authorized MP3 in the user's Downloads collection. */
 @Singleton
 internal class MediaStoreAudioDownloads(
     private val context: Context,

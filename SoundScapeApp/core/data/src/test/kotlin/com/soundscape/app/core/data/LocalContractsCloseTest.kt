@@ -32,7 +32,6 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Remaining Auth, social, search and CRUD operations on the isolated migrated API. */
 class LocalContractsCloseTest {
     @Test fun savedReferenceAndFavoriteBehaveIndependentlyOfCopy() = runBlocking {
         val fixture = CloseFixture()

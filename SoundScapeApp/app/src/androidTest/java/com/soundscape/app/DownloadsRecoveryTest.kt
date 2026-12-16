@@ -32,7 +32,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Injects write faults while preserving the real Downloads publication lifecycle. */
 @SdkSuppress(minSdkVersion = 30)
 class DownloadsRecoveryTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext

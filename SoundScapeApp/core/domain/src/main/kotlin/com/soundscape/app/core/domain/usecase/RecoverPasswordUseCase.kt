@@ -4,12 +4,10 @@ import com.soundscape.app.core.domain.model.DomainResult
 import com.soundscape.app.core.domain.model.invalid
 import kotlinx.coroutines.flow.StateFlow
 
-/** Creates an in-memory recovery attempt bound to one email address. */
 fun interface PasswordRecovery {
     fun open(email: String): RecoveryAttempt
 }
 
-/** This capability is independent of the application's signed-in account. */
 interface RecoveryAttempt {
     val invalidated: StateFlow<Boolean>
     suspend fun sendCode(): DomainResult<Unit>

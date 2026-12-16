@@ -17,11 +17,6 @@ import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
-import androidx.lifecycle.ViewModelStore
-import com.soundscape.app.presentation.haptics.HapticFeedbackController
-import com.soundscape.app.presentation.haptics.LocalHapticFeedbackController
-import com.soundscape.app.presentation.map.MapScreen
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.hasTestTag
@@ -269,8 +264,6 @@ class NavigationTest {
 
     @Test fun realClusterZoomsAndPublishedCityOpensItsCard() = withOpenMap { view, map -> checkCluster(view, map, 2.0) }
 
-    @Test fun localClusterZoomsAndCityOpensItsCard() = withLocalMap { view, map -> checkCluster(view, map, 4.0, 10.0) }
-
     private fun checkCluster(view: MapView, map: MapLibreMap, clusterZoom: Double, cityZoom: Double = 5.0) {
         val paris = LatLng(48.8566, 2.3522)
         compose.runOnUiThread { map.moveCamera(CameraUpdateFactory.newLatLngZoom(paris, clusterZoom)) }
@@ -290,7 +283,7 @@ class NavigationTest {
             }
         }
         compose.runOnUiThread { tapMap(view, map.projection.toScreenLocation(paris)) }
-        val cityKind = text(PresentationR.string.map_card_city)
+        val cityKind = text(PresentationR.string.map_card_city).uppercase()
         compose.waitUntil(timeoutMillis = 10_000) {
             compose.onAllNodes(hasText(cityKind)).fetchSemanticsNodes().isNotEmpty()
         }
@@ -301,10 +294,6 @@ class NavigationTest {
     }
 
     @Test fun ss09RandomPlaceFliesFromWorldViewAndOpensFocusedMarkerCard() = withOpenMap { _, map ->
-        checkRandomFlight(map)
-    }
-
-    @Test fun localRandomPlaceFliesFromWorldViewAndOpensFocusedMarkerCard() = withLocalMap { _, map ->
         checkRandomFlight(map)
     }
 
@@ -321,7 +310,8 @@ class NavigationTest {
         }
         button.performClick()
         compose.onNodeWithText(text(PresentationR.string.map_random_action)).performClick()
-        val card = hasText(text(PresentationR.string.map_card_city)) or hasText(text(PresentationR.string.map_card_pin))
+        val card = hasText(text(PresentationR.string.map_card_city).uppercase()) or
+            hasText(text(PresentationR.string.map_card_pin).uppercase())
         compose.waitUntil(30_000) { compose.onAllNodes(card).fetchSemanticsNodes().isNotEmpty() }
         val opened = compose.runOnUiThread {
             val finish = map.cameraPosition
@@ -471,34 +461,6 @@ class NavigationTest {
         }
         if (start.size == 2) send(MotionEvent.ACTION_POINTER_UP or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), end)
         send(MotionEvent.ACTION_UP, end.take(1))
-    }
-
-    private fun withLocalMap(test: (MapView, MapLibreMap) -> Unit) {
-        val store = ViewModelStore()
-        val source = DiscoveryFixture(populateMap = true)
-        source.music.complete(Unit)
-        val model = compose.runOnUiThread { source.model().also { store.put("local-map", it) } }
-        try {
-            lateinit var root: View
-            compose.setContent {
-                val view = LocalView.current
-                SideEffect { root = view.rootView }
-                SoundScapeTheme {
-                    CompositionLocalProvider(LocalHapticFeedbackController provides HapticFeedbackController {}) {
-                        MapScreen("", model, offline = false, onSearch = {}, onProfile = {})
-                    }
-                }
-            }
-            compose.waitForIdle()
-            val view = compose.runOnUiThread { requireNotNull(findMap(root)) }
-            var ready: MapLibreMap? = null
-            compose.runOnUiThread { view.getMapAsync { ready = it } }
-            compose.waitUntil(30_000) { compose.runOnUiThread { ready?.style?.isFullyLoaded == true } }
-
-            test(view, requireNotNull(ready))
-        } finally {
-            compose.runOnUiThread { store.clear() }
-        }
     }
 
     private fun withOpenMap(test: (MapView, MapLibreMap) -> Unit) {

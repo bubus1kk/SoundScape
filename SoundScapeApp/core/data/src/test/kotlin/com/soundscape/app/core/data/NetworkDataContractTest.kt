@@ -677,7 +677,6 @@ class NetworkDataContractTest {
             .addInterceptor(log)
             .addInterceptor { chain ->
                 val request = chain.request()
-                // The fixed localhost fixture exercises production headers without an application HTTP fallback.
                 chain.proceed(request.newBuilder().url(request.url.newBuilder().scheme("http").build()).build())
             }.build()
         private val retrofit = Retrofit.Builder().baseUrl(config.url).client(client)

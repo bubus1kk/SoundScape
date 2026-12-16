@@ -7,7 +7,6 @@ import kotlinx.coroutines.delay
 private const val PAGE_SIZE = 50
 private const val BATCH_DELAY_MS = 60L
 
-/** Wait briefly for visible rows, then make one bounded request per batch of distinct tracks. */
 internal suspend fun ReceiveChannel<UUID>.receiveArtworkBatch(
     limit: Int = PAGE_SIZE,
     delayMs: Long = BATCH_DELAY_MS,

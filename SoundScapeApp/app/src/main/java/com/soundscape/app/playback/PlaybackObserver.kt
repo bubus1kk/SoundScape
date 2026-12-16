@@ -109,7 +109,6 @@ internal class PlaybackObserver(private val runtime: PlaybackRuntime, private va
     private fun startPositionUpdates() {
         if (positionUpdates?.isActive == true) return
         positionUpdates = runtime.scope.launch {
-            // The session observes queue changes. Only further subscribers consume live positions.
             runtime.mutable.subscriptionCount.map { it > SESSION_OBSERVERS }.distinctUntilChanged()
                 .collectLatest { hasUi ->
                     val interval = if (hasUi) UI_INTERVAL_MS else CHECKPOINT_MS

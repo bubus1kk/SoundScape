@@ -11,7 +11,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
-/** Covers the local persistence representation independently of Android. */
 class OfflinePayloadTest {
     @Test fun orderedOccurrencesAndOmittedDiaryVisibilitySurviveEncoding() {
         val first = UUID.randomUUID()

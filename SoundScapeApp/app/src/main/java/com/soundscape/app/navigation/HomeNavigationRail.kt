@@ -31,7 +31,6 @@ import com.soundscape.app.presentation.home.HomeLayout
 
 private const val TABLET_MINIMUM_WIDTH_DP = 600
 
-/** Chooses the SS01 layout using available screen class and orientation. */
 @Composable
 internal fun currentHomeLayout(): HomeLayout {
     val configuration = LocalConfiguration.current
@@ -42,7 +41,6 @@ internal fun currentHomeLayout(): HomeLayout {
     }
 }
 
-/** Tab rail shared by the approved wide Music and Library variants. */
 @Composable
 internal fun HomeNavigationRail(
     layout: HomeLayout,

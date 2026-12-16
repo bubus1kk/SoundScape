@@ -17,7 +17,6 @@ import kotlin.time.TimeSource
 
 private const val MAX_PLACE_ATTEMPTS = 8
 
-/** Selects a random public place and one eligible track from that place. */
 
 class DiscoverRandomPlaceTrackUseCase(private val places: MusicPlaceRepository, private val random: RandomSource) {
     private val poolLock = Mutex()
@@ -29,7 +28,6 @@ class DiscoverRandomPlaceTrackUseCase(private val places: MusicPlaceRepository, 
         }
     }
 
-    /** Returns a discovery, an empty selection, or the first failure from the discovery ports. */
     suspend operator fun invoke(trace: (String) -> Unit = {}): DomainResult<Discovery?> {
         val warm = poolLock.withLock { prepared?.takeIf { it.fresh() } }
         if (warm != null) {
@@ -53,7 +51,6 @@ class DiscoverRandomPlaceTrackUseCase(private val places: MusicPlaceRepository, 
         trace("CandidatePoolReady source=cold durationMs=${start.elapsedNow().inWholeMilliseconds}")
         return result.flatMap { page ->
             val items = page.items.distinctBy { it.kind to it.id }
-            // Only the additive public endpoint supplies this marker.
             if (items.any(MapPlace::isEditorialCity)) prepared = PreparedPool(items, TimeSource.Monotonic.markNow())
             DomainResult.Success(items)
         }

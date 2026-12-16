@@ -15,14 +15,12 @@ import dagger.Lazy
 import java.util.UUID
 import javax.inject.Inject
 
-/** Resolves ordered photo identifiers through PostgREST or the authorized link projection. */
 class RemotePhotoGalleryReader @Inject constructor(
     private val api: Lazy<PhotoGalleryApi>,
     private val shares: RemoteShares,
     private val session: SupabaseProfileSession,
     private val remote: RemoteCall,
 ) : PhotoGalleryReader {
-    /** Resolves fresh photo identities for the current reader or the supplied link proof. */
     override suspend fun read(type: PhotoGalleryType, objectId: UUID, shareToken: MediaShareToken?) =
         if (shareToken == null) readVisible(type, objectId) else {
             val kind = when (type) {

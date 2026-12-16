@@ -11,11 +11,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.soundscape.app.core.domain.model.MapPlace
 import com.soundscape.app.core.domain.model.MapPlaceKind
-import com.soundscape.app.core.domain.model.Track
 import com.soundscape.app.presentation.R
 import com.soundscape.app.presentation.haptics.HapticEffect
 import com.soundscape.app.presentation.haptics.rememberHapticAction
@@ -154,21 +152,5 @@ internal suspend fun finishCameraFlight(status: BaseMapStatus, fly: suspend () -
     return withTimeoutOrNull(FLIGHT_TIMEOUT_MS) { fly() } ?: run {
         shakeDebug { "camera flight timed out, showing result card" }
         true
-    }
-}
-
-@Composable
-internal fun MapDialogs(
-    places: MapPlacesState, play: ((Track) -> Unit)?, openPlaylist: ((UUID) -> Unit)?,
-    artwork: @Composable (MapPlace, Modifier) -> Unit, music: DiscoveryMusic?,
-    editPin: ((UUID) -> Unit)?, close: () -> Unit,
-) {
-    places.selected?.let { place ->
-        val playlist = place.playlistId
-        val open = if (playlist != null && place.kind == MapPlaceKind.CITY && openPlaylist != null) {
-            { openPlaylist(playlist) }
-        } else null
-        val edit = editPin?.takeIf { place.kind == MapPlaceKind.PIN }?.let { { it(place.id) } }
-        MapPlaceCard(place, places.discoveryTrack, play, open, artwork, close, music, edit)
     }
 }

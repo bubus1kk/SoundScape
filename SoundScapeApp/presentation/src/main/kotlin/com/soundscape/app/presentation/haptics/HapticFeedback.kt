@@ -36,7 +36,6 @@ fun rememberReorderHaptics(): ReorderHaptics {
     return remember(play) { ReorderHaptics(play, SystemClock::uptimeMillis) }
 }
 
-/** Tracks a single drag's target and limits feedback when the pointer crosses boundaries quickly. */
 class ReorderHaptics(private val play: (HapticEffect) -> Unit, private val now: () -> Long) {
     private var target: Int? = null
     private var lastTick: Long? = null

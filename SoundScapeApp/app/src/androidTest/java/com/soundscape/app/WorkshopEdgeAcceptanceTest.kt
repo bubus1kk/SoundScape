@@ -24,7 +24,6 @@ import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 
-/** Uses the running local generator through the real workshop navigation and Hilt graph. */
 class WorkshopEdgeAcceptanceTest {
     @get:Rule val compose = createEmptyComposeRule()
 

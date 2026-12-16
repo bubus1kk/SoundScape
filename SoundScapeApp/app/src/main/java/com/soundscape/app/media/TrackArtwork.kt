@@ -102,7 +102,6 @@ internal fun TrackArtworkImage(url: String?, modifier: Modifier, shape: Shape) {
     )
 }
 
-// A separate client: no Supabase token, cookies, or redirect to a different host.
 @Volatile private var artworkLoader: ImageLoader? = null
 
 private fun trackArtworkLoader(context: Context): ImageLoader =

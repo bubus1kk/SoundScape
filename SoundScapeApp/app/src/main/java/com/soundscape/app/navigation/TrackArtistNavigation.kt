@@ -38,7 +38,6 @@ internal fun rememberArtistNavigation(
         hiltViewModel<ArtistTracksViewModel>()::credits
     },
 ): OpenTrackArtists {
-    // Capture the source entry, not a live delegate that changes underneath a pending lookup.
     val entry = controller.currentBackStackEntryAsState().value
     var request by remember(entry) { mutableStateOf<ArtistRequest?>(null) }
     request?.let { pending ->

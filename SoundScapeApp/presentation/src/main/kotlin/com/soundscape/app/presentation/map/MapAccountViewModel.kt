@@ -23,9 +23,17 @@ class MapAccountViewModel @Inject constructor(
     private val session: ProfileSession,
     private val pins: MusicPins,
     private val tracks: TrackCatalog,
+    private val gallery: com.soundscape.app.core.domain.repository.PhotoGalleryReader? = null,
 ) : ViewModel() {
     internal val accountId = session.accountId
     internal val signInIdentity = session.signInIdentity
+
+    suspend fun pinPhoto(id: UUID): com.soundscape.app.core.domain.model.MediaImageRequest? {
+        val identity = session.signInIdentity.value
+        val result = gallery?.read(com.soundscape.app.core.domain.repository.PhotoGalleryType.PIN, id)
+        return (result as? DomainResult.Success)?.value?.firstOrNull()
+            ?.takeIf { identity == session.signInIdentity.value }
+    }
 
     internal suspend fun load(account: MapAccount): MapPlacesState {
         var offset = 0

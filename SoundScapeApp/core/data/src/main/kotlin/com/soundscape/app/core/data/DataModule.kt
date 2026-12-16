@@ -48,7 +48,6 @@ abstract class DataModule {
     @Binds abstract fun mapCache(reader: OfflineFirstVisiblePlaces): VisiblePlacesCache
     @Binds abstract fun trackCache(reader: OfflineFirstTrackSearcher): TrackSearchCache
     @Binds abstract fun generation(reader: RemotePlaylistGeneration): PlaylistGenerator
-    /** Resolves the full playlist library contract. */
     @Binds abstract fun playlistLibrary(repository: RemotePlaylistLibrary): PlaylistLibrary
     @Binds abstract fun playlistWriter(repository: RemotePlaylistLibrary): PlaylistRepository
     @Binds abstract fun trackMetadata(reader: RemotePlaylistGeneration): TrackMetadataReader
@@ -59,10 +58,8 @@ abstract class DataModule {
 @Module
 @InstallIn(SingletonComponent::class)
 abstract class AccountDataModule {
-    /** Resolves profile edits and avatar staging. */
     @Binds abstract fun profileEditor(editor: RemoteProfileEditor): ProfileEditor
 
-    /** Exposes the full account lifecycle while sharing the existing profile session. */
     @Binds abstract fun account(repository: RemoteAccountRepository): AccountRepository
     @Binds abstract fun passwordRecovery(repository: SupabasePasswordRecovery): PasswordRecovery
     @Binds abstract fun auth(session: SupabaseProfileSession): AuthRepository
@@ -71,17 +68,13 @@ abstract class AccountDataModule {
     @Binds abstract fun tokens(session: SupabaseProfileSession): AccessTokenProvider
 }
 
-/** Maps content interfaces and their legacy entry points to the same adapters. */
 @Module
 @InstallIn(SingletonComponent::class)
 abstract class ContentDataModule {
-    /** Resolves ordered PIN and EVENT photo identity. */
     @Binds abstract fun photoGallery(reader: RemotePhotoGalleryReader): PhotoGalleryReader
 
-    /** Resolves the JSON sharing port. */
     @Binds abstract fun share(repository: RemoteShares): ShareRepository
 
-    /** Resolves the social and collection port. */
     @Binds abstract fun social(repository: RemoteSocial): SocialRepository
 
     @Binds abstract fun musicPins(repository: RemoteMusicPins): MusicPins
@@ -94,22 +87,16 @@ abstract class ContentDataModule {
 }
 
 
-/** Resolves server-backed discovery and editorial ports. */
 @Module
 @InstallIn(SingletonComponent::class)
 abstract class DiscoveryDataModule {
-    /** Map card projection for search. */
     @Binds abstract fun placeCards(repository: RemoteMusicPlaces): PlaceCards
 
-    /** Public map, nearby reads and discovery. */
     @Binds abstract fun places(repository: RemoteMusicPlaces): MusicPlaceRepository
 
-    /** Exact recording reads and track search. */
     @Binds abstract fun tracks(repository: RemoteTrackCatalog): TrackCatalog
 
-    /** Staff draft operations. */
     @Binds abstract fun editorial(repository: RemoteEditorial): EditorialRepository
 
-    /** Revision-specific owner publication. */
     @Binds abstract fun publication(repository: RemoteEditorial): EditorialPublication
 }

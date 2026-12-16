@@ -1,5 +1,10 @@
 package com.soundscape.app
 
+import com.soundscape.app.presentation.home.HomeLayout
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.onRoot
 import android.view.View
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
@@ -120,7 +125,43 @@ class MapDiscoveryScreenTest {
         }
     }
 
-    @Test fun manualAndShakeFocusThePublicPlaceAndOpenItsCard() {
+    @Test fun publicPinOpensMusicAndRequiresSignInForLike() {
+        val source = DiscoveryFixture(pin = true)
+        val store = ViewModelStore()
+        val model = compose.runOnUiThread { source.model().also { store.put("discovery", it) } }
+        var signIns = 0
+        var played: UUID? = null
+        source.music.complete(Unit)
+        try {
+            compose.setContent {
+                SoundScapeTheme {
+                    MapScreen("", model, false, {}, {}, onSignIn = { signIns++ }, playTrack = { played = it.id })
+                }
+            }
+            compose.waitUntil(15_000) { source.visible.isCompleted }
+            compose.runOnIdle { model.select(source.places.first().id) }
+            compose.onNodeWithText("Ночной маршрут").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Нравится").performClick()
+            compose.runOnIdle { assertEquals(1, signIns) }
+            compose.waitUntil(10_000) { compose.onAllNodes(hasText("Fixture track")).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithContentDescription("Слушать музыку места").performClick()
+            compose.runOnIdle { assertEquals(source.track.id, played) }
+        } finally {
+            compose.runOnUiThread { store.clear() }
+        }
+    }
+
+    @Test fun manualAndShakeFocusThePublicPlaceAndOpenItsCard() = checkPlace(false)
+
+    @Test fun tabletShowsSamePlaceAndMusic() = checkPlace(true)
+
+    private fun capturePlace(tablet: Boolean) {
+        val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
+        val path = java.io.File(compose.activity.getExternalFilesDir(null), "SS10-$tablet.png")
+        path.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    private fun checkPlace(tablet: Boolean) {
         val source = DiscoveryFixture()
         val store = ViewModelStore()
         val model = compose.runOnUiThread { source.model().also { store.put("discovery", it) } }
@@ -133,6 +174,7 @@ class MapDiscoveryScreenTest {
                         feedback += it
                     }) {
                         MapScreen(apiKey = "", model = model, offline = false, onSearch = {}, onProfile = {},
+                            layout = if (tablet) HomeLayout.Tablet else HomeLayout.Portrait,
                             playTrack = { error("Discovery started playback") })
                     }
                 }
@@ -142,10 +184,11 @@ class MapDiscoveryScreenTest {
             compose.onNodeWithContentDescription(text(PresentationR.string.map_random)).performClick()
             compose.onNodeWithText(text(PresentationR.string.map_random_action)).performClick()
             assertCardAndCamera(map, source.places[0])
-            compose.onNodeWithText(text(PresentationR.string.map_card_music_loading)).assertIsDisplayed()
+            compose.onNodeWithText(text(PresentationR.string.map_card_music_loading)).performScrollTo().assertIsDisplayed()
             source.music.complete(Unit)
             compose.waitUntil(10_000) { compose.onAllNodes(hasText("Fixture track")).fetchSemanticsNodes().isNotEmpty() }
-            compose.onNodeWithText("Fixture track").assertIsDisplayed()
+            compose.onNodeWithText("Fixture track").performScrollTo().assertIsDisplayed()
+            capturePlace(tablet)
             artists.check(source.track.artist, source.track.id)
             assertTrue(feedback.isEmpty())
 
@@ -153,7 +196,7 @@ class MapDiscoveryScreenTest {
             compose.waitUntil(10_000) { source.events.subscriptionCount.value == 1 }
             assertTrue(source.events.tryEmit(Unit))
             assertCardAndCamera(map, source.places[1])
-            compose.onNodeWithText(text(PresentationR.string.map_card_no_playlist)).assertIsDisplayed()
+            compose.onNodeWithText(text(PresentationR.string.map_card_no_playlist)).performScrollTo().assertIsDisplayed()
             assertEquals(listOf(HapticEffect.Medium), feedback)
             assertEquals(2, source.revalidations.get())
             assertEquals(1, source.poolReads.get())
@@ -189,9 +232,12 @@ class MapDiscoveryScreenTest {
     private fun text(id: Int) = compose.activity.getString(id)
 }
 
-internal class DiscoveryFixture(private val populateMap: Boolean = false) : MusicPlaceRepository, VisiblePlacesCache, ShakeGestureSource, DiscoveryDeviceAccess,
+internal class DiscoveryFixture(private val populateMap: Boolean = false, private val pin: Boolean = false) : MusicPlaceRepository, VisiblePlacesCache, ShakeGestureSource, DiscoveryDeviceAccess,
     DiscoverySettings {
-    val places = listOf(place("Париж", 48.8566, 2.3522), place("Осло", 59.91, 10.75))
+    private val paris = place("Париж", 48.8566, 2.3522)
+    val places = listOf(if (pin) paris.copy(kind = MapPlaceKind.PIN, title = "Ночной маршрут",
+        isEditorialCity = false, description = "Ночная прогулка вдоль реки.") else paris,
+        place("Осло", 59.91, 10.75))
     val music = CompletableDeferred<Unit>()
     val nearbyResults = CompletableDeferred<Unit>()
     val revalidations = AtomicInteger()
@@ -201,7 +247,7 @@ internal class DiscoveryFixture(private val populateMap: Boolean = false) : Musi
     override val locationAccess = flowOf(DeviceAccess.PERMISSION_REQUIRED)
     override val preferences = flowOf(DiscoveryPreferences())
     val track = Track(UUID.randomUUID(), "Fixture track", "Fixture artist", 30.seconds,
-        TrackAvailability.EXTERNAL_ONLY)
+        if (pin) TrackAvailability.IN_APP else TrackAvailability.EXTERNAL_ONLY)
 
     fun model(position: GeoPoint? = null): MapViewModel {
         val random = object : RandomSource {
@@ -217,7 +263,7 @@ internal class DiscoveryFixture(private val populateMap: Boolean = false) : Musi
                     override suspend fun currentLocation() = DomainResult.Success(it)
                 }, this)
             },
-            settings = this, motion = this, deviceAccess = this,
+            settings = this, motion = this, deviceAccess = this, placeMusic = if (pin) this else null,
         )
     }
 
@@ -234,7 +280,11 @@ internal class DiscoveryFixture(private val populateMap: Boolean = false) : Musi
         music.await()
         return DomainResult.Success(listOf(track))
     }
-    override suspend fun getVisible(bounds: GeoBounds, page: PageRequest) = DomainResult.Success(Page(markers, false))
+    val visible = CompletableDeferred<Unit>()
+    override suspend fun getVisible(bounds: GeoBounds, page: PageRequest): DomainResult<Page<MapPlace>> {
+        visible.complete(Unit)
+        return DomainResult.Success(Page(markers, false))
+    }
     override fun observe(bounds: GeoBounds, page: PageRequest) = flowOf(CachedPageState<MapPlace>(null))
     private val markers = if (populateMap) places + place("Сен-Дени", 48.9362, 2.3574) else places
     override suspend fun refresh(bounds: GeoBounds, page: PageRequest) = DomainResult.Success(Unit)

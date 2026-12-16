@@ -1,6 +1,5 @@
 package com.soundscape.app.presentation.map
 
-/** Tracks the native view transitions that need to be balanced when Compose releases it. */
 internal class MapLifecycleState {
     var released = false
         private set

@@ -22,7 +22,6 @@ data class PublishedCoverDto(
     @SerialName("published_at") val published: String? = null,
 )
 
-/** Anonymous RLS reads only. Even a signed-in editor cannot populate this cache with a draft. */
 interface PublicCoverApi {
     @Headers("X-Soundscape-Auth: Public", "Cache-Control: no-store")
     @GET("rest/v1/playlists?select=id,cover_path,is_editorial,visibility,published_at" +

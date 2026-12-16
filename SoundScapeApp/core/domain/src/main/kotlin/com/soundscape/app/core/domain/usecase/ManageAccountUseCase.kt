@@ -14,9 +14,7 @@ import com.soundscape.app.core.domain.model.UserProfile
 import com.soundscape.app.core.domain.repository.AccountRepository
 import com.soundscape.app.core.domain.repository.ProfileEditor
 
-/** Registration, restoration and account deletion through the email account service. */
 class ManageAccountUseCase(private val account: AccountRepository) {
-    /** Registers a new account using the server's password policy. */
     suspend fun register(email: String, password: String): DomainResult<RegistrationStatus> {
         val error = registrationEmailError(email)
         return when {
@@ -27,15 +25,12 @@ class ManageAccountUseCase(private val account: AccountRepository) {
         }
     }
 
-    /** Sends a new confirmation code without repeating registration. */
     suspend fun resendSignup(email: String): DomainResult<Unit> =
         registrationEmailError(email)?.let { DomainResult.Failure(it) } ?: account.resendSignup(email.trim())
 
-    /** Requests password recovery at the given address. */
     suspend fun recover(email: String): DomainResult<Unit> =
         emailError(email)?.let { DomainResult.Failure(it) } ?: account.recover(email)
 
-    /** Verifies a signup or recovery challenge. */
     suspend fun verify(
         purpose: EmailVerificationPurpose,
         proof: EmailVerificationProof,
@@ -54,18 +49,14 @@ class ManageAccountUseCase(private val account: AccountRepository) {
     private fun validateProof(proof: String): DomainResult<Unit> =
         if (proof.isBlank()) invalid("proof", "required") else DomainResult.Success(Unit)
 
-    /** Applies a password within the authorized session. */
     suspend fun changePassword(password: String): DomainResult<Unit> =
         if (password.isEmpty()) invalid("password", "required") else account.changePassword(password)
 
-    /** Requests deletion only after explicit confirmation. */
     suspend fun delete(confirmed: Boolean): DomainResult<AccountDeletionStatus> =
         if (!confirmed) invalid("confirmation", "required") else account.deleteAccount()
 }
 
-/** Validates profile input before applying authorized changes. */
 class EditProfileUseCase(private val editor: ProfileEditor) {
-    /** Validates and normalizes the profile name before saving. */
     suspend operator fun invoke(edit: ProfileEdit): DomainResult<UserProfile> {
         val nameError = profileNameError(edit.displayName)
         if (nameError != null) return DomainResult.Failure(nameError)
@@ -75,11 +66,9 @@ class EditProfileUseCase(private val editor: ProfileEditor) {
 
 private const val MIN_PASSWORD = 8
 
-/** Counts Unicode code points without trimming or changing the password. */
 fun validRegistrationLength(password: String): Boolean =
     password.codePointCount(0, password.length) >= MIN_PASSWORD
 
-/** Validates signup addresses without altering sign-in or recovery. */
 fun registrationEmailError(input: String): DomainError.Validation? {
     val email = input.trim()
     val local = email.substringBefore('@')
@@ -91,7 +80,6 @@ fun registrationEmailError(input: String): DomainError.Validation? {
     return if (invalid) DomainError.Validation("email", "invalid_email") else emailError(email)
 }
 
-/** Matches the existing email input validation for both sign-in and recovery. */
 internal fun emailError(email: String): DomainError.Validation? {
     val parts = email.split('@')
     val valid = parts.size == 2 && parts[0].isNotBlank() && parts[1].isNotBlank() &&

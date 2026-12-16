@@ -44,7 +44,6 @@ import java.util.UUID
 
 private enum class ResultSheet { Catalog, Save, Leave }
 
-/** Displays and edits the result. [playback] controls the draft preview. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PlaylistResultScreen(

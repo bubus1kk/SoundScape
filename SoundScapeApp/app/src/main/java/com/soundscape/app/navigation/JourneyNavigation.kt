@@ -1,5 +1,7 @@
 package com.soundscape.app.navigation
 
+import com.soundscape.app.presentation.journey.JourneyEditor
+import com.soundscape.app.presentation.journey.JourneyOwner
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -7,7 +9,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
+import com.soundscape.app.core.domain.repository.PlaylistReader
+import com.soundscape.app.core.domain.repository.TrackCatalog
+import com.soundscape.app.core.domain.repository.PlaylistGenerator
+import com.soundscape.app.core.domain.repository.GlobalSearchRepository
+import com.soundscape.app.core.domain.repository.LocalContentDrafts
+import com.soundscape.app.playback.PlaybackViewModel
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -34,9 +41,6 @@ import com.soundscape.app.R
 import com.soundscape.app.core.designsystem.ui.components.SoundScapeButton
 import com.soundscape.app.core.domain.model.DomainError
 import com.soundscape.app.core.domain.model.DomainResult
-import com.soundscape.app.core.domain.model.JourneyRouteStatus
-import com.soundscape.app.core.domain.model.JourneyStop
-import com.soundscape.app.core.domain.model.JourneyStopKind
 import com.soundscape.app.core.domain.model.MusicJourney
 import com.soundscape.app.core.domain.model.Page
 import com.soundscape.app.core.domain.model.PageRequest
@@ -52,20 +56,25 @@ import javax.inject.Inject
 internal const val JOURNEYS_ROUTE = "profile/journeys"
 private const val JOURNEY_DETAIL = "$JOURNEYS_ROUTE/{journeyId}"
 
-internal fun NavGraphBuilder.installJourneyRoutes(controller: NavHostController) {
-    composable(JOURNEYS_ROUTE) { JourneyScreen(controller, null) }
+internal fun NavGraphBuilder.installJourneyRoutes(
+    controller: NavHostController, playback: PlaybackViewModel?, chrome: @Composable (@Composable () -> Unit) -> Unit,
+) {
+    composable(JOURNEYS_ROUTE) { chrome { JourneyScreen(controller, null, playback) } }
+    composable("$JOURNEYS_ROUTE/new") { JourneyScreen(controller, null, playback, creating = true) }
+    composable("$JOURNEYS_ROUTE/draft/{id}") { entry ->
+        val id = entry.arguments?.getString("id")?.let { runCatching { UUID.fromString(it) }.getOrNull() }
+        if (id != null) JourneyScreen(controller, id, playback, draft = true)
+    }
     composable(JOURNEY_DETAIL) { entry ->
         val raw = entry.arguments?.getString("journeyId")
         val id = raw?.let { runCatching { UUID.fromString(it) }.getOrNull() }
         if (id == null) {
             JourneyFrame(controller) { Text(stringResource(R.string.journeys_missing)) }
         } else {
-            JourneyScreen(controller, id)
+            chrome { JourneyScreen(controller, id, playback) }
         }
     }
 }
-
-internal data class JourneyOwner(val id: UUID, val identity: UUID)
 
 @HiltViewModel
 internal class JourneyViewModel @Inject constructor(
@@ -73,6 +82,12 @@ internal class JourneyViewModel @Inject constructor(
     private val journeys: MusicJourneys,
     private val places: PlaceCards,
     private val pins: MusicPins,
+    reader: PlaylistReader,
+    catalog: TrackCatalog,
+    generator: PlaylistGenerator,
+    search: GlobalSearchRepository,
+    drafts: LocalContentDrafts,
+    val shares: com.soundscape.app.core.domain.repository.ShareRepository,
 ) : ViewModel() {
     val account = session.accountId
     val identity = session.signInIdentity
@@ -92,29 +107,20 @@ internal class JourneyViewModel @Inject constructor(
         }
     }
 
-    suspend fun detail(owner: JourneyOwner, id: UUID): DomainResult<MusicJourney> {
-        if (!owns(owner)) return DomainResult.Failure(DomainError.Unauthenticated)
-        return when (val result = journeys.get(id)) {
-            is DomainResult.Failure -> result
-            is DomainResult.Success -> {
-                if (owns(owner) && result.value.ownerId == owner.id && result.value.id == id) result
-                else DomainResult.Failure(DomainError.NotFound)
-            }
-        }
-    }
+    private var workspace: JourneySession? = null
 
-    suspend fun stopTitle(owner: JourneyOwner, stop: JourneyStop): String? {
-        if (!owns(owner)) return null
-        val title = when (stop.kind) {
-            JourneyStopKind.PLACE -> (places.getPlace(stop.id) as? DomainResult.Success)?.value?.title
-            JourneyStopKind.PIN -> (pins.get(stop.id) as? DomainResult.Success)?.value?.title
-        }
-        return title?.takeIf { owns(owner) }
-    }
+    fun workspace(owner: JourneyOwner) = workspace?.takeIf { it.owner == owner }
+        ?: JourneySession(owner).also { workspace = it }
+
+    val editor = JourneyEditor(session, journeys, places, pins, reader, catalog, generator, search, drafts)
+
 }
 
 @Composable
-private fun JourneyScreen(controller: NavHostController, id: UUID?) {
+private fun JourneyScreen(
+    controller: NavHostController, id: UUID?, playback: PlaybackViewModel?,
+    creating: Boolean = false, draft: Boolean = false,
+) {
     val model: JourneyViewModel = hiltViewModel()
     val account by model.account.collectAsStateWithLifecycle()
     val identity by model.identity.collectAsStateWithLifecycle()
@@ -124,18 +130,18 @@ private fun JourneyScreen(controller: NavHostController, id: UUID?) {
         restored = true
     }
     val owner = account?.let { ownerId -> identity?.let { JourneyOwner(ownerId, it) } }
-    JourneyFrame(controller) {
+    val workspace = creating || id != null
+    if (restored && owner != null && workspace) {
+        key(owner) { JourneyWorkspace(controller, model, owner, id, draft, playback) }
+    } else JourneyFrame(controller) {
         when {
             !restored -> CircularProgressIndicator()
             owner == null -> SoundScapeButton(stringResource(R.string.journeys_sign_in),
                 { controller.openProfileRoute(ProfileNavigation.SignIn) })
             else -> key(owner.id, owner.identity) {
-                if (id == null) JourneyList(model, owner) {
+                SoundScapeButton("Новое путешествие", { controller.navigate("$JOURNEYS_ROUTE/new") })
+                JourneyList(model, owner) {
                     if (model.owns(owner)) controller.openProfileRoute("$JOURNEYS_ROUTE/$it")
-                } else JourneyDetail(model, owner, id) {
-                    if (model.owns(owner)) {
-                        controller.openProfileRoute(playlistViewerRoute(it, AppDestination.Library.route))
-                    }
                 }
             }
         }
@@ -174,40 +180,6 @@ private fun JourneyList(model: JourneyViewModel, owner: JourneyOwner, open: (UUI
             if (state.value.hasMore) item {
                 SoundScapeButton(stringResource(R.string.journeys_next), { offset += request.limit })
             }
-        }
-    }
-}
-
-@Composable
-private fun JourneyDetail(model: JourneyViewModel, owner: JourneyOwner, id: UUID, playlist: (UUID) -> Unit) {
-    var retry by remember { mutableIntStateOf(0) }
-    val result = key(id, retry) {
-        val value by produceState<DomainResult<MusicJourney>?>(null) { this.value = model.detail(owner, id) }
-        value
-    }
-    when (val state = result) {
-        null -> CircularProgressIndicator()
-        is DomainResult.Failure -> JourneyError(state.error) { retry++ }
-        is DomainResult.Success -> JourneyStops(state.value, model, owner, playlist)
-    }
-}
-
-@Composable
-private fun JourneyStops(
-    journey: MusicJourney, model: JourneyViewModel, owner: JourneyOwner, playlist: (UUID) -> Unit) {
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { Text(journey.title, style = MaterialTheme.typography.titleLarge) }
-        if (journey.route?.status == JourneyRouteStatus.NEEDS_EDIT) item {
-            Text(stringResource(R.string.journeys_incomplete))
-        }
-        itemsIndexed(journey.stops) { index, stop ->
-            val title by produceState<String?>(null, stop) { this.value = model.stopTitle(owner, stop) }
-            val fallback = if (stop.kind == JourneyStopKind.PLACE) R.string.journeys_unknown_place
-            else R.string.journeys_unknown_pin
-            Text(stringResource(R.string.journeys_stop_line, index + 1, title ?: stringResource(fallback)))
-        }
-        journey.playlistId?.let { id ->
-            item { SoundScapeButton(stringResource(R.string.journeys_playlist), { playlist(id) }) }
         }
     }
 }

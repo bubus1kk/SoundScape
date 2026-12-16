@@ -8,7 +8,6 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
-/** Editable copy of an existing entry, including the revision the user opened. */
 @Entity(tableName = "entry_edits", primaryKeys = ["accountId", "objectId"])
 data class EntryEditEntity(
     val accountId: String,
@@ -36,7 +35,6 @@ interface EntryEditDao {
     suspend fun deleteAccount(account: String)
 }
 
-/** Retain user input and attachment links. A pending delete must never run after upgrade. */
 val MIGRATION_3_4 = object : Migration(3, 4) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("""CREATE TABLE entry_edits (accountId TEXT NOT NULL, objectId TEXT NOT NULL,

@@ -31,7 +31,6 @@ internal fun validatePlaylist(input: PlaylistInput): DomainResult<Unit> = valida
 internal fun validatePin(input: MusicPinInput): DomainResult<Unit> =
     validateTitle(input.title).flatMap { validateAttachments(input.trackIds, input.photos, MAX_PIN_PHOTOS) }
 
-/** Validates the incomplete editor draft before converting it to a writable pin. */
 fun LocalContentInput.Pin.validatedInput(): DomainResult<MusicPinInput> {
     val point = coordinates ?: return invalid("coordinates", "required")
     val input = MusicPinInput(

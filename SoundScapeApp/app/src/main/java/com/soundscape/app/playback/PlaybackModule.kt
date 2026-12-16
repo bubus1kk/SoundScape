@@ -60,7 +60,6 @@ internal abstract class PlaybackModule {
     }
 }
 
-/** Allows process entry points to retrieve the production audio resources. */
 @EntryPoint
 @InstallIn(SingletonComponent::class)
 @OptIn(UnstableApi::class)

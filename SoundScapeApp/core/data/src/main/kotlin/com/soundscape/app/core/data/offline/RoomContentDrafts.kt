@@ -21,7 +21,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-/** Durable per-partition editor snapshots with optimistic local revisions. */
 internal class RoomContentDrafts @Inject constructor(
     private val database: SoundScapeDatabase,
     private val clock: Clock,

@@ -145,7 +145,6 @@ internal fun SoundScapeNavHost(
                     LibraryDestination(controller, libraryEntry, layout, playback, snackbar, offline,
                         imageLoader, libraryContent)
                 }
-                // Saved navigation entries are indexed by destination ID, not by arguments.
                 searchOrigins.forEach { (route, origin) ->
                     composable(route) { SearchRoute(controller, imageLoader, offline, playback, origin.route) }
                 }

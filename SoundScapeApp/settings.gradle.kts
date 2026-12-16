@@ -19,7 +19,6 @@ pluginManagement {
         gradlePluginPortal()
     }
 }
-// GitHub Actions installs JDK 25 before starting Gradle.
 buildscript {
     if (!providers.environmentVariable("GITHUB_ACTIONS").map(String::toBoolean).getOrElse(false)) {
         repositories { gradlePluginPortal() }
@@ -40,7 +39,6 @@ dependencyResolutionManagement {
 rootProject.name = "SoundScapeApp"
 include(":core:domain")
 if (providers.gradleProperty("domainOnly").map(String::toBoolean).getOrElse(false)) {
-    // Select before Gradle resolves the Android root plugins block.
     rootProject.buildFileName = "domain-only.gradle.kts"
 } else {
     include(":core:database", ":core:network", ":app", ":core:data", ":presentation", ":core:designsystem")

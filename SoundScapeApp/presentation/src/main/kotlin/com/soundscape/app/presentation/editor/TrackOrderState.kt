@@ -14,7 +14,6 @@ import com.soundscape.app.presentation.generation.JourneyDragState
 import com.soundscape.app.presentation.haptics.rememberReorderHaptics
 import java.util.UUID
 
-/** Tracks the viewport of the scrolling form so dragging a row can scroll the entire page. */
 class TrackOrderState internal constructor(
     internal val drag: JourneyDragState,
     val viewport: Modifier,

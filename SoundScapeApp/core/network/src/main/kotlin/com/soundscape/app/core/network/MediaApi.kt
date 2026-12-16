@@ -19,7 +19,6 @@ data class MediaRequestDto(
 )
 
 interface MediaApi {
-    // @Streaming bodies are consumed inside onResponse. Retrofit's Android default is Main.
     @SkipCallbackExecutor
     @Streaming
     @Headers("X-Soundscape-Auth: OptionalUser", "Cache-Control: no-store")

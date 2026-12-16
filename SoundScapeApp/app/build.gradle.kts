@@ -8,7 +8,6 @@ plugins {
     alias(libs.plugins.detekt)
 }
 
-// Resolve actual host jars (including protobuf), not just dependency metadata.
 tasks.register("prepareInstrumentationHost") {
     val host = configurations.getByName("unified-test-platform-android-test-plugin-host-additional-test-output")
     inputs.files(host)

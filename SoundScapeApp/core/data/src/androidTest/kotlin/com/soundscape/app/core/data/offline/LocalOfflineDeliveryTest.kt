@@ -90,7 +90,6 @@ import retrofit2.converter.kotlinx.serialization.asConverterFactory
 private const val LOCAL_HOST = "10.0.2.2"
 private const val LOCAL_PORT = 56421
 
-/** Opt-in test against the isolated AVD gateway and its independent Supabase accounts. */
 class LocalOfflineDeliveryTest {
     @Test
     fun recentRecordingsAreDistinctReactiveAndScopedToTheCurrentPartition() = runBlocking {

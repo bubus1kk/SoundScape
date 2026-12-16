@@ -51,7 +51,6 @@ internal fun NavGraphBuilder.installDiaryEditor(controller: NavHostController, l
 }
 
 internal fun NavHostController.finishDiaryEdit(local: Boolean) {
-    // SS17 displays the server version. A local edit is reopened from the draft card in SS16.
     if (local && popBackStack(DIARY_ROUTE, false)) return
     val previous = previousBackStackEntry
     if (!local && previous?.destination?.route == "$DIARY_ROUTE/{entryId}") {
@@ -111,7 +110,7 @@ private fun SavedForm(
         model.saveEdit(owner, entry, form.editInput(entry), local)
     }, addPhoto = { picker.launch("image/*") })
     LaunchedEffect(entry.photos) { form.updatePhotos(entry.photos.map { it.value }) }
-    DiaryForm(form, actions, DiaryFormStatus(status.busy, offline, status.error != null, true, conflict),
+    DiaryForm(form, actions, DiaryFormStatus(status.busy, offline, status.error != null, true, conflict, status.error),
         entry.photos.size) { index ->
         val ref = entry.photos[index].value
         val prefix = "local-edit/${owner.account}/${entry.id}/"

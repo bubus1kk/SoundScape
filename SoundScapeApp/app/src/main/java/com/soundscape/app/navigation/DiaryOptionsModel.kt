@@ -169,12 +169,14 @@ private fun DiaryPins(form: DiaryFormState, offline: Boolean, close: () -> Unit)
     DiarySheet(R.string.d18_pin, close) {
         DiaryOption(Ui.drawable.ic_map_pinned, stringResource(R.string.d18_choose_pin), form.pin == null) {
             form.pin = null
+            form.pinVisibility = null
             form.pinTitle = ""
             close()
         }
         items.forEach { pin ->
             DiaryOption(Ui.drawable.ic_map_pin, pin.title, form.pin == pin.id) {
                 form.pin = pin.id
+                form.pinVisibility = pin.visibility
                 form.pinTitle = pin.title
                 form.point = pin.coordinates
                 form.place = pin.title

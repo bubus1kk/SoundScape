@@ -12,7 +12,6 @@ import com.soundscape.app.core.domain.model.ArtistCredit
 import com.soundscape.app.core.domain.model.artistLabel
 import java.util.UUID
 
-/** An empty credit list requests a lookup by track ID. */
 typealias OpenTrackArtists = (UUID, List<ArtistCredit>) -> Unit
 
 val LocalOpenTrackArtists = staticCompositionLocalOf<OpenTrackArtists?> { null }
@@ -42,7 +41,6 @@ internal fun linkedCredits(
             open(track, selection)
         }, start, end)
     }
-    // Only the catalog knows where an artist name ends. Suffixes (duration, source) stay plain.
     if (credits.artistLabel() == artists) {
         var offset = 0
         for (credit in credits) {

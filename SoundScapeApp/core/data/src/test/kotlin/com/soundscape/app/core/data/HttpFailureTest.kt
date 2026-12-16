@@ -17,6 +17,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import okhttp3.ResponseBody.Companion.toResponseBody
 import okhttp3.Call
 import okhttp3.EventListener
 import okhttp3.MediaType.Companion.toMediaType
@@ -33,6 +34,19 @@ import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import kotlin.time.Duration.Companion.seconds
 
 class HttpFailureTest {
+    @Test fun diaryUploadRetryAndPinRejection() {
+        assertTrue(draftUploadError(400) is DomainError.Validation)
+        assertTrue(draftUploadError(409) is DomainError.Validation)
+        val photo = byteArrayOf(1, 2, 3)
+        assertTrue(matchesDraftPhoto(photo.toResponseBody(), photo))
+        for (different in listOf(byteArrayOf(1, 2), byteArrayOf(1, 2, 4), photo + 4.toByte())) {
+            assertEquals(false, matchesDraftPhoto(different.toResponseBody(), photo))
+        }
+        assertEquals(null, draftUploadError(403))
+        assertEquals(DomainError.Validation("pin", "inaccessible"),
+            NetworkErrorMapper(Json).http(422, """{"code":"PT422","message":"INVALID_PIN_REFERENCE"}""", null))
+    }
+
     private fun reader(server: MockWebServer, client: OkHttpClient = OkHttpClient(), configured: Boolean = true):
         RemoteTrackSearcher {
         val api = Lazy {

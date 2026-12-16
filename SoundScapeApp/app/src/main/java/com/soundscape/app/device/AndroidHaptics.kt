@@ -53,7 +53,6 @@ internal class PreferenceHaptics(
     }
 }
 
-/** Holds the resumed window weakly and reads the committed DataStore preference at dispatch. */
 @Singleton
 internal class AndroidHaptics @Inject constructor(settings: DiscoverySettings) : HapticFeedbackController {
     private var output: ViewHapticOutput? = null
@@ -123,7 +122,6 @@ private fun View.playLegacyPulse(duration: Long): Boolean {
 
 @Suppress("DEPRECATION")
 private fun View.legacyHapticsEnabled(): Boolean {
-    // Modern Android applies its touch feedback policy inside the native call.
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) return true
     return Settings.System.getInt(context.contentResolver, Settings.System.HAPTIC_FEEDBACK_ENABLED, 1) != 0
 }

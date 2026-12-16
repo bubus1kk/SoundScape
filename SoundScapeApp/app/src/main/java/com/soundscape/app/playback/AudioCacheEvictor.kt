@@ -5,7 +5,6 @@ import androidx.media3.datasource.cache.Cache
 import androidx.media3.datasource.cache.CacheEvictor
 import androidx.media3.datasource.cache.CacheSpan
 
-/** Evicts least-recently-used spans while active readers finish their current resource. */
 @UnstableApi
 internal class AudioCacheEvictor(initialBudget: Long, private val pinned: (String) -> Boolean) : CacheEvictor {
     @Volatile var limit = initialBudget

@@ -34,7 +34,6 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.time.Duration.Companion.milliseconds
 
-/** Public map detail and radius queries backed by RLS and the map RPCs. */
 @Singleton
 class RemoteMusicPlaces @Inject constructor(
     private val api: Lazy<MapContentApi>,
@@ -68,7 +67,6 @@ class RemoteMusicPlaces @Inject constructor(
 
     override suspend fun getDiscoveryCandidates(page: PageRequest): DomainResult<Page<MapPlace>> {
         val result = discoveryPage(DiscoveryCandidatesDto(page.limit, page.offset))
-        // Older deployments retain the original music-required discovery contract.
         return if (result is DomainResult.Failure && result.error == DomainError.NotFound) {
             visible.getVisible(WORLD, page)
         } else result
@@ -175,7 +173,6 @@ private fun worldBounds(): GeoBounds {
     return (GeoBounds.create(southWest, northEast) as DomainResult.Success).value
 }
 
-/** Exact recording metadata and source availability are read independently. */
 class RemoteTrackCatalog @Inject constructor(
     private val searcher: TrackSearcher,
     private val metadata: TrackMetadataReader,

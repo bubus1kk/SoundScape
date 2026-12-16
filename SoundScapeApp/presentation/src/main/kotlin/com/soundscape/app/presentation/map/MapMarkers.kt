@@ -46,7 +46,6 @@ internal class MapMarkers(
             PropertyFactory.circleStrokeColor(Color.WHITE),
             PropertyFactory.circleStrokeWidth(CLUSTER_STROKE_DP),
         ))
-        // The local background style has no glyph source. A text layer can prevent cluster tiles from rendering.
         if (hasGlyphs) {
             style.addLayer(SymbolLayer(COUNTS, SOURCE).withFilter(cluster).withProperties(
                 PropertyFactory.textField(Expression.toString(Expression.get("point_count_abbreviated"))),
@@ -107,7 +106,6 @@ internal class MapMarkers(
     }
 }
 
-/** Routes a rendered feature to selection or cluster expansion. */
 internal fun dispatchMarkerClick(
     feature: Feature?,
     expansionZoom: (Feature) -> Int,

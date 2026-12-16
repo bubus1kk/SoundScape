@@ -134,7 +134,8 @@ private fun LibraryTile(
 
 private fun LibraryItem.openEditorOrViewer(actions: LibraryActions): (() -> Unit)? = when (this) {
     is LibraryItem.Playlist -> { { actions.openSaved(this) } }
-    is LibraryItem.Draft -> actions.openDraft?.takeIf { draft.input !is LocalContentInput.Journey }?.let {
+    is LibraryItem.Journey -> actions.openJourney?.let { open -> { open(id) } }
+    is LibraryItem.Draft -> actions.openDraft?.let {
         { it(this) }
     }
     else -> null

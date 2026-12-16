@@ -48,7 +48,6 @@ internal data class MapPlacesState(
     val loading: Boolean get() = load != MapPlacesLoad.Idle
 }
 
-/** Coordinates the viewport, explicit nearby requests and discovery results on the map. */
 @HiltViewModel
 class MapViewModel @Inject constructor(
     private val getPlaces: GetVisiblePlacesUseCase,
@@ -61,7 +60,9 @@ class MapViewModel @Inject constructor(
     private val motion: ShakeGestureSource? = null,
     private val deviceAccess: DiscoveryDeviceAccess? = null,
     private val publicMusicPin: GetPublicMusicPinUseCase? = null,
-    private val placeMusic: MusicPlaceRepository? = null,
+    internal val placeMusic: MusicPlaceRepository? = null,
+    internal val social: com.soundscape.app.core.domain.repository.SocialRepository? = null,
+    internal val playlists: com.soundscape.app.core.domain.repository.PlaylistReader? = null,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(MapPlacesState())
     internal val state = mutableState.asStateFlow()
@@ -134,7 +135,6 @@ class MapViewModel @Inject constructor(
         if (current.selected?.id == id) mutableState.value = update(current)
     }
 
-    /** Opens an exact public place from search or a music notification. */
     internal suspend fun openCity(
         id: UUID, requirePlaylist: Boolean = false, kind: MapPlaceKind = MapPlaceKind.CITY,
     ) {
@@ -155,7 +155,6 @@ class MapViewModel @Inject constructor(
         }
     }
 
-    /** Fetches the first server-sorted page after an explicit Nearby action. */
     fun loadNearby() {
         selectionJob?.cancel()
         discovery.loadNearby()

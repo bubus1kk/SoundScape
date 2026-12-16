@@ -129,7 +129,9 @@ class NetworkErrorMapper @Inject constructor(private val json: Json) {
             code == "PT401" && message == "AUTH_REQUIRED") DomainError.Unauthenticated
         else DomainError.Unexpected
     private fun validationError(code: String?, message: String?): DomainError =
-        if (code == "NO_CANDIDATES") DomainError.NoCandidates
+        if (code == "PT422" && message == "INVALID_PIN_REFERENCE") DomainError.Validation("pin", "inaccessible")
+        else if (code == "PT422" && message == "INVALID_MEDIA_PATH") DomainError.Validation("photo", "unavailable")
+        else if (code == "NO_CANDIDATES") DomainError.NoCandidates
         else if (code == "invalid_credentials") DomainError.InvalidCredentials
         else if (code == "weak_password") DomainError.Validation("password", "weak_password")
         else if (code == "same_password") DomainError.Validation("password", "same_password")
@@ -146,11 +148,9 @@ class RemoteCall @Inject constructor(
     suspend fun <T : Any, R> execute(request: suspend () -> Response<T>, map: (T) -> R): DomainResult<R> =
         execute(request, { null }, map)
 
-    /** Executes an operation whose successful response is allowed to have no body. */
     suspend fun executeEmpty(request: suspend () -> Response<Void>): DomainResult<Unit> =
         executeResponse(request) { Unit }
 
-    /** Supplies the status and deserialized body for operations with distinct successful statuses. */
     suspend fun <T : Any, R> executeStatus(
         request: suspend () -> Response<T>, map: (Int, T) -> R,
     ): DomainResult<R> = executeResponse(request) { map(it.code(), requireNotNull(it.body())) }

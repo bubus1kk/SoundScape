@@ -425,7 +425,6 @@ class AudiusPlaybackTest {
     private fun audioFixture(): PlaybackResources =
         EntryPointAccessors.fromApplication(test.targetContext, PlaybackResources::class.java)
 
-    /** Runs in two instrumentation processes with a force-stop between phases. */
     @Test
     @OptIn(UnstableApi::class)
     fun authorizedAudioRemainsPlayableAfterForceStop() {
@@ -572,7 +571,7 @@ class AudiusPlaybackTest {
 
     private fun foregroundPlaybackService() = runningPlaybackService()?.foreground == true
 
-    @Suppress("DEPRECATION") // Since API 26 this API still reports the caller's own services.
+    @Suppress("DEPRECATION")
     private fun runningPlaybackService(): ActivityManager.RunningServiceInfo? =
         checkNotNull(test.targetContext.getSystemService(ActivityManager::class.java))
             .getRunningServices(Int.MAX_VALUE).firstOrNull { it.service.className == PlaybackService::class.java.name }
@@ -586,7 +585,6 @@ class AudiusPlaybackTest {
         }
     }
 
-    /** Owns test bindings and clears playback even when the scenario is stopped or throws. */
     private inner class PlaybackFixture : AutoCloseable {
         var owner: MainActivity? = null
         val activity get() = checkNotNull(owner)
@@ -623,7 +621,6 @@ class AudiusPlaybackTest {
         }
     }
 
-    /** Prepares Android's Swipe keyguard on instrumentation devices without credentials. */
     private inner class Lockscreen : AutoCloseable {
         private val keyguard = checkNotNull(test.targetContext.getSystemService(KeyguardManager::class.java))
         private val power = checkNotNull(test.targetContext.getSystemService(PowerManager::class.java))
@@ -748,8 +745,8 @@ internal fun writePcmFixture(file: File, durationSeconds: Int = 8) {
         putInt(dataSize + 36)
         put("WAVEfmt ".encodeToByteArray())
         putInt(16)
-        putShort(1) // PCM
-        putShort(1) // mono
+        putShort(1)
+        putShort(1)
         putInt(sampleRate)
         putInt(sampleRate * bytesPerSample)
         putShort(bytesPerSample.toShort())

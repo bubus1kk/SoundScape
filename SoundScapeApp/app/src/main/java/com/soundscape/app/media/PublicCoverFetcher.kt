@@ -21,7 +21,6 @@ private const val LOCK_COUNT = 32
 
 private data class Verified(val cover: PublishedCover, val completed: Long = System.nanoTime())
 
-/** Object permissions are independent. Identical versions share the expensive transfer and decode. */
 internal class PublicCoverFetcher(
     private val source: PublicCoverSource,
     private val storage: CoverStorage,
@@ -37,7 +36,6 @@ internal class PublicCoverFetcher(
         val owner = digest("${source.origin}/${data.request.objectType}/${data.request.objectId}".toByteArray())
         val started = System.nanoTime()
         owners.stripe(owner).withLock {
-            // Only callers already waiting for this same read can share its online verification.
             val joined = last.get(owner)?.takeIf { it.completed >= started && it.cover == data }
             val confirmed = if (options.networkCachePolicy.readEnabled) {
                 joined?.cover ?: verify(data, owner)
@@ -48,7 +46,6 @@ internal class PublicCoverFetcher(
             val trustedAt = storage.trustedAt(owner, version, now())
             if (trustedAt == null) {
                 if (confirmed == null) throw MediaImageException(DomainError.Network)
-                // Invalidate the previous version even if transfer of its replacement is cancelled.
                 storage.revoke(owner)
             }
             val (bitmap, from) = render(cover, options, owner, version, confirmed != null)
@@ -116,7 +113,6 @@ internal class PublicCoverFetcher(
             is DomainResult.Success -> EncodedCover(response.value.bytes, response.value.mimeType)
             is DomainResult.Failure -> deny(data, owner, response.error)
         }
-        // v1-media resolves the object, not a path. Reject a publication change during the transfer.
         val confirmed = source.publishedPath(data.request)
         if (confirmed !is DomainResult.Success || confirmed.value != data.path) deny(data, owner, DomainError.NotFound)
         val bitmap = try {

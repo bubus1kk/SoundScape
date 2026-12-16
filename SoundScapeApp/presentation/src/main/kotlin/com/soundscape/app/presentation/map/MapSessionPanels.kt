@@ -94,3 +94,24 @@ internal fun MapViewModel.clearMapLayerSelection() {
     discovery.dismissNearby()
     discovery.cancelRandom()
 }
+
+@Composable
+internal fun SessionPanels(
+    model: MapViewModel, actions: MapDeviceActions, account: MapAccount?,
+    panel: MapPanel?, layer: MapLayer, dismiss: () -> Unit, change: (MapLayer) -> Unit,
+) {
+    MapSessionPanels(
+        panel, layer, guest = account == null, close = { dismiss() },
+        signIn = { dismiss(); actions.onSignIn() },
+        chooseLayer = {
+            model.clearMapLayerSelection()
+            change(it)
+            dismiss()
+        },
+        random = {
+            dismiss()
+            if (layer == MapLayer.Own) change(MapLayer.Public)
+            model.discovery.chooseRandomPlace()
+        },
+    )
+}

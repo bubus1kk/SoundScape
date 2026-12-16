@@ -38,7 +38,6 @@ import retrofit2.http.POST
 import retrofit2.http.Path
 import retrofit2.http.Tag
 
-/** Real Storage, PostgREST and v1-media against the opt-in CLOSE fixture. */
 class LocalMediaCloseTest {
     @Test fun avatarAndPlaylistReplacement() = runBlocking {
         val fixture = CloseFixture()

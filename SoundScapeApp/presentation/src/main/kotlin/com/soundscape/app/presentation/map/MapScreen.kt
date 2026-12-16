@@ -33,6 +33,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.soundscape.app.core.domain.model.MapPlace
@@ -48,7 +49,6 @@ import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTheme
 import com.soundscape.app.presentation.R
 import java.util.UUID
 
-/** Displays the map and its explicit device-assisted discovery actions. */
 @Composable
 fun MapScreen(
     apiKey: String,
@@ -71,25 +71,21 @@ fun MapScreen(
     openCoordinatePicker: (() -> Unit)? = null,
     editPin: ((UUID) -> Unit)? = null,
     pinRefresh: Int = 0,
+    shareBase: String = "",
 ) {
-    val colors = SoundScapeTheme.colors
-    Column(Modifier.fillMaxSize()) {
-        MapHeader(onSearch, onProfile)
-        Surface(
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            color = colors.surfaceAlt,
-        ) {
-            if (model == null) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    MapMessage(stringResource(R.string.map_config_missing))
-                }
-            } else {
-                ConfiguredMap(apiKey.trim(), model, offline, accountModel, MapDeviceActions(
-                    placeId, requestNearby, playTrack, permissionDialogVisible, requireMusicPlaylist, targetKind,
-                    openPlaylist, locationEnabled, onSignIn, layout, artwork, openCoordinatePicker, editPin, pinRefresh,
-                ))
+    if (model == null) {
+        Column(Modifier.fillMaxSize()) {
+            MapHeader(onSearch, onProfile)
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                MapMessage(stringResource(R.string.map_config_missing))
             }
         }
+    } else {
+        ConfiguredMap(apiKey.trim(), model, offline, accountModel, MapDeviceActions(
+            placeId, requestNearby, playTrack, permissionDialogVisible, requireMusicPlaylist, targetKind,
+            openPlaylist, locationEnabled, onSignIn, layout, artwork, openCoordinatePicker, editPin, pinRefresh,
+            shareBase,
+        ) { MapHeader(onSearch, onProfile) })
     }
 }
 
@@ -161,45 +157,40 @@ private fun AccountMap(
     val select = if (markerLayer == MapLayer.Own) own.select else model::select
     val retry = if (markerLayer == MapLayer.Own) own.retry else model::retry
     val modal = panel != null || actions.permissionDialogVisible ||
-        (actions.layout == HomeLayout.Portrait && places.selected != null)
+        places.selected != null
     val openPanel = { requested: MapPanel ->
         openAccountMapPanel(requested, model, random, actions.openCoordinatePicker, account) { panel = it }
     }
     NearbyCancellation(model.discovery)
     NearbyBackHandler(nearby, modal, places.selected, model.discovery)
-    MapViewportLayout(actions.layout, details = {
-        AccountMapDetails(places, actions, music, actions.editOwnPin(ownLayer, account), openPanel)
-    }) { viewport ->
-        MapNativeViewport(apiKey, model, viewport, offline, markerLayer, zoom, markers, focus, select) {
-                status, tilesMissing, retryTiles ->
-            MapDiscoveryCameraEffects(model.discovery, random, zoom, status)
-            MapLoadingEffects(status, actions, model)
-            val shakeBlock = mapShakeBlock(modal || places.selected != null, ownLayer, nearby, random, status)
-            ShakeEffect(model.discovery, shakeBlock)
-            MapControls(layer, actions.layout == HomeLayout.Landscape, actions.requestNearby, openPanel)
-            if (!modal) MapContentOverlay(
-                status, places, nearby, random, actions, retry, offline, tilesMissing, markers.isEmpty(),
-                retryTiles,
-            )
+    val mapModifier = if (places.selected == null) Modifier else Modifier.clearAndSetSemantics {}
+    Column(mapModifier.fillMaxSize()) {
+        actions.header()
+        Box(Modifier.weight(1f)) {
+            MapViewportLayout(actions.layout, details = {
+                AccountMapDetails(places, actions, music, actions.editOwnPin(ownLayer, account), openPanel)
+            }) { viewport ->
+                MapNativeViewport(apiKey, model, viewport, offline, markerLayer, zoom, markers, focus, select) {
+                        status, tilesMissing, retryTiles ->
+                    MapDiscoveryCameraEffects(model.discovery, random, zoom, status)
+                    MapLoadingEffects(status, actions, model)
+                    val shakeBlock = mapShakeBlock(modal, ownLayer, nearby, random, status)
+                    ShakeEffect(model.discovery, shakeBlock)
+                    MapControls(layer, actions.layout == HomeLayout.Landscape, actions.requestNearby, openPanel)
+                    if (!modal) MapContentOverlay(
+                        status, places, nearby, random, actions, retry, offline, tilesMissing, markers.isEmpty(),
+                        retryTiles,
+                    )
+                }
+            }
         }
     }
-    MapSessionPanels(
-        panel, layer, guest = account == null, close = { panel = null },
-        signIn = { panel = null; actions.onSignIn() },
-        chooseLayer = {
-            model.clearMapLayerSelection()
-            layer = it
-            panel = null
-        },
-        random = {
-            panel = null
-            if (ownLayer) layer = MapLayer.Public
-            model.discovery.chooseRandomPlace()
-        },
-    )
-    if (actions.layout == HomeLayout.Portrait) {
-        MapDialogs(places, actions.playTrack, actions.openPlaylist, actions.artwork, music,
-            actions.editOwnPin(ownLayer, account)) { select(null) }
+    SessionPanels(model, actions, account, panel, layer, { panel = null }, { layer = it })
+    places.selected?.let { place ->
+        key(place.kind, place.id) {
+            PlaceDetail(place, places.discoveryTrack, music, actions,
+                actions.editOwnPin(ownLayer, account), model, account) { select(null) }
+        }
     }
 }
 
@@ -260,6 +251,8 @@ internal data class MapDeviceActions(
     val openCoordinatePicker: (() -> Unit)?,
     val editPin: ((UUID) -> Unit)?,
     val pinRefresh: Int,
+    val shareBase: String,
+    val header: @Composable () -> Unit,
 ) {
     fun editOwnPin(ownLayer: Boolean, account: MapAccount?) = editPin.takeIf { ownLayer && account != null }
 }

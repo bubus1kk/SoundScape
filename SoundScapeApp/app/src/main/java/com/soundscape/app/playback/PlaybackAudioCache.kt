@@ -31,7 +31,6 @@ internal const val KEY_PREFIX = "soundscape-audio/"
 internal const val LOCAL_CACHE_SCHEME = "soundscape-cache"
 private val providerName = Regex("[a-zA-Z0-9_-]{1,64}")
 
-/** Shares one private media cache between the single player and local cache management. */
 @Singleton
 @UnstableApi
 internal class PlaybackAudioCache @Inject constructor(
@@ -49,7 +48,6 @@ internal class PlaybackAudioCache @Inject constructor(
 
     val limits get() = preferences.limits
 
-    /** Returns a range-complete source with a private URI and no network fallback. */
     suspend fun offlineSource(trackId: UUID, owner: UUID?): PlaybackSource.InApp? = withContext(Dispatchers.IO) {
         val id = files.matchingKeys(trackId, owner).singleOrNull { files.completeLength(it) != null }
         id?.let { PlaybackSource.InApp(trackId, URI.create("$LOCAL_CACHE_SCHEME://recording/$trackId"),
@@ -64,13 +62,11 @@ internal class PlaybackAudioCache @Inject constructor(
             keys.count { files.completeLength(it) != null } == 1)
     }
 
-    /** Invalidates stale or explicitly revoked grants when an online resolution succeeds. */
     suspend fun reviewSource(source: PlaybackSource, owner: UUID?) = withContext(Dispatchers.IO) {
         val allowed = (source as? PlaybackSource.InApp)?.takeIf { it.cacheAllowed }?.let { key(it, owner) }
         files.matchingKeys(source.trackId, owner).filter { it != allowed }.forEach(files::invalidate)
     }
 
-    /** Returns a stable key for a provider, recording and local partition. */
     fun key(source: PlaybackSource.InApp, owner: UUID? = profile.accountId.value): String? {
         val provider = source.provider?.takeIf(providerName::matches) ?: return null
         val variant = source.cacheVariant?.let { ":$it" }.orEmpty()
@@ -78,7 +74,6 @@ internal class PlaybackAudioCache @Inject constructor(
         return if (allowed) "$KEY_PREFIX${owner ?: "guest"}/${source.trackId}/$provider$variant" else null
     }
 
-    /** Builds source routing with writable cache only for explicitly marked MediaItems. */
     fun factory(): DataSource.Factory {
         val upstream = DefaultDataSource.Factory(context)
         return DataSource.Factory {
@@ -108,12 +103,10 @@ internal class PlaybackAudioCache @Inject constructor(
         }
     }
 
-    /** A definitive denial applies even when the resolver returned no playable source. */
     suspend fun revoke(track: UUID, owner: UUID?) = withContext(Dispatchers.IO) {
         files.matchingKeys(track, owner).forEach(files::invalidate)
     }
 
-    /** Counts only unambiguous full recordings of this account, never another profile's library. */
     suspend fun completeCount() = withContext(Dispatchers.IO) {
         val prefix = "$KEY_PREFIX${profile.accountId.value ?: "guest"}/"
         files.cache.keys.asSequence().filter {
@@ -121,7 +114,6 @@ internal class PlaybackAudioCache @Inject constructor(
         }.groupingBy { it.removePrefix(prefix).substringBefore('/') }.eachCount().count { it.value == 1 }
     }
 
-    /** Reports cache bytes across partitions without exposing any partition's track metadata. */
     suspend fun bytes() = withContext(Dispatchers.IO) { files.cache.cacheSpace }
 
     override suspend fun setLimit(limit: AudioCacheLimit): DomainResult<Unit> = storage {
@@ -133,7 +125,6 @@ internal class PlaybackAudioCache @Inject constructor(
         files.cache.keys.forEach(files::invalidate)
     }
 
-    /** Retires only the deleted account's audio and defers removal when a reader holds a span. */
     suspend fun purgeAccount(account: UUID) = withContext(Dispatchers.IO) { files.purge(account) }
 }
 

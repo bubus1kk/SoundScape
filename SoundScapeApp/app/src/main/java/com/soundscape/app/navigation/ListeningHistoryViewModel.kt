@@ -44,7 +44,6 @@ internal data class HistoryState(
     val loading: Boolean = false,
 )
 
-/** Displays and edits only the history partition of the active account. */
 @HiltViewModel
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class ListeningHistoryViewModel @Inject constructor(

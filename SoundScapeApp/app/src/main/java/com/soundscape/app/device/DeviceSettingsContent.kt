@@ -36,7 +36,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
-/** Exposes device preferences and the current registration outcome to the Settings page. */
 @HiltViewModel
 internal class DeviceSettingsModel @Inject constructor(
     private val settings: DiscoverySettings,

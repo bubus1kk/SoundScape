@@ -32,7 +32,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** Exercises the existing history route's action model against its real Room repository. */
 class ListeningHistoryActionsTest {
     @Test
     fun switchingAccountsStartsHistoryAtTheFirstPage() = runBlocking {

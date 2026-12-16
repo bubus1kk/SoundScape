@@ -46,7 +46,6 @@ internal sealed interface NearbyPlaces {
 internal fun NearbyPlaces.resultMarkers(): List<MapPlace>? =
     (this as? NearbyPlaces.Results)?.places?.takeIf { it.isNotEmpty() }
 
-/** Maintains the lifecycle and result states for the two device-assisted map actions. */
 internal class MapDiscovery(
     private val scope: CoroutineScope,
     private val nearby: GetNearbyPlacesUseCase?,
@@ -152,7 +151,6 @@ internal class MapDiscovery(
         start?.let { from -> shakeDebug { "$event elapsedMs=${from.elapsedNow().inWholeMilliseconds}" } }
     }
 
-    /** Fetches the first server-sorted page after an explicit Nearby action. */
     fun loadNearby() {
         val useCase = nearby ?: return
         cancelRandom()

@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-/** Approved layouts of the music start destination. */
 enum class HomeLayout { Portrait, Landscape, Tablet }
 
 internal fun homeContentPadding(layout: HomeLayout): PaddingValues = when (layout) {

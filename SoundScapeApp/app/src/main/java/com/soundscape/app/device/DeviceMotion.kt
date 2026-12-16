@@ -24,7 +24,6 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.shareIn
 import kotlin.math.sqrt
 
-/** Collects one Android sensor stream while an eligible foreground consumer is subscribed. */
 @Singleton
 internal class DeviceMotion @Inject constructor(
     @ApplicationContext private val context: Context,
@@ -115,7 +114,6 @@ internal class DeviceMotion @Inject constructor(
     }
 }
 
-/** Removes the estimated static gravity only on the raw accelerometer fallback. */
 internal class GravityFilter {
     private val gravity = FloatArray(3)
     private var initialized = false

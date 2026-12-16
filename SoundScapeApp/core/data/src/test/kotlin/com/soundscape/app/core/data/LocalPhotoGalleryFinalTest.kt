@@ -21,7 +21,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Test
 
-/** Exercises the production gallery and media readers through the isolated loopback APIs. */
 class LocalPhotoGalleryFinalTest {
     @Test fun pinPhotoIdentityAndAccess() = runBlocking { exercise(PhotoGalleryType.PIN, ShareKind.MUSIC_PIN) }
 

@@ -49,7 +49,6 @@ internal fun discoveryNotice(
     }
 }
 
-/** Markers alone do not interrupt Shake. */
 internal val NearbyPlaces.blocksShake: Boolean
     get() = this == NearbyPlaces.Loading ||
         this is NearbyPlaces.Failed && discoveryNotice(this, RandomPlace.Idle) { true } == null

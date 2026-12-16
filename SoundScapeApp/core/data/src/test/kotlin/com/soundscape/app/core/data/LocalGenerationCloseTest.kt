@@ -24,7 +24,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Domain through real Edge and Postgres, with synthetic responses only at provider HTTP. */
 class LocalGenerationCloseTest {
     @Test fun allModesReturnOrderedUnsavedCatalogPreviews() = runBlocking {
         val fixture = CloseFixture()

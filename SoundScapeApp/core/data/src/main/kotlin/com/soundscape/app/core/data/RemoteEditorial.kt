@@ -36,7 +36,6 @@ import retrofit2.Response
 
 private const val MAX_EDITORIAL_CITIES = 20
 
-/** Editorial preparation and explicit publication, using the backend's role checks. */
 @Singleton
 class RemoteEditorial @Inject constructor(
     private val api: Lazy<EditorialApi>,

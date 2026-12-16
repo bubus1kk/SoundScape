@@ -14,7 +14,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.Json
 
-/** Offline content reads partitioned by their owner or anonymous request context. */
 @Singleton
 class OfflineMetadata @Inject constructor(
     database: SoundScapeDatabase,

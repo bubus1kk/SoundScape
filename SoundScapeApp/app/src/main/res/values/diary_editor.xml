@@ -1,4 +1,10 @@
 <resources>
+    <string name="d18_draft">Сохранить черновик</string>
+    <string name="d18_pin_private">Для публикации нужна общедоступная отметка. Выберите другую отметку или видимость «Только мне».</string>
+    <string name="d18_pin_unavailable">Отметка недоступна. Выберите другую или снимите привязку.</string>
+    <string name="d18_photo_error">Не удалось загрузить фото. Проверьте подключение или выберите фото заново.</string>
+    <string name="d18_offline">Нет связи с сервером. Можно сохранить черновик на устройстве.</string>
+    <string name="d18_session">Войдите в аккаунт повторно, чтобы сохранить запись.</string>
     <string name="d18_edit">Редактировать запись</string>
     <string name="d18_new">Новая запись</string>
     <string name="d18_save">Сохранить запись</string>

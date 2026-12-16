@@ -515,10 +515,8 @@ class PlaylistWorkshopTest {
 }
 
 class PlaylistWorkshopNavigationTest {
-    // MainActivity is the only activity hosting Compose and receiving the injected touches.
     @get:Rule val compose = createEmptyComposeRule()
 
-    // Keep Home's creation card available even when both CI catalog requests fail.
     private val event = ListeningEvent(UUID.randomUUID(), UUID.randomUUID(), Instant.now())
     private val history by lazy {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -602,7 +600,6 @@ class PlaylistWorkshopNavigationTest {
             compose.onNodeWithText("Карта").performClick()
             compose.onNodeWithContentDescription(mapSearch).performClick()
             compose.onNodeWithText("Карта").assertIsSelected()
-            // History is shared. Only the editable query belongs to this search entry.
             compose.onNode(hasSetTextAction() and hasText("A")).assertDoesNotExist()
             compose.onNode(hasSetTextAction()).performTextReplacement("B")
             compose.awaitActivityFocus()

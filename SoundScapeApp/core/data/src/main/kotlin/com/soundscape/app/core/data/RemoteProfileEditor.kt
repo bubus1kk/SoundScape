@@ -14,7 +14,6 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-/** Profile changes and avatar staging using the same encrypted account session. */
 class RemoteProfileEditor @Inject constructor(
     private val api: Lazy<ProfileApi>,
     private val remote: RemoteCall,

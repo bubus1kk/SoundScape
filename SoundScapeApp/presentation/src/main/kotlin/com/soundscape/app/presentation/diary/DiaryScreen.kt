@@ -51,6 +51,7 @@ fun DiaryScreen(
     track: @Composable (DiaryRecord) -> String?,
     layout: HomeLayout = HomeLayout.Portrait,
 ) {
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
     val listState = rememberLazyListState()
     val mapState = rememberSaveableStateHolder()
     var map by rememberSaveable { mutableStateOf(false) }
@@ -76,18 +77,20 @@ fun DiaryScreen(
             val months = diaryChronology(state.records, diaryFilter("", null)).keys.filterNotNull()
             val edit: (String) -> Unit = { text = it; resetViewport() }
             val pick: (String?) -> Unit = { period = it; resetViewport() }
+            val changeMode: (Boolean) -> Unit = { focus.clearFocus(); map = it }
             if (wide) {
-                WideDiaryControls(layout, map, { map = it }, actions)
+                WideDiaryControls(layout, map, changeMode, actions)
                 if (showSearch(search, text, period)) {
                     Box(Modifier.padding(horizontal = 16.dp)) {
                         DiarySearchBar(true, {}, text, edit, period, pick, months)
                     }
                 }
-            } else DiaryControls(map, { map = it }, search, { search = true }, text, edit, period, pick, months)
+            } else DiaryControls(map, changeMode, search, { search = true }, text, edit, period, pick, months)
             DiaryRefreshNotice(state, actions.retry)
             when {
                 chronology.isEmpty() -> DiaryMessage(null, R.string.diary_no_results, R.string.diary_no_results_hint,
                     Modifier.weight(1f), R.string.diary_reset, outlined = true) {
+                    focus.clearFocus()
                     text = ""
                     period = null
                     resetViewport()

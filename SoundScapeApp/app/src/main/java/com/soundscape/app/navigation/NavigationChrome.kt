@@ -16,7 +16,9 @@ internal fun ownsNavigationChrome(route: String?, layout: HomeLayout): Boolean {
     val profileRail = layout == HomeLayout.Tablet &&
         (route == ProfileNavigation.Own || route == ProfileNavigation.Public)
     val wideRail = layout != HomeLayout.Portrait && route in wideRailRoutes
-    return profileRail || wideRail || routeOwnsTabChrome(route) || route == FULL_PLAYER_ROUTE ||
+    val journeyRail = layout != HomeLayout.Portrait &&
+        (route == JOURNEYS_ROUTE || route == "$JOURNEYS_ROUTE/{journeyId}")
+    return journeyRail || profileRail || wideRail || routeOwnsTabChrome(route) || route == FULL_PLAYER_ROUTE ||
         route == COORDINATE_PICKER_ROUTE || route == PIN_EDITOR_ROUTE
 }
 
@@ -28,7 +30,9 @@ internal fun NavGraphBuilder.installProfileWithChrome(
     playback: PlaybackViewModel?,
     snackbar: SnackbarHostState,
 ) {
-    installProfileRoutes(controller, imageLoader, personalContent) { content ->
+    installProfileRoutes(controller, imageLoader, personalContent, playback, { content ->
+        LibraryRouteChrome(controller, layout, playback, snackbar, content)
+    }) { content ->
         if (layout == HomeLayout.Tablet) LibraryRouteChrome(controller, layout, playback, snackbar, content)
         else content()
     }

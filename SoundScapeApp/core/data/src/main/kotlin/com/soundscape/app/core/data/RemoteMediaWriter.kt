@@ -12,6 +12,7 @@ import dagger.Lazy
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.IOException
 import java.io.InputStream
+import java.net.HttpURLConnection
 import java.util.UUID
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
@@ -28,7 +29,6 @@ internal const val MAX_UPLOAD_BYTES = 10L * 1024 * 1024
 private const val MAX_CLEANUP_BATCH = 20
 private val assetFilename = Regex("[a-zA-Z0-9_-]+[.](?:jpg|jpeg|png|webp)")
 
-/** Uploads private media as new immutable assets and cleans up detached assets. */
 class RemoteMediaWriter internal constructor(
     private val api: Lazy<MediaWriteApi>,
     private val remote: RemoteCall,
@@ -36,7 +36,6 @@ class RemoteMediaWriter internal constructor(
     private val state: SessionState,
     private val openImage: (MediaReference) -> InputStream?,
 ) {
-    /** Opens the selected Android content URI with the permissions granted by its provider. */
     @Inject constructor(
         api: Lazy<MediaWriteApi>, remote: RemoteCall, authorization: SessionAuthorization, state: SessionState,
         @ApplicationContext context: Context,
@@ -45,7 +44,6 @@ class RemoteMediaWriter internal constructor(
         if (uri.scheme == "content") context.contentResolver.openInputStream(uri) else null
     })
 
-    /** Uploads the image for later binding to an avatar, cover, pin or diary entry. */
     suspend fun upload(reference: MediaReference): DomainResult<String> = state.withSession { session ->
         readImage(reference).flatMap { image ->
             val owner = session.tokens.id.toString()
@@ -60,7 +58,6 @@ class RemoteMediaWriter internal constructor(
         }
     }
 
-    /** Resumes an immutable upload under the original owner and attachment identity. */
     suspend fun uploadDraftPhoto(owner: UUID, attachment: UUID, bytes: ByteArray): DomainResult<String> {
         val image = bytes.takeIf { it.size.toLong() <= MAX_UPLOAD_BYTES }?.let(::imageType) ?: return invalidImage()
         val filename = "$attachment.${image.second}"
@@ -70,17 +67,15 @@ class RemoteMediaWriter internal constructor(
                 val result = remote.execute({
                     val body = bytes.toRequestBody(image.first.toMediaType())
                     api.get().upload(owner.toString(), filename, body, credential)
-                }) { require(it.key == "soundscape-media/$path"); path }
+                }, classify = ::draftUploadError) { require(it.key == "soundscape-media/$path"); path }
                 if (result is DomainResult.Failure && canConfirmUpload(result.error)) {
-                    val verified = remote.execute({
-                        api.get().readOwned(owner.toString(), filename, credential)
-                    }) { body ->
-                        body.use { stored ->
-                            val source = stored.source()
-                            val prefix = source.readByteArray(bytes.size.toLong())
-                            require(prefix.contentEquals(bytes) && source.exhausted())
+                    val verified = withContext(Dispatchers.IO) {
+                        remote.execute({
+                            api.get().readOwned(owner.toString(), filename, credential)
+                        }) { body ->
+                            require(matchesDraftPhoto(body, bytes))
+                            path
                         }
-                        path
                     }
                     if (verified is DomainResult.Success) verified else result
                 } else result
@@ -88,7 +83,6 @@ class RemoteMediaWriter internal constructor(
         }
     }
 
-    /** Deletes a known unattached upload. Storage refuses deletion of referenced content. */
     suspend fun deleteUnattached(path: String): DomainResult<Unit> = state.withSession { session ->
         val owner = session.tokens.id.toString()
         val prefix = "users/$owner/"
@@ -101,7 +95,6 @@ class RemoteMediaWriter internal constructor(
         }
     }
 
-    /** Processes a single server-sized batch; the result indicates remaining work. */
     suspend fun cleanup(expectedOwner: UUID? = null): DomainResult<Int> = state.withSession(expectedOwner) { session ->
         authorization.request(session, retryAuth = true) { credential ->
             remote.execute({ api.get().cleanup(CleanupMediaDto(MediaCleanupAction.CLEANUP), credential) }) {
@@ -111,7 +104,6 @@ class RemoteMediaWriter internal constructor(
         }
     }
 
-    /** Uploads a new editorial cover, before any draft is updated. */
     suspend fun uploadEditorialCover(reference: MediaReference): DomainResult<String> = state.withSession { session ->
         readImage(reference).flatMap { image ->
             authorization.request(session, retryAuth = true) { credential ->
@@ -155,6 +147,17 @@ private fun Buffer.toPreparedImage(): DomainResult<PreparedImage> {
 private class PreparedImage(val body: RequestBody, val extension: String)
 
 private fun invalidImage() = DomainResult.Failure(DomainError.Validation("media", "invalid_image"))
+
+internal fun draftUploadError(status: Int): DomainError? = when (status) {
+    HttpURLConnection.HTTP_BAD_REQUEST, HttpURLConnection.HTTP_CONFLICT -> invalidImage().error
+    else -> null
+}
+
+internal fun matchesDraftPhoto(body: okhttp3.ResponseBody, bytes: ByteArray): Boolean = body.use {
+    val source = it.source()
+    source.request(bytes.size.toLong()) && source.readByteArray(bytes.size.toLong()).contentEquals(bytes) &&
+        source.exhausted()
+}
 
 private fun canConfirmUpload(error: DomainError): Boolean =
     error is DomainError.Validation || error == DomainError.AlreadyExists || error is DomainError.IdempotencyConflict

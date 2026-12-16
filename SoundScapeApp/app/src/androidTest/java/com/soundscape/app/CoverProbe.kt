@@ -10,7 +10,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 
-/** Diagnostic only. Sample real vsync delivery, independent of the Compose test clock. */
 internal suspend fun probeFrames(label: String, load: suspend (Long) -> String) = coroutineScope {
     val frames = mutableListOf<Long>()
     val callback = object : Choreographer.FrameCallback {

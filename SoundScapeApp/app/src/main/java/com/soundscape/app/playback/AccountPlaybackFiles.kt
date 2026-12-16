@@ -8,7 +8,6 @@ import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Bridges account deletion to the app-owned playback files. */
 @OptIn(UnstableApi::class)
 internal class AccountPlaybackFiles @Inject constructor(
     private val cache: PlaybackAudioCache,

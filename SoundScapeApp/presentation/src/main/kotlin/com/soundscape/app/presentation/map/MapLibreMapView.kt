@@ -51,6 +51,7 @@ internal fun MapLibreMapView(
     zoom: MapZoomControls,
     modifier: Modifier = Modifier,
     pickerStart: GeoPoint? = null,
+    journey: List<GeoPoint> = emptyList(),
 ) {
     val owner = LocalLifecycleOwner.current
     val currentCallbacks = rememberUpdatedState(callbacks)
@@ -68,7 +69,9 @@ internal fun MapLibreMapView(
                 .tiltGesturesEnabled(false)
                 .camera(initialCamera(pickerStart, callbacks.pickerCenter != null))
             val view = MapView(context, options)
-            val binding = MapViewLifecycle(view, owner, markerColor, selectedColor, zoom) { currentCallbacks.value }
+            val binding = MapViewLifecycle(view, owner, markerColor, selectedColor, zoom, journey) {
+                currentCallbacks.value
+            }
             view.tag = binding
             binding.attach(initialState, mapStyle(apiKey, backgroundColor), hasGlyphs = apiKey.isNotBlank())
             view
@@ -271,6 +274,7 @@ private class MapViewLifecycle(
     private val markerColor: Int,
     private val selectedColor: Int,
     private val zoom: MapZoomControls,
+    private val journey: List<GeoPoint>,
     private val callbacks: () -> NativeMapCallbacks,
 ) : DefaultLifecycleObserver {
     private val context = view.context.applicationContext
@@ -318,6 +322,11 @@ private class MapViewLifecycle(
                 ready.setStyle(style) { loaded ->
                     if (!lifecycle.released) {
                         if (callbacks().pickerCenter == null) {
+                            if (journey.isNotEmpty()) {
+                                loaded.addJourneyLine(journey, markerColor)
+                                zoom.framePoints(journey)
+                                ready.uiSettings.setAllGesturesEnabled(false)
+                            }
                             markers = MapMarkers(loaded, view.context, markerColor, selectedColor, hasGlyphs).also {
                                 it.update(places)
                                 it.select(selected)

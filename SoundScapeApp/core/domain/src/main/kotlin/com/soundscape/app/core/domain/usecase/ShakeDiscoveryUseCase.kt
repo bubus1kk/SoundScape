@@ -7,9 +7,7 @@ import com.soundscape.app.core.domain.model.DomainError
 import com.soundscape.app.core.domain.model.DomainResult
 import com.soundscape.app.core.domain.model.MapPlace
 
-/** Handles a Shake Discovery event or an explicit fallback request. */
 class ShakeDiscoveryUseCase(private val discover: DiscoverRandomPlaceTrackUseCase) {
-    /** Reports unavailable device capabilities and respects the Shake preference. */
     suspend fun onShake(
         preferences: DiscoveryPreferences, sensorAccess: DeviceAccess, trace: (String) -> Unit = {},
     ): DomainResult<Discovery?> =
@@ -20,7 +18,6 @@ class ShakeDiscoveryUseCase(private val discover: DiscoverRandomPlaceTrackUseCas
             else -> randomPlace(trace)
         }
 
-    /** Runs the same discovery by explicit action, regardless of sensor or GPS access. */
     suspend fun randomPlace(trace: (String) -> Unit = {}): DomainResult<Discovery> =
         when (val result = discover(trace)) {
         is DomainResult.Failure -> result

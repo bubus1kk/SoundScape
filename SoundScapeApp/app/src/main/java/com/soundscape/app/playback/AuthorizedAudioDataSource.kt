@@ -8,7 +8,6 @@ import java.io.IOException
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.TransferListener
 
-/** Routes one load to cache, cache-only or the ordinary Media3 upstream. */
 @UnstableApi
 internal class AuthorizedAudioDataSource(
     private val upstream: DataSource.Factory,
@@ -49,7 +48,6 @@ internal class AuthorizedAudioDataSource(
     }
 }
 
-/** A failed cache write must never stop delivery of already received samples to the renderer. */
 @UnstableApi
 internal class OptionalCacheSink(private val sink: DataSink) : DataSink {
     private var failed = false

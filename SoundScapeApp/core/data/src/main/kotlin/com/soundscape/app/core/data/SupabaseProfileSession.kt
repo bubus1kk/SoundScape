@@ -63,7 +63,6 @@ class StoredSession internal constructor(val id: UUID, val access: String, val r
 
 private fun nowSeconds() = java.time.Instant.now().epochSecond
 
-/** Implements the legacy session entry points using the shared account state. */
 @Singleton
 class SupabaseProfileSession @Inject constructor(
     private val api: Lazy<SessionApi>,
@@ -159,7 +158,6 @@ internal data class BoundSession(
     val role: AccountRole = AccountRole.USER,
 )
 
-/** Owns the locally persisted credential pair and its sign-in identity. */
 @Singleton
 class SessionState internal constructor(private val store: SessionStorage) {
     @Inject constructor(store: EncryptedSessionStore) : this(store as SessionStorage)
@@ -273,7 +271,6 @@ class SessionState internal constructor(private val store: SessionStorage) {
     }
 }
 
-/** Runs requests under a captured account and coordinates rotation of its refresh token. */
 @Singleton
 class SessionAuthorization @Inject constructor(
     private val api: Lazy<SessionApi>,

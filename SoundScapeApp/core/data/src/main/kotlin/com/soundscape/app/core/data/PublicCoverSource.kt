@@ -11,7 +11,6 @@ import com.soundscape.app.core.network.PublicCoverApi
 import dagger.Lazy
 import javax.inject.Inject
 
-/** Checks the same public projection that edge_media_path uses, bypassing retained account data. */
 class PublicCoverSource @Inject constructor(
     private val api: Lazy<PublicCoverApi>,
     private val map: Lazy<MapContentApi>,

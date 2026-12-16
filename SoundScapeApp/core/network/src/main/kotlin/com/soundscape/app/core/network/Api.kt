@@ -59,25 +59,20 @@ interface TracksApi {
 }
 
 
-/** Server-side radius and page request using a point in decimal degrees. */
 @Serializable
 data class NearbyPlacesDto(
     val latitude: Double, val longitude: Double, val radiusM: Int, val limit: Int, val offset: Int,
 )
 
-/** Projection of a published place queried by its primary key. */
 @Serializable
 data class PlaceFeatureCollectionDto(val type: String, val features: List<PlaceFeatureDto>)
 
-/** PostgREST GeoJSON feature; coordinates are in longitude, latitude order. */
 @Serializable
 data class PlaceFeatureDto(val geometry: PlaceGeometryDto, val properties: PlacePropertiesDto)
 
-/** Point geometry in the WGS84 projection. */
 @Serializable
 data class PlaceGeometryDto(val type: String, val coordinates: List<Double>)
 
-/** Public place properties returned alongside their geometry. */
 @Serializable
 data class PlacePropertiesDto(
     val id: String,
@@ -86,27 +81,22 @@ data class PlacePropertiesDto(
     @SerialName("cover_path") val coverPath: String? = null,
 )
 
-/** Published editorial playlist references for the place card. */
 @Serializable
 data class OfficialPlaylistDto(val id: String, @SerialName("cover_path") val coverPath: String?)
 
-/** Reads map content that the anonymous RLS policy exposes. */
 interface MapContentApi {
     @Headers("X-Soundscape-Auth: Public")
     @POST("rest/v1/rpc/get_discovery_candidates")
     suspend fun discoveryCandidates(@Body request: DiscoveryCandidatesDto): Response<PlacePageDto>
 
-    /** Returns a public page around a point. */
     @Headers("X-Soundscape-Auth: Public")
     @POST("rest/v1/rpc/get_nearby_places")
     suspend fun nearby(@Body request: NearbyPlacesDto): Response<PlacePageDto>
 
-    /** Reads a single published place by primary key in GeoJSON form. */
     @Headers("X-Soundscape-Auth: Public", "Accept: application/geo+json")
     @GET("rest/v1/places?select=id,title,description,cover_path,geom&is_published=eq.true&limit=1")
     suspend fun place(@Query("id") id: String): Response<PlaceFeatureCollectionDto>
 
-    /** Returns the official public playlist in the same order as the viewport RPC. */
     @Headers("X-Soundscape-Auth: Public")
     @GET("rest/v1/playlists?select=id,cover_path&is_editorial=eq.true&visibility=eq.PUBLIC" +
         "&published_at=not.is.null&order=published_at.desc,id&limit=1")

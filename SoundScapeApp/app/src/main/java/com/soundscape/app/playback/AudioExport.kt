@@ -26,7 +26,6 @@ internal data class ExportState(val track: UUID? = null, val progress: DownloadP
     val busy get() = progress is DownloadProgress.Copying || progress == DownloadProgress.Checking
 }
 
-/** One foreground transfer shared by track menus and settings, scoped to a single sign-in. */
 @Singleton
 @OptIn(UnstableApi::class)
 internal class AudioExport @Inject constructor(

@@ -122,7 +122,6 @@ internal fun FullPlayerScreen(
 
 @Composable
 private fun FullPlayerCover(state: PlaybackState, modifier: Modifier, limit: Dp) {
-    // Measured after the unweighted controls: the artwork takes only the remaining space.
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         val size = minOf(maxWidth, maxHeight, limit)
         if (size > 0.dp) PlayerArtwork(state, Modifier.size(size))

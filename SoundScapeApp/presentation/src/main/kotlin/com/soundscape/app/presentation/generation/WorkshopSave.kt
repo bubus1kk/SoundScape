@@ -63,7 +63,6 @@ internal class WorkshopSave(
         }
     }
 
-    // An absent first revision is the only lookup outcome that allows another save attempt.
     private suspend fun reconcile(draft: WorkshopDraft, input: PlaylistInput): Boolean =
         when (val check = playlists.get(draft.id)) {
             is DomainResult.Success -> {

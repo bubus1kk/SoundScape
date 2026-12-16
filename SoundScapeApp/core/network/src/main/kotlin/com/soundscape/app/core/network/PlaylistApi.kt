@@ -35,7 +35,6 @@ data class PlaylistDetailDto(
     val isEditorial: Boolean = false,
 )
 
-/** A playlist listing row without track occurrences. */
 @Serializable
 data class PlaylistSummaryDto(
     val id: String,
@@ -51,16 +50,13 @@ data class PlaylistSummaryDto(
     val tagIds: List<Int> = emptyList(),
 )
 
-/** A snapshot of the playlist library. */
 interface PlaylistLibraryApi {
-    /** Returns a page in the requested scope. */
     @Headers("X-Soundscape-Auth: OptionalUser")
     @POST("rest/v1/rpc/list_playlists")
     suspend fun list(
         @Body request: ScopedOffsetDto, @Tag credential: SessionCredential,
     ): Response<OffsetPageDto<PlaylistSummaryDto>>
 
-    /** Deletes a playlist subject to its expected revision. */
     @Headers("X-Soundscape-Auth: Authenticated")
     @POST("rest/v1/rpc/delete_playlist")
     suspend fun delete(

@@ -18,7 +18,6 @@ import kotlinx.serialization.json.Json
 
 private val contentJson = Json { ignoreUnknownKeys = true }
 
-/** Versioned local payload with names independent of domain and transport class names. */
 @Serializable
 internal sealed interface LocalContentPayload {
 
@@ -71,10 +70,11 @@ internal sealed interface LocalContentPayload {
 
     @Serializable
     @SerialName("journey")
-    data class Journey(val title: String, val visibility: String, val stops: List<Stop>, val playlist: String?) :
+    data class Journey(val title: String, val visibility: String, val stops: List<Stop>, val playlist: String?,
+        val description: String? = null, val newTrackIds: List<String>? = null) :
         LocalContentPayload {
         fun input() = JourneyInput(title, Visibility.valueOf(visibility), stops.map { it.domain() },
-            playlist?.let(UUID::fromString))
+            playlist?.let(UUID::fromString), description, newTrackIds?.uuids())
     }
 
 }
@@ -112,7 +112,7 @@ internal fun LocalContentPayload.toDraft(): LocalContentInput = when (this) {
 private fun PlaylistInput.payload() = LocalContentPayload.Playlist(title, visibility.name, trackIds.strings(),
     description, coverPath?.let(::localPath), genreIds, tagIds)
 private fun JourneyInput.payload() = LocalContentPayload.Journey(title, visibility.name,
-    stops.map { Stop(it.id.toString(), it.kind.name) }, playlistId?.toString())
+    stops.map { Stop(it.id.toString(), it.kind.name) }, playlistId?.toString(), description, newTrackIds?.strings())
 private fun GeoPoint.local() = Point(latitude, longitude)
 private fun List<UUID>.strings() = map(UUID::toString)
 private fun List<String>.uuids() = map(UUID::fromString)

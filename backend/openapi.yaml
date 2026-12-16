@@ -1303,6 +1303,7 @@ components:
     JourneyDetail:
       type: object
       properties:
+        description: {type: string, nullable: true, maxLength: 2000}
         durationMs: {type: integer, format: int64, minimum: 0}
         inAppDurationMs: {type: integer, format: int64, minimum: 0}
         routeStatus: {type: string, enum: [READY, NEEDS_EDIT], description: При менее чем двух доступных остановках маршрут виден владельцу для редактирования.}
@@ -1540,6 +1541,8 @@ components:
     SaveJourneyRequest:
       type: object
       properties:
+        description: {type: string, nullable: true, maxLength: 2000}
+        newTrackIds: {type: array, minItems: 1, maxItems: 100, items: {type: string, format: uuid}}
         idempotencyKey: {$ref: '#/components/schemas/IdempotencyKey'}
         id: {type: string, description: 'Необязательный стабильный UUID, генерируемый Android до первой отправки. При обновлении обязателен вместе с expectedRevision.', format: uuid}
         title: {type: string, minLength: 1, maxLength: 150}

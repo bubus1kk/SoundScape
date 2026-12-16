@@ -144,7 +144,6 @@ private class QueueDrag(val source: Int, val offsets: Map<Int, Float>, val span:
         animation.animateTo(offsets.getValue(target), tween(SETTLE_MILLIS))
         if (target != source) {
             move(target)
-            // Keep the preview until playback publishes the new order, with a fallback for rejected edits.
             delay(SETTLE_MILLIS.toLong())
         }
     }

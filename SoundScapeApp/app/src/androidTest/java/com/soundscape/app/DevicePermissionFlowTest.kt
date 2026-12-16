@@ -52,7 +52,6 @@ import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 
-/** Runs against the real map route on a fresh isolated fixture installation. */
 class DevicePermissionFlowTest {
     @get:Rule val compose = createEmptyComposeRule()
 

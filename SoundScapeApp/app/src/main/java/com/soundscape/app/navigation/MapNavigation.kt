@@ -122,13 +122,7 @@ private fun MapRoute(
                 accountModel = accountModel,
                 layout = layout,
                 artwork = { place, modifier ->
-                    if (place.kind == MapPlaceKind.CITY && place.coverPath != null && imageLoader != null) {
-                        androidx.compose.runtime.key(isOffline, place.coverPath) {
-                            val request = MediaImageRequest(MediaObjectType.PLACE, place.id)
-                            AsyncImage(request.coverModel(place.coverPath), null, imageLoader, modifier,
-                                contentScale = ContentScale.Crop)
-                        }
-                    }
+                    PlaceImage(place, modifier, imageLoader, accountModel, pinRefresh, isOffline)
                 },
                 onSignIn = { controller.openProfileRoute(ProfileNavigation.SignIn) },
                 permissionDialogVisible = dialog,
@@ -136,6 +130,7 @@ private fun MapRoute(
                 openCoordinatePicker = { controller.openCoordinatePicker() },
                 editPin = { controller.navigate(pinEditorRoute(it, editing = true)) { launchSingleTop = true } },
                 pinRefresh = pinRefresh,
+                shareBase = com.soundscape.app.BuildConfig.SUPABASE_URL.trimEnd('/'),
             )
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
             }
@@ -183,6 +178,27 @@ private fun MapRouteChrome(
                 Box(Modifier.weight(1f)) { content() }
                 if (playback != null) RouteHomePlaybackBar(playback, layout, controller, snackbar)
             }
+        }
+    }
+}
+
+@Composable
+private fun PlaceImage(
+    place: com.soundscape.app.core.domain.model.MapPlace, modifier: Modifier, imageLoader: ImageLoader?,
+    accountModel: MapAccountViewModel?, pinRefresh: Int, isOffline: Boolean,
+) {
+    if (place.kind == MapPlaceKind.PIN && imageLoader != null) {
+        val photo = androidx.compose.runtime.produceState<MediaImageRequest?>(null, place.id, pinRefresh) {
+            value = accountModel?.pinPhoto(place.id)
+        }
+        photo.value?.let {
+            AsyncImage(it, null, imageLoader, modifier, contentScale = ContentScale.Crop)
+        }
+    } else if (place.coverPath != null && imageLoader != null) {
+        androidx.compose.runtime.key(isOffline, place.coverPath) {
+            val request = MediaImageRequest(MediaObjectType.PLACE, place.id)
+            AsyncImage(request.coverModel(place.coverPath), null, imageLoader, modifier,
+                contentScale = ContentScale.Crop)
         }
     }
 }

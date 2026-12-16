@@ -20,7 +20,6 @@ import javax.inject.Singleton
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 
-/** Persists appearance and device preferences in the existing application DataStore. */
 @Singleton
 class DataStoreSettingsRepository @Inject constructor(
     private val store: DataStore<Preferences>,
@@ -38,7 +37,6 @@ class DataStoreSettingsRepository @Inject constructor(
         if (failure is IOException) emit(DiscoveryPreferences()) else throw failure
     }
 
-    /** Updates all device preferences in one transaction. */
     override suspend fun update(preferences: DiscoveryPreferences): DomainResult<Unit> = try {
         store.edit {
             it[GEOFENCING] = preferences.geofencingEnabled

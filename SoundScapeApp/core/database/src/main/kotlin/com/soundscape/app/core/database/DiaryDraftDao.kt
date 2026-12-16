@@ -35,11 +35,9 @@ abstract class DiaryDraftDao {
     @Query("SELECT * FROM diary_draft_photos")
     abstract suspend fun allPhotos(): List<DiaryDraftPhotoEntity>
 
-    /** Includes files used by the generic draft store in physical file retention. */
     @Query("SELECT fileName FROM content_draft_photos")
     abstract suspend fun genericPhotoFiles(): List<String>
 
-    /** Photo references kept by local edits of server entries. */
     @Query("SELECT payload FROM entry_edits WHERE payload LIKE '%local-edit/%'")
     abstract suspend fun editPhotoPayloads(): List<String>
 
@@ -89,7 +87,6 @@ abstract class DiaryDraftDao {
     @Query("DELETE FROM diary_drafts WHERE scope=:scope AND id=:id")
     protected abstract suspend fun deleteHeader(scope: String, id: String)
 
-    /** Removes the account partition after completed deletion on the server. */
     @Query("DELETE FROM diary_drafts WHERE scope = :scope")
     abstract suspend fun deleteScope(scope: String)
 }

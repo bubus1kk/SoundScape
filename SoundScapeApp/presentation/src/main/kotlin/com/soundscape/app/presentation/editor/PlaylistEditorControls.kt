@@ -102,7 +102,6 @@ internal fun EditorTrackRows(
     ids: List<UUID>, tracks: Map<UUID, EditorTrack>, enabled: Boolean,
     move: (Int, Int) -> Unit, remove: (Int) -> Unit, drag: JourneyDragState,
 ) {
-    // Older playlists can contain multiple occurrences of the same track.
     val order = remember(ids) {
         if (ids.distinct().size == ids.size) ids else ids.map { UUID.randomUUID() }
     }

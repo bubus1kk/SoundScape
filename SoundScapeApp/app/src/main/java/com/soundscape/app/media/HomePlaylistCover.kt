@@ -24,7 +24,6 @@ internal val previewKey = Extras.Key<CoverPreviews?>(null)
 private const val SHELF_SIZE = 20
 private const val BYTES_PER_PIXEL = 4
 
-/** Per loader (one origin). Only the public fetcher can populate it, on IO. */
 internal class CoverPreviews(budget: Int) {
     private val edge = sqrt(budget.toDouble() / SHELF_SIZE / BYTES_PER_PIXEL).toInt().coerceAtLeast(1)
     private val previews = object : LruCache<MediaImageRequest, Preview>(budget) {
@@ -69,7 +68,6 @@ internal fun HomePlaylistCover(id: UUID, path: String?, loader: ImageLoader, mod
         if (model is PublishedCover) loader.defaults.extras[previewKey]?.peek(model, System.currentTimeMillis())
         else null
     }
-    // Draw from the first composition, even before Coil dispatches its Loading state.
     var pending by remember(model, loader) { mutableStateOf(true) }
     val layer = if (pending && preview != null && !preview.revoked) {
         val painter = remember(preview) { BitmapPainter(preview.bitmap.asImageBitmap()) }

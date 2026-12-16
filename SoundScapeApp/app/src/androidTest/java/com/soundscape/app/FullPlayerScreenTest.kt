@@ -42,7 +42,6 @@ import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 
-/** Exercises the actual service and media decoder with the existing local PCM fixture. */
 @OptIn(UnstableApi::class)
 class FullPlayerScreenTest {
     @get:Rule val compose = createEmptyComposeRule()

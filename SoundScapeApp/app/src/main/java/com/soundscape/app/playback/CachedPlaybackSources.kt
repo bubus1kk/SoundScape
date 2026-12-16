@@ -12,7 +12,6 @@ import java.time.Instant
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 
-/** Keeps cache-only playback independent of the lifetime of a remote stream URL. */
 @OptIn(UnstableApi::class)
 internal class CachedPlaybackSources(
     private val remote: PlaybackSourceResolver,

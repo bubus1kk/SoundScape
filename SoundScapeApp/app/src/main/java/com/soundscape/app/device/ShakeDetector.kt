@@ -2,7 +2,6 @@ package com.soundscape.app.device
 
 import kotlin.math.sqrt
 
-/** Recognizes a cluster of strong acceleration samples using monotonic sensor time. */
 internal class ShakeDetector(
     private val threshold: Float = 12f,
     private val windowMs: Long = 450,
@@ -18,10 +17,8 @@ internal class ShakeDetector(
     internal var acceptedImpulseCount = 0
         private set
 
-    /** Clears the partial gesture when the foreground collection stops. */
     fun resetSamples() = impulses.clear()
 
-    /** Returns true exactly when a gesture is accepted. */
     fun sample(timeMs: Long, x: Float, y: Float, z: Float): Boolean =
         sample(timeMs, sqrt(x * x + y * y + z * z))
 

@@ -27,7 +27,6 @@ import java.util.UUID
 import javax.inject.Inject
 import kotlinx.serialization.json.Json
 
-/** Connects email account lifecycle operations to the shared encrypted session. */
 class RemoteAccountRepository @Inject constructor(
     private val api: Lazy<SessionApi>,
     private val remote: RemoteCall,

@@ -23,7 +23,6 @@ import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import kotlin.random.Random
 
-/** Connects the Android adapters to existing Domain ports. */
 @Module
 @InstallIn(SingletonComponent::class)
 internal abstract class DeviceModule {

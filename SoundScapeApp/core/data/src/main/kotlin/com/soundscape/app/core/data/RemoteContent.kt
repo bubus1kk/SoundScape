@@ -42,7 +42,6 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import retrofit2.Response
 
-/** Music pin reads and revisioned writes using the caller's backend permissions. */
 @Singleton
 class RemoteMusicPins @Inject constructor(
     private val api: Lazy<PinApi>,
@@ -86,7 +85,6 @@ class RemoteMusicPins @Inject constructor(
             .invalidateOnSuccess(metadata, "MUSIC_PIN")
 }
 
-/** Diary reads, server-backed map filters and revisioned writes. */
 @Singleton
 class RemoteMusicDiary @Inject constructor(
     private val api: Lazy<DiaryApi>,
@@ -150,7 +148,6 @@ class RemoteMusicDiary @Inject constructor(
             .invalidateOnSuccess(metadata, "TRAVEL_EVENT")
 }
 
-/** Journeys with server-resolved stop order, status and playback durations. */
 @Singleton
 class RemoteMusicJourneys @Inject constructor(
     private val api: Lazy<JourneyApi>,

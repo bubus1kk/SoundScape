@@ -71,7 +71,6 @@ class QueueReorderTest {
         context.getString(R.string.full_player_reorder),
     ).fetchSemanticsNodes()
 
-    // Lifting a row changes drawing order, so follow the original node throughout the gesture.
     private val handleIds by lazy { handles.sortedBy { it.boundsInRoot.top }.map { it.id } }
     private fun handle(index: Int) = handles.single { it.id == handleIds[index] }.boundsInRoot
 

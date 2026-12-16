@@ -10,9 +10,7 @@ import com.soundscape.app.core.domain.repository.AuthRepository
 import com.soundscape.app.core.domain.repository.DiaryRepository
 import java.util.UUID
 
-/** Saves a diary entry with private visibility by default. */
 class SaveDiaryEntryUseCase(private val auth: AuthRepository, private val diary: DiaryRepository) {
-    /** Creates or edits an entry using the supplied revision. */
     suspend operator fun invoke(
         id: UUID,
         input: DiaryInput,

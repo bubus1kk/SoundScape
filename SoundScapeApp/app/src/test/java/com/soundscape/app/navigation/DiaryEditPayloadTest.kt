@@ -10,6 +10,20 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class DiaryEditPayloadTest {
+    @Test fun privatePinAllowsPrivateEntryWithoutBodyAfterPublicAttempt() {
+        val form = DiaryFormState(DiaryDraftInput("City", LocalDate.now(), trackIds = listOf(UUID.randomUUID()),
+            musicPinId = UUID.randomUUID(), visibility = Visibility.PUBLIC))
+        form.pinVisibility = Visibility.PRIVATE
+        assertEquals(true, form.valid)
+        assertEquals(true, form.restrictedPin)
+        form.visibility = Visibility.PRIVATE
+        assertEquals(false, form.restrictedPin)
+        assertEquals(false, DiaryFormStatus(false, false, false).saveLocally(form.valid))
+        form.pinVisibility = Visibility.PUBLIC
+        form.visibility = Visibility.UNLISTED
+        assertEquals(false, form.restrictedPin)
+    }
+
     @Test
     fun editingTextPreservesAttachmentsLinkedPinAndVisibility() {
         val date = LocalDate.of(2026, 12, 14)

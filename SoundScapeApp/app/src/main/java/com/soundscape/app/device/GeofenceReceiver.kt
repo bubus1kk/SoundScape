@@ -21,12 +21,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
-/** Receives only explicit Play Services callbacks and Android reinitialization broadcasts. */
 @AndroidEntryPoint
 class GeofenceReceiver : BroadcastReceiver() {
     @Inject internal lateinit var zones: AndroidGeofences
 
-    /** Dispatches validated device events to the persistent registration adapter. */
     override fun onReceive(context: Context, intent: Intent) {
         val restore = intent.action == Intent.ACTION_BOOT_COMPLETED ||
             intent.action == Intent.ACTION_MY_PACKAGE_REPLACED

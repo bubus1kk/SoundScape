@@ -24,7 +24,6 @@ object DatabaseModule {
     @Provides
     fun cacheDao(database: SoundScapeDatabase): CacheDao = database.cacheDao()
 
-    /** Provides access to the local playback history tables. */
     @Provides
     fun listeningHistoryDao(database: SoundScapeDatabase): ListeningHistoryDao = database.listeningHistoryDao()
 }

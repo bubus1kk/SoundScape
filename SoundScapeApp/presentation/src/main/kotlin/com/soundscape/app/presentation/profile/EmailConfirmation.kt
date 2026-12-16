@@ -36,7 +36,6 @@ data class ConfirmationState(
     override fun toString() = "ConfirmationState($phase)"
 }
 
-/** Owned by the registration back stack entry. No saved state or route arguments. */
 class EmailConfirmation internal constructor(
     private val account: AccountRepository,
     private val scope: CoroutineScope,

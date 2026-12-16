@@ -42,7 +42,6 @@ internal data class AudioStorageReading(
     val bytes: Long? = null, val failed: Boolean = false, val tracks: Int = 0,
 )
 
-/** User controls for the single playback cache and explicit Downloads export. */
 @HiltViewModel
 @OptIn(UnstableApi::class)
 internal class AudioStorageViewModel @Inject constructor(

@@ -16,13 +16,11 @@ import java.io.File
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 
-/** Attaches a selected image to a pin by copying it to the existing app-private photo store. */
 class PinDraftAttachments @Inject constructor(
     private val files: DiaryDraftPhotoStore,
     private val drafts: LocalContentDrafts,
     private val database: SoundScapeDatabase,
 ) {
-    /** Looks up only the file linked to this specific local partition and pin. */
     suspend fun preview(draft: LocalContentDraft, reference: MediaReference): File? {
         if (!reference.value.startsWith(PIN_ATTACHMENT_PREFIX)) return null
         val id = reference.value.removePrefix(PIN_ATTACHMENT_PREFIX)
@@ -32,7 +30,6 @@ class PinDraftAttachments @Inject constructor(
             }
     }
 
-    /** Copies and links an image to the exact draft revision with rollback on failure. */
     suspend fun add(draft: LocalContentDraft, uri: Uri): DomainResult<LocalContentDraft> {
         val pin = draft.input as? LocalContentInput.Pin ?: return invalidPinDraft()
         return if (pin.photos.size >= MAX_PIN_PHOTOS) DomainResult.Failure(DomainError.Validation("photos", "limit"))
@@ -54,7 +51,6 @@ class PinDraftAttachments @Inject constructor(
         }
     }
 
-    /** Removes a photo from the selected revision without altering any remote snapshot. */
     suspend fun remove(draft: LocalContentDraft, index: Int): DomainResult<LocalContentDraft> {
         val pin = draft.input as? LocalContentInput.Pin ?: return invalidPinDraft()
         val selected = pin.photos.getOrNull(index)

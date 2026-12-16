@@ -61,7 +61,6 @@ import org.junit.Test
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
 
-/** Opt-in acceptance against the dedicated loopback stack on 55321 and Mailpit on 55324. */
 class LocalNetworkDataTest {
     @Test fun signupPendingConfirmation() {
         val key = localKey()
@@ -194,7 +193,6 @@ class LocalNetworkDataTest {
             .addInterceptor { chain ->
                 val request = chain.request()
                 check(request.url.host == "localhost" && request.url.port == 55321)
-                // Only this opt-in fixture translates the fixed loopback endpoint to HTTP.
                 chain.proceed(request.newBuilder().url(request.url.newBuilder().scheme("http").build()).build())
             }.build()
         private val retrofit = Retrofit.Builder().baseUrl(config.url).client(http)

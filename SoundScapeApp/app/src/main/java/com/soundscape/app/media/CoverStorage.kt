@@ -18,7 +18,6 @@ private const val PREVIEW_BYTES = 5L * MIB
 private val bitmapBudget = minOf(MEMORY_BYTES, Runtime.getRuntime().maxMemory() / HEAP_DIVISOR)
 internal val previewBudget = (bitmapBudget * PREVIEW_BYTES / MEMORY_BYTES).toInt()
 
-/** One application-scoped journal, separate from Coil's protected loader and the audio cache. */
 internal class CoverStorage(
     private val directory: () -> File,
     private val budget: Long = DISK_BYTES,
@@ -34,7 +33,6 @@ internal class CoverStorage(
     fun bitmap(key: String): Bitmap? = bitmaps.get(key)
     fun remember(key: String, bitmap: Bitmap) { bitmaps.put(key, bitmap) }
 
-    /** Access is per object, even when two published objects reference the same immutable bytes. */
     fun trustedAt(owner: String, version: String, now: Long): Long? {
         val fields = read(owner) { header, _ -> header.split(' ') }
         if (fields == null || fields.size != 2 || fields.first() != version) return null

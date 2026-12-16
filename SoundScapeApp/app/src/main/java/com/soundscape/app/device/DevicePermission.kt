@@ -51,7 +51,6 @@ internal fun Context.canNotifyPlaces() =
         NotificationManagerCompat.from(this).getNotificationChannel(PLACE_CHANNEL)?.importance !=
         android.app.NotificationManager.IMPORTANCE_NONE
 
-/** Keeps system permission requests tied to an explicit action and its explanation. */
 @Composable
 internal fun DevicePermissionGate(
     onGranted: (DevicePermission) -> Unit,

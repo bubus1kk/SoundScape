@@ -7,9 +7,7 @@ import com.soundscape.app.core.domain.model.MusicGeofence
 import com.soundscape.app.core.domain.model.MusicPlace
 import com.soundscape.app.core.domain.repository.GeofenceMonitor
 
-/** Applies geofencing only when opted in, leaving the map independent of device access. */
 class UpdateGeofencesUseCase(private val monitor: GeofenceMonitor) {
-    /** Replaces monitored regions or clears them when disabled or access is lost. */
     suspend operator fun invoke(
         preferences: DiscoveryPreferences,
         access: DeviceAccess,

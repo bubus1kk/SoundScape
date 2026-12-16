@@ -87,7 +87,11 @@ internal fun LibraryDestination(
         mutate = { item, mutation -> if (owner != null && !disconnected) model.mutate(owner, item, mutation) },
         createPlaylist = { editor(playlistEditorRoute()) },
         editPlaylist = { editor(playlistEditorRoute(it.id)) },
-        openDraft = { editor(it.editorRoute()) },
+        openJourney = { editor("$JOURNEYS_ROUTE/$it") },
+        openDraft = {
+            val journey = it.draft.input is com.soundscape.app.core.domain.model.LocalContentInput.Journey
+            editor(if (journey) "$JOURNEYS_ROUTE/draft/${it.id}" else it.editorRoute())
+        },
     )
     LibraryChrome(layout, playback, signInAction, { snackbar.showSnackbar(failed) },
         navigate = { controller.goToTab(it.route) }) {
@@ -118,6 +122,15 @@ private fun libraryEditorNavigation(
 
 @Composable
 private fun RefreshEditedLibrary(entry: NavBackStackEntry, model: LibraryViewModel, owner: LibraryOwner?) {
+    LaunchedEffect(entry, owner) {
+        entry.savedStateHandle.getStateFlow("journeyChanged", false).collect { changed ->
+            if (changed && owner != null && model.owns(owner)) {
+                model.refresh(owner, LibrarySource.Journeys)
+                model.refresh(owner, LibrarySource.Own)
+                entry.savedStateHandle["journeyChanged"] = false
+            }
+        }
+    }
     LaunchedEffect(entry, model, owner) {
         entry.savedStateHandle.getStateFlow(PLAYLIST_EDITOR_RESULT, false).collect { saved ->
             if (saved && owner != null && model.owns(owner)) {

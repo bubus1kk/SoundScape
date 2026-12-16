@@ -44,7 +44,6 @@ internal class AudioDownloadViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), connectivity.isOffline())
 }
 
-/** Reuses the same transfer, permission request and file action in all three entry points. */
 @Composable
 internal fun AudioDownloadControl(
     track: UUID?, storage: Boolean = false, button: @Composable (() -> Unit) -> Unit,
@@ -65,7 +64,6 @@ internal fun AudioDownloadControl(
     if (storage || state.track == track) DownloadFeedback(state.progress, export::cancel)
 }
 
-/** Never resolve a second stream merely because the owner opened a track menu. */
 @Composable
 private fun CheckDownload(
     model: AudioDownloadViewModel, track: UUID, session: UUID?, button: @Composable () -> Unit,

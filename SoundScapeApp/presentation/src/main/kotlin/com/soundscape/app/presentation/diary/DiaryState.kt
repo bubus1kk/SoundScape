@@ -8,7 +8,6 @@ import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.UUID
 
-/** Identifies upcoming diary destinations without carrying private content in the navigation stack. */
 sealed interface DiaryDestination {
     data class Open(val entryId: UUID) : DiaryDestination
     data object Create : DiaryDestination

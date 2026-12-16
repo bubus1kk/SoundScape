@@ -28,7 +28,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 
-/** Only the resolver and session are controlled. No provider traffic or real account changes. */
 @OptIn(UnstableApi::class)
 class AudioExportScreenTest {
     @get:Rule val compose = createComposeRule()

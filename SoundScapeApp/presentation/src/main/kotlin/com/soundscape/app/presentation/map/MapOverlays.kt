@@ -13,14 +13,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -33,11 +30,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import com.soundscape.app.core.designsystem.ui.components.SoundScapeButton
 import com.soundscape.app.core.designsystem.ui.theme.SoundScapeRadii
 import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTheme
-import com.soundscape.app.core.domain.model.MapPlace
-import com.soundscape.app.core.domain.model.MapPlaceKind
 import com.soundscape.app.core.domain.model.Track
 import com.soundscape.app.core.domain.model.TrackAvailability
 import com.soundscape.app.presentation.R
@@ -157,51 +151,6 @@ private fun MapSheetContent(title: String, close: () -> Unit, content: @Composab
 }
 
 @Composable
-internal fun MapPlaceCard(
-    place: MapPlace, track: Track?, play: ((Track) -> Unit)?, openPlaylist: (() -> Unit)?,
-    artwork: @Composable (MapPlace, Modifier) -> Unit, close: () -> Unit, music: DiscoveryMusic? = null,
-    edit: (() -> Unit)? = null,
-) {
-    val spacing = SoundScapeTheme.spacing
-    val colors = SoundScapeTheme.colors
-    MapSheetContent(place.title, close) {
-        Row(horizontalArrangement = Arrangement.spacedBy(spacing.space8),
-            verticalAlignment = Alignment.CenterVertically) {
-            Icon(painterResource(R.drawable.ic_map_pin), null, Modifier.size(spacing.space16), tint = colors.textMuted)
-            val kind = if (place.kind == MapPlaceKind.CITY) R.string.map_card_city else R.string.map_card_pin
-            Text(stringResource(kind), style = MaterialTheme.typography.bodySmall, color = colors.textMuted)
-        }
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(top = spacing.space12),
-            verticalArrangement = Arrangement.spacedBy(spacing.space20)) {
-            if (place.coverPath != null) artwork(place, Modifier.size(100.dp))
-            place.description?.takeIf { it.isNotBlank() }?.let {
-                Text(it, style = MaterialTheme.typography.bodyMedium, color = colors.textMuted)
-            }
-            HorizontalDivider(color = colors.outline)
-            Text(stringResource(R.string.map_card_music), style = MaterialTheme.typography.labelLarge)
-            if (track != null) {
-                RelatedTrack(track, play)
-            } else if (music != null && music.result !is com.soundscape.app.core.domain.model.DomainResult.Success) {
-                DiscoveryMusicNotice(music)
-            } else if (openPlaylist == null) {
-                Text(stringResource(R.string.map_card_no_playlist), style = MaterialTheme.typography.bodySmall,
-                    color = colors.textMuted)
-            }
-        }
-        if (openPlaylist != null) {
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-                SoundScapeButton(stringResource(R.string.map_card_open), openPlaylist, Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.small)
-                Icon(painterResource(R.drawable.ic_ss09_arrow_right), null, Modifier.padding(end = 12.dp).size(20.dp),
-                    tint = colors.onPrimary)
-            }
-        }
-        if (edit != null) SoundScapeButton(stringResource(R.string.pin_edit), edit, Modifier.fillMaxWidth(),
-            shape = MaterialTheme.shapes.small)
-    }
-}
-
-@Composable
 internal fun DiscoveryMusicNotice(music: DiscoveryMusic) {
     val label = when (music.result) {
         null -> R.string.map_card_music_loading
@@ -212,7 +161,7 @@ internal fun DiscoveryMusicNotice(music: DiscoveryMusic) {
 }
 
 @Composable
-private fun RelatedTrack(track: Track, play: ((Track) -> Unit)?) {
+internal fun RelatedTrack(track: Track, play: ((Track) -> Unit)?) {
     val colors = SoundScapeTheme.colors
     val external = track.availability == TrackAvailability.EXTERNAL_ONLY
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,

@@ -299,7 +299,6 @@ class EditorialCoverPerformanceTest : CoverFixture() {
             check(!detail.value)
             val elapsed = SystemClock.elapsedRealtime() - start
             android.util.Log.i("CoverProbe", "open+play+back+scroll=$elapsed")
-            // The server holds every image until all four interactions have completed.
             if (!capturing) check(elapsed < 10_000)
             check(mainReads.get() == 0)
         }
@@ -349,7 +348,6 @@ class EditorialCoverPerformanceTest : CoverFixture() {
             server.enqueue(metadata(version))
             server.enqueue(media(image))
             server.enqueue(metadata(version))
-            // A stale shelf still has the old path. The current anonymous projection wins.
             check((loader.execute(request(path)) as SuccessResult).dataSource == DataSource.NETWORK)
             account = "account-A"
             server.enqueue(metadata(version))
@@ -405,7 +403,6 @@ class EditorialCoverPerformanceTest : CoverFixture() {
                 val http = server.takeRequest()
                 check(http.getHeader("Cache-Control") == "no-store")
                 check(http.getHeader("X-Soundscape-Share-Token") == access?.value)
-                // This reader has an explicit Guest identity. Never inherit a later account's token.
                 check(http.getHeader("Authorization") == null)
             }
         }

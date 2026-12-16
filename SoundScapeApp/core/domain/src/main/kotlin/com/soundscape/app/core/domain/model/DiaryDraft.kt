@@ -4,18 +4,13 @@ import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
 
-/** Local ownership scope of a diary draft. */
 sealed interface DiaryDraftScope {
-    /** Legacy device-local drafts, also used while the editor has no account. */
     data object DeviceLocal : DiaryDraftScope
-    /** A draft owned locally by one authenticated account. */
     data class Account(val id: UUID) : DiaryDraftScope
 }
 
-/** A photo selected while editing a diary draft. */
 data class DiaryDraftPhoto(val id: UUID)
 
-/** Editable diary fields that may still be incomplete. */
 data class DiaryDraftInput(
     val title: String = "",
     val eventDate: LocalDate? = null,
@@ -27,7 +22,6 @@ data class DiaryDraftInput(
     val musicPinId: UUID? = null,
     val visibility: Visibility = Visibility.PRIVATE,
 ) {
-    /** Checks local storage constraints while allowing an unfinished draft. */
     fun validate(): DomainResult<Unit> = when {
         title.length > MAX_TITLE_LENGTH -> invalid("title", "maximum_150")
         trackIds.size > MAX_CONTENT_TRACKS -> invalid("trackIds", "maximum_100")
@@ -39,7 +33,6 @@ data class DiaryDraftInput(
     }
 }
 
-/** A persisted diary draft with local identity and revision. */
 data class DiaryDraft(
     val id: UUID,
     val scope: DiaryDraftScope,

@@ -35,7 +35,6 @@ import kotlinx.coroutines.withContext
 internal const val DIARY_ATTACHMENT_PREFIX = "local-diary/"
 internal const val PIN_ATTACHMENT_PREFIX = "local-pin/"
 
-/** Publishes only the revision selected by the user. No work survives this call. */
 @Suppress("ReturnCount")
 class DraftPublisher @Inject constructor(
     private val files: DiaryDraftPhotoStore,

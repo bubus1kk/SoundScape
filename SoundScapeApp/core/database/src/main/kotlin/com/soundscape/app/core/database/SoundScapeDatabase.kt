@@ -14,14 +14,9 @@ import androidx.room.RoomDatabase
 abstract class SoundScapeDatabase : RoomDatabase() {
     abstract fun cacheDao(): CacheDao
     abstract fun diaryDraftDao(): DiaryDraftDao
-    /** Returns the DAO for account-scoped listening data. */
     abstract fun listeningHistoryDao(): ListeningHistoryDao
-    /** Returns the DAO for typed editor snapshots. */
     abstract fun offlineDraftDao(): OfflineDraftDao
-    /** Returns the ordered attachment links for generic drafts. */
     abstract fun offlineDraftPhotosDao(): OfflineDraftPhotosDao
-    /** Returns the DAO for local edits to existing diary entries. */
     abstract fun entryEditDao(): EntryEditDao
-    /** Returns the DAO for locally retained content reads. */
     abstract fun offlineMetadataDao(): OfflineMetadataDao
 }

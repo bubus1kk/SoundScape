@@ -27,7 +27,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 
-/** Drives the Hilt singleton controller, service player and cache with a generated local recording. */
 @OptIn(UnstableApi::class)
 class PlaybackCacheFailureAcceptanceTest {
     @Test fun globalPlayerRecoversAfterTheCacheDirectoryBecomesWritable() = runBlocking {

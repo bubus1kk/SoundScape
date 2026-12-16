@@ -28,7 +28,6 @@ import kotlinx.coroutines.flow.map
 
 private const val MAX_PAGE_SIZE = 100
 
-/** Maps the domain history port to the device-only Room database. */
 internal class RoomListeningHistory @Inject constructor(private val dao: ListeningHistoryDao) : ListeningHistory {
     override fun recentTracks(scope: LocalAccountScope, limit: Int) =
         dao.recentTracks(scope.storageKey(), limit.coerceIn(1, MAX_PAGE_SIZE))
@@ -69,7 +68,6 @@ internal class RoomListeningHistory @Inject constructor(private val dao: Listeni
     override suspend fun clear(scope: LocalAccountScope) = offlineStorage { dao.clear(scope.storageKey()) }
 }
 
-/** Local history has a single device database implementation. */
 @Module
 @InstallIn(SingletonComponent::class)
 internal interface LocalOfflineModule {
@@ -78,7 +76,6 @@ internal interface LocalOfflineModule {
     @Binds fun drafts(implementation: RoomContentDrafts): LocalContentDrafts
 }
 
-/** Reads the existing public catalog cache by recording ID. */
 internal class RoomTrackMetadata @Inject constructor(private val dao: CacheDao) : TrackMetadataCache {
     override suspend fun read(trackId: UUID): CachedTrackMetadata? =
         (offlineStorage {

@@ -73,6 +73,8 @@ internal fun NavGraphBuilder.installProfileRoutes(
     controller: NavHostController,
     imageLoader: ImageLoader?,
     personalContent: @Composable ((() -> Unit) -> Unit)?,
+    journeyPlayer: com.soundscape.app.playback.PlaybackViewModel? = null,
+    journeyChrome: @Composable (@Composable () -> Unit) -> Unit = { it() },
     profileChrome: @Composable (@Composable () -> Unit) -> Unit = { it() },
 ) {
     fun profileScreen(route: String, content: @Composable (NavBackStackEntry) -> Unit) {
@@ -128,7 +130,7 @@ internal fun NavGraphBuilder.installProfileRoutes(
         }
     }
     installAccountRoutes(controller)
-    installJourneyRoutes(controller)
+    installJourneyRoutes(controller, journeyPlayer, journeyChrome)
     composable(ProfileNavigation.Section) { entry ->
         val name = entry.arguments?.getString("section")
         val section = ProfileSection.entries.firstOrNull { it.name == name }

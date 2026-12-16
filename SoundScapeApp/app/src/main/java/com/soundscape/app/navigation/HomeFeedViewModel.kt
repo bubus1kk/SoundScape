@@ -30,7 +30,6 @@ import kotlinx.coroutines.launch
 private const val HOME_RECENT_COUNT = 6
 private const val HOME_PLAYLIST_COUNT = 10
 
-/** Loads SS01's public shelves and device-local history using the existing ports. */
 @HiltViewModel
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class HomeFeedViewModel @Inject constructor(
@@ -46,8 +45,6 @@ internal class HomeFeedViewModel @Inject constructor(
     private var refresh: Job? = null
 
     val recent = combine(account, identity, ::Pair).flatMapLatest { owner ->
-        // On tab return keep the last same-owner shelf until refresh. A temporary empty
-        // emission collapses the lazy list to its error row and destroys the saved offset.
         combine(history.recentTracks(owner.first.localScope(), HOME_RECENT_COUNT),
             connectivity.observeOffline(), ::Pair)
             .transformLatest { (result, offline) ->
@@ -68,11 +65,9 @@ internal class HomeFeedViewModel @Inject constructor(
 
     init { retry() }
 
-    /** Checks the owner again when a UI action executes. */
     fun owns(owner: Pair<UUID?, UUID?>): Boolean =
         owner.first == account.value && owner.second == identity.value
 
-    /** Refreshes the public playlists independently of the city viewport. */
     fun retry() {
         if (refresh?.isActive == true) return
         refresh = viewModelScope.launch {

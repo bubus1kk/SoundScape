@@ -57,7 +57,6 @@ internal class QueueSessionPlayer(
     }
 
     private fun State.Builder.pending(playback: PlaybackState, item: MediaItem) {
-        // Give the session the selected occurrence while the engine waits for an actual URI.
         val buffering = playback.status == PlaybackStatus.BUFFERING
         setPlaylist(listOf(MediaItemData.Builder(item.mediaId).setMediaItem(item).build()))
         setCurrentMediaItemIndex(0)

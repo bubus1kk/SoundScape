@@ -35,7 +35,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Uses real Media3 spans with the production evictor and a small test budget. */
 @OptIn(UnstableApi::class)
 class AudioCacheEvictionTest {
     @Test

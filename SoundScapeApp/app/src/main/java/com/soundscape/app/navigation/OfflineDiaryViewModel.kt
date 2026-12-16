@@ -21,6 +21,7 @@ import com.soundscape.app.core.domain.model.DiaryDraft
 import com.soundscape.app.core.domain.model.DiaryDraftInput
 import com.soundscape.app.core.domain.model.DiaryDraftPhoto
 import com.soundscape.app.core.domain.model.DiaryDraftScope
+import com.soundscape.app.core.domain.model.DomainError
 import com.soundscape.app.core.domain.model.DomainResult
 import com.soundscape.app.core.domain.repository.DiaryDraftRepository
 import com.soundscape.app.core.domain.repository.ProfileSession
@@ -38,7 +39,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Owns local revisions and explicit publication of one diary draft. */
 @HiltViewModel
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class OfflineDiaryViewModel @Inject constructor(
@@ -53,7 +53,7 @@ internal class OfflineDiaryViewModel @Inject constructor(
     val offline = connectivity.offline
     val busy = MutableStateFlow(false)
     val published = MutableStateFlow<UUID?>(null)
-    val error = MutableStateFlow<DiaryDraftScope?>(null)
+    val error = MutableStateFlow<Pair<DiaryDraftScope, DomainError>?>(null)
     val state = account.flatMapLatest { owner ->
         val scope = owner.diaryScope()
         repository.observe(scope).map { scope to it }
@@ -97,16 +97,17 @@ internal class OfflineDiaryViewModel @Inject constructor(
     private fun change(scope: DiaryDraftScope, action: suspend () -> DomainResult<*>) {
         viewModelScope.launch {
             if (scope != account.value.diaryScope() || !busy.compareAndSet(false, true)) return@launch
+            error.value = null
             val failed = try {
-                action() is DomainResult.Failure
+                (action() as? DomainResult.Failure)?.error
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                true
+                DomainError.Unexpected
             } finally {
                 busy.value = false
             }
-            error.value = scope.takeIf { failed }
+            error.value = failed?.let { scope to it }
         }
     }
 }
@@ -152,7 +153,9 @@ private fun DraftForm(draft: DiaryDraft, model: OfflineDiaryViewModel, back: () 
     val controls = DiaryFormActions(back, save = { local -> model.save(draft, form.input(draft.input), local) },
         addPhoto = { picker.launch("image/*") },
         delete = if (draft.revision > 0) ({ model.delete(draft) }) else null)
-    DiaryForm(form, controls, DiaryFormStatus(busy, offline, error == draft.scope), draft.input.photos.size) { index ->
+    val cause = error?.takeIf { it.first == draft.scope }?.second
+    val status = DiaryFormStatus(busy, offline, cause != null, cause = cause)
+    DiaryForm(form, controls, status, draft.input.photos.size) { index ->
         DiaryThumbnail(draft.input.photos[index].id, model.files)
     }
 }

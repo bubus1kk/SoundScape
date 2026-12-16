@@ -13,7 +13,6 @@ import com.soundscape.app.presentation.media.OpenTrackArtists
 import java.util.UUID
 import org.junit.Assert.assertEquals
 
-/** Exercise actual pointer dispatch, including links inside clickable rows and pickers. */
 internal class ArtistTapProbe(private val compose: ComposeContentTestRule) {
     private val requests = mutableListOf<UUID>()
     private val record: OpenTrackArtists = { id, _ -> requests += id }

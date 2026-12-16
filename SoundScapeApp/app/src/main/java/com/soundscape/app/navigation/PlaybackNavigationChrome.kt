@@ -52,7 +52,9 @@ internal fun DefaultBottomChrome(
             return
     }
     Column {
-        if (playback != null) RouteHomePlaybackBar(playback, layout, controller, snackbar)
+        if (playback != null && allowsPlaybackBar(route)) {
+            RouteHomePlaybackBar(playback, layout, controller, snackbar)
+        }
         if (route == SettingsPage.Cache.route) {
             Spacer(
                 Modifier.fillMaxWidth().windowInsetsBottomHeight(WindowInsets.navigationBars)
@@ -78,6 +80,9 @@ internal fun RouteHomePlaybackBar(
         snackbar.showSnackbar(failure)
     }
 }
+
+internal fun allowsPlaybackBar(route: String?): Boolean =
+    route == LISTENING_HISTORY_ROUTE || route?.startsWith(SETTINGS_ROUTE_PREFIX) != true
 
 private fun showsBottomBar(route: String?, generatorChrome: Boolean): Boolean = when (route) {
     ProfileNavigation.Edit, ProfileNavigation.SignIn, DIARY_EDITOR_ROUTE -> false

@@ -80,7 +80,6 @@ private class SupabaseRecoveryAttempt(
     }
 
     override suspend fun verify(code: String): DomainResult<Unit> = runOperation(unverified = true) {
-        // Finish processing a returned credential even if the UI has already closed the attempt.
         withContext(NonCancellable) {
             val result = remote.executeStatus({ api.get().verify(VerificationGrant("recovery", email, code)) }) {
                     status, tokens ->
@@ -139,7 +138,6 @@ private class SupabaseRecoveryAttempt(
             recoveryExpired()
         } else {
             logout(recorded)
-            // A logout failure does not undo an acknowledged password update.
             if (identity.value == initialIdentity) DomainResult.Success(Unit) else recoveryExpired()
         }
     }

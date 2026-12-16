@@ -12,7 +12,6 @@ import java.io.File
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
-/** Owns the private spans, metadata policy and reader lifetimes for the single app cache. */
 @UnstableApi
 internal class AudioCacheFiles(context: Context) {
     private val readers = ConcurrentHashMap<String, Int>()

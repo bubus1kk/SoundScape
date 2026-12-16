@@ -17,7 +17,6 @@ internal data class PlaylistPlaybackOrigin(
         takeIf { identity == currentIdentity && occurrence in entries }
 }
 
-/** Source of the current in-process playlist queue, shared by the library and playlist viewer. */
 @Singleton
 internal class PlaylistPlaybackOrigins @Inject constructor() {
     private val current = MutableStateFlow<PlaylistPlaybackOrigin?>(null)

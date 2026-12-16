@@ -50,7 +50,6 @@ import java.util.UUID
 internal val LocalOpenFullPlayer = compositionLocalOf<(() -> Unit)?> { null }
 internal val LocalPlaybackFavorite = compositionLocalOf<HomeFavoriteViewModel?> { null }
 
-/** Global playback controls presented in the SS01 shell. */
 @Composable
 internal fun HomePlaybackBar(
     model: PlaybackViewModel,

@@ -14,7 +14,6 @@ import java.util.UUID
 import javax.inject.Inject
 import kotlinx.coroutines.flow.map
 
-/** Local edits carry their original server revision even when the cached entry changes. */
 class EntryDrafts @Inject constructor(private val database: SoundScapeDatabase, private val diary: MusicDiary) {
     private val dao = database.entryEditDao()
 

@@ -26,7 +26,6 @@ import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** Combines the existing playlist reader with library operations and versioned writes. */
 @Singleton
 class RemotePlaylistLibrary @Inject constructor(
     private val api: Lazy<PlaylistLibraryApi>,

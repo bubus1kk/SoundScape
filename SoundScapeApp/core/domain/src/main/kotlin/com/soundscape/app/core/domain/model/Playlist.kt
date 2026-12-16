@@ -3,10 +3,8 @@ package com.soundscape.app.core.domain.model
 import java.util.UUID
 import kotlin.time.Duration
 
-/** A track occurrence in an ordered playlist. */
 data class PlaylistItem(val track: Track)
 
-/** User or editorial playlist with a stable identity and ordered track occurrences. */
 data class Playlist(
     val id: UUID,
     val ownerId: UUID,
@@ -21,10 +19,8 @@ data class Playlist(
     val placeId: UUID? = null,
     val isEditorial: Boolean = false,
 ) {
-    /** Validates a playlist with a non-empty track list. */
     fun validate(): DomainResult<Unit> = validate(minItems = 1)
 
-    /** Validates a read view, allowing the server to return an empty track list. */
     fun validateForRead(): DomainResult<Unit> = validate(minItems = 0)
 
     private fun validate(minItems: Int): DomainResult<Unit> = validateTitle(title).flatMap {
@@ -54,9 +50,7 @@ data class Playlist(
         return DomainResult.Success(Unit)
     }
 
-    /** Sums the duration of all track occurrences. */
     fun totalDuration(): Duration = items.fold(Duration.ZERO) { sum, item -> sum + item.track.duration }
-    /** Sums the duration of track occurrences playable in SoundScape. */
     fun inAppDuration(): Duration {
         var total = Duration.ZERO
         for (item in items) {

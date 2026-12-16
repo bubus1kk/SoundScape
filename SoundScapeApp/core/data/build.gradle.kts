@@ -23,8 +23,6 @@ detekt {
     config.setFrom(rootProject.file("config/detekt/detekt.yml"))
 }
 
-// On Windows, Temurin 25.0.3 fails to replace existing DataStore files via File.renameTo.
-// Prefer Android Studio's JBR for local unit tests when installed.
 if (System.getProperty("os.name").startsWith("Windows")) {
     val studio = providers.environmentVariable("STUDIO_JDK").orNull
         ?: providers.environmentVariable("ProgramFiles").orNull?.let { "$it/Android/Android Studio/jbr" }
