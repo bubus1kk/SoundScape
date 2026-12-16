@@ -45,7 +45,6 @@ internal fun NavGraphBuilder.installSettingsRoutes(controller: NavHostController
                     mode = model::setMode,
                     preset = model::setPreset,
                     dynamic = model::setDynamicColor,
-                    offlineData = { controller.navigate("settings/offline-data") { launchSingleTop = true } },
                     history = { controller.navigate(LISTENING_HISTORY_ROUTE) { launchSingleTop = true } },
                     downloads = {
                         downloadsFailed = try {
@@ -66,14 +65,6 @@ internal fun NavGraphBuilder.installSettingsRoutes(controller: NavHostController
         }
     }
     composable(SettingsPage.Cache.route) { AudioStorageRoute { controller.popBackStack() } }
-    composable("settings/offline-data") {
-        OfflineDataRoute(
-            back = { controller.popBackStack() },
-            diary = { controller.navigate("settings/offline-diary") { launchSingleTop = true } },
-            pin = { controller.navigate(pinEditorRoute(it, editing = false)) { launchSingleTop = true } },
-            offline = offline?.collectAsStateWithLifecycle(initialValue = false)?.value == true,
-        )
-    }
     composable(
         "$OFFLINE_DIARY_ROUTE?draftId={draftId}",
         arguments = listOf(navArgument("draftId") { type = NavType.StringType; nullable = true; defaultValue = null }),

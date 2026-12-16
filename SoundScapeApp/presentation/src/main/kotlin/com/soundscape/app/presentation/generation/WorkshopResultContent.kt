@@ -30,7 +30,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.stringResource
 import com.soundscape.app.presentation.haptics.rememberReorderHaptics
 import com.soundscape.app.core.designsystem.ui.components.SoundScapeButton
 import com.soundscape.app.core.designsystem.ui.components.SoundScapeButtonVariant
@@ -42,7 +41,6 @@ import com.soundscape.app.presentation.R
 import java.util.Locale
 
 private const val SECONDS_PER_MINUTE = 60L
-private const val TRACK_ID_PREFIX_LENGTH = 8
 
 @Composable
 internal fun ColumnScope.WorkshopResultMessage(
@@ -189,9 +187,6 @@ private fun WorkshopResultSummary(
                 style = MaterialTheme.typography.bodyMedium)
         }
         draft.context?.let { WorkshopBanner(it, "Места подборки") }
-        draft.warnings.forEach {
-            Text(it, color = colors.textMuted, style = MaterialTheme.typography.bodySmall)
-        }
         HorizontalDivider(color = colors.outline)
         WorkshopDurations(state, draft)
         if (canEdit)
@@ -264,14 +259,7 @@ private fun WorkshopTracks(
     }
     draft.tracks.forEachIndexed { index, track ->
         val data = state.metadata[track.id]
-        val availability = when (track.availability) {
-            TrackAvailability.IN_APP -> stringResource(R.string.search_in_app)
-            TrackAvailability.EXTERNAL_ONLY -> stringResource(R.string.search_external)
-            null -> null
-        }
-        val title = data?.title ?: "Трек · ${track.id.toString().take(TRACK_ID_PREFIX_LENGTH)}"
-        val subtitle = listOfNotNull(data?.artists, data?.durationMs?.let(::duration), availability, track.reason)
-            .joinToString(" · ").ifBlank { null }
+        val title = data?.title ?: "Трек"
         key(track.id) {
             val handle = if (sorting) reorderHandle(drag, order, index, title, gap, true, move, longPress = false)
                 else null
@@ -279,8 +267,8 @@ private fun WorkshopTracks(
                 edit { it.copy(tracks = it.tracks.filterNot { row -> row.id == track.id }) }
             }
             OrderedWorkshopRow(
-                track.id, index, title,
-                subtitle?.let { artistLinks(track.id, it, data?.credits.orEmpty(), data?.artists) },
+                track.id, title,
+                data?.artists?.takeIf { it.isNotBlank() }?.let { artistLinks(track.id, it, data.credits) },
                 orderedRowMotion(drag, order, index), handle, playback?.playing == track.id,
                 play = playback?.let { player -> { player.toggle(index) } },
                 remove = remove.takeIf { canEdit },

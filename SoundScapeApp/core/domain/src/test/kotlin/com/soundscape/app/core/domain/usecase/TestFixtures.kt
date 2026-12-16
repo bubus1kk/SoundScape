@@ -227,13 +227,3 @@ internal class FakeRandom(vararg indices: Int) : RandomSource {
         bounds.add(upperBoundExclusive); return result ?: DomainResult.Success(values.getOrElse(bounds.lastIndex) { 0 })
     }
 }
-internal class FakeSync : SyncRequester {
-    var result: DomainResult<SyncRequestStatus> = DomainResult.Success(SyncRequestStatus.ACCEPTED)
-    var calls = 0
-    var before: suspend () -> Unit = {}
-    override suspend fun requestSync(): DomainResult<SyncRequestStatus> {
-        calls++
-        before()
-        return result
-    }
-}

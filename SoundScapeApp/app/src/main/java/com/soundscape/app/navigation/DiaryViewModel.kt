@@ -10,13 +10,10 @@ import com.soundscape.app.core.domain.model.DomainError
 import com.soundscape.app.core.domain.model.DomainResult
 import com.soundscape.app.core.domain.model.Page
 import com.soundscape.app.core.domain.model.PageRequest
-import com.soundscape.app.core.domain.model.OfflineEdit
-import com.soundscape.app.core.domain.model.SyncOperation
 import com.soundscape.app.core.domain.repository.DiaryDraftRepository
 import com.soundscape.app.core.domain.repository.MusicDiary
 import com.soundscape.app.core.domain.repository.ProfileRepository
 import com.soundscape.app.core.domain.repository.ProfileSession
-import com.soundscape.app.core.domain.repository.SyncOutbox
 import com.soundscape.app.core.domain.repository.PhotoGalleryReader
 import com.soundscape.app.core.domain.repository.PhotoGalleryType
 import com.soundscape.app.core.domain.repository.TrackMetadataReader
@@ -49,7 +46,7 @@ internal data class DiarySnapshot(
     val owner: DiaryOwner,
     val load: DiaryLoad,
     val drafts: DomainResult<List<DiaryDraft>>,
-    val operations: List<SyncOperation>,
+    val edits: List<DiaryEntry>,
     val offline: Boolean,
 )
 
@@ -59,7 +56,7 @@ internal class DiaryViewModel @Inject constructor(
     private val session: ProfileSession,
     private val diary: MusicDiary,
     drafts: DiaryDraftRepository,
-    outbox: SyncOutbox,
+    edits: com.soundscape.app.core.data.offline.EntryDrafts,
     profile: ProfileRepository,
     private val photos: PhotoGalleryReader,
     private val trackReader: TrackMetadataReader,
@@ -71,20 +68,17 @@ internal class DiaryViewModel @Inject constructor(
     private val owner = combine(account, identity, ::diaryOwner).distinctUntilChanged()
     val state = owner.flatMapLatest { active ->
         if (active == null) return@flatMapLatest flowOf(null)
-        val operations = outbox.observe(active.account)
         val offline = profile.offline.distinctUntilChanged()
         var previous = DiaryLoad()
-        val loads = combine(refresh, offline, operations) { retry, disconnected, pending ->
-            Triple(retry, disconnected, pending.filter { it.isDiaryChange() }
-                .map { it.identity.idempotencyKey })
-        }.distinctUntilChanged().transformLatest {
+        val loads = combine(refresh, offline, ::Pair).distinctUntilChanged().transformLatest {
             emit(previous.copy(loading = true))
             previous = load(active, previous)
             emit(previous)
         }
-        combine(loads, drafts.observe(DiaryDraftScope.Account(active.account)), operations, offline) {
-                load, local, pending, disconnected ->
-            DiarySnapshot(active, load, local, pending, disconnected)
+        val localDrafts = drafts.observe(DiaryDraftScope.Account(active.account))
+        combine(loads, localDrafts, edits.observe(active.account), offline) {
+                load, local, edited, disconnected ->
+            DiarySnapshot(active, load, local, edited, disconnected)
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(), null)
 
@@ -145,9 +139,6 @@ internal suspend fun readDiaryPages(
     }
     return DiaryLoad(entries, loading = false, error = error)
 }
-internal fun SyncOperation.isDiaryChange() = edit is OfflineEdit.Diary ||
-    edit == OfflineEdit.Delete(com.soundscape.app.core.domain.model.ShareKind.TRAVEL_EVENT)
-
 internal fun diaryOwner(account: UUID?, identity: UUID?) =
     if (account == null || identity == null) null else DiaryOwner(account, identity)
 

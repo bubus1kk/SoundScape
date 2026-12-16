@@ -11,12 +11,9 @@ import com.soundscape.app.core.domain.model.LocalContentDraft
 import com.soundscape.app.core.domain.model.LocalContentInput
 import com.soundscape.app.core.domain.model.Playlist
 import com.soundscape.app.core.domain.model.PlaylistInput
-import com.soundscape.app.core.domain.model.SyncOperation
-import com.soundscape.app.core.domain.model.SyncOperationState
 import com.soundscape.app.core.domain.repository.LocalContentDrafts
 import com.soundscape.app.core.domain.repository.PlaylistReader
 import com.soundscape.app.core.domain.repository.ProfileSession
-import com.soundscape.app.core.domain.repository.SyncOutbox
 import com.soundscape.app.presentation.editor.EditorPhase
 import com.soundscape.app.presentation.editor.EditorTrack
 import com.soundscape.app.presentation.editor.PlaylistEditorForm
@@ -53,12 +50,11 @@ internal data class EditorSnapshot(
     val initialInput: PlaylistInput? = null,
     val staged: File? = null,
     val stagedChanged: Boolean = false,
-    val operation: SyncOperation? = null,
     val conflict: Playlist? = null,
 ) {
     val dirty get() = (initialInput != null && form.input != initialInput) || stagedChanged
     val changed get() = staged != null || form.input != serverInput
-    val editable get() = phase == EditorPhase.Ready || (phase == EditorPhase.SaveFailed && operation == null)
+    val editable get() = phase == EditorPhase.Ready || phase == EditorPhase.SaveFailed
 }
 
 @HiltViewModel
@@ -67,7 +63,6 @@ internal class PlaylistEditorViewModel @Inject constructor(
     private val session: ProfileSession,
     private val reader: PlaylistReader,
     private val drafts: LocalContentDrafts,
-    private val outbox: SyncOutbox,
     private val storage: PlaylistEditorStorage,
     private val delivery: PlaylistEditorDelivery,
     private val haptics: HapticFeedbackController,
@@ -134,18 +129,12 @@ internal class PlaylistEditorViewModel @Inject constructor(
     }
 
     fun save(offline: Boolean) = act { owner, initial ->
-        when {
-            initial.operation?.state is SyncOperationState.Retryable -> delivery.retry(owner)
-            initial.editable && initial.form.valid -> saveInput(owner, initial, offline)
-        }
+        if (initial.editable && initial.form.valid) saveInput(owner, initial, offline)
     }
 
     fun resolve(keepLocal: Boolean) = act { owner, before ->
         val remote = before.conflict ?: return@act
-        val operation = before.operation
-        if (operation != null) {
-            if (delivery.resolveQueued(owner, operation, remote, keepLocal) && !keepLocal && owns(owner)) reload()
-        } else if (keepLocal) {
+        if (keepLocal) {
             saveInput(owner, before.copy(revision = remote.revision), offline = false)
         } else {
             delivery.discard(owner, id, before.draft)
@@ -166,24 +155,7 @@ internal class PlaylistEditorViewModel @Inject constructor(
             snapshot.copy(form = snapshot.form.copy(tracks = tracks),
                 staged = storage.cover(owner.account, id).takeIf { snapshot.editable && it.isFile })
         }
-        combine(drafts.observe(owner.scope), outbox.observe(owner.account)) { drafts, operations ->
-            val stored = drafts.firstOrNull { it.id == id }
-            stored to operations.firstOrNull { it.identity.idempotencyKey == stored?.queuedOperation }
-        }.collectLatest { (stored, operation) ->
-            val before = mutable.value
-            if (!before.acceptsQueue(owner) || !owns(owner)) return@collectLatest
-            if (operation != null) {
-                val conflict = if (operation.state is SyncOperationState.Conflict) {
-                    delivery.conflict(owner, id, operation)
-                } else null
-                update(owner) { copy(draft = stored, operation = operation, phase = operation.editorPhase(),
-                    conflict = conflict) }
-            } else if (before.wasDelivered(stored) && stored != null) {
-                update(owner) { copy(draft = stored, operation = null, revision = stored.basedOnServerRevision,
-                    phase = EditorPhase.Ready, serverInput = form.input, initialInput = form.input) }
-                if (before.staged == null && owns(owner)) saved.tryEmit(true)
-            }
-        }
+
     }
 
     private suspend fun saveInput(owner: EditorSession, initial: EditorSnapshot, offline: Boolean) {
@@ -195,13 +167,7 @@ internal class PlaylistEditorViewModel @Inject constructor(
         if (!owns(owner)) return
         when (result) {
             EditorDeliveryResult.Saved -> saved.tryEmit(true)
-            is EditorDeliveryResult.Queued -> {
-                update(owner) {
-                    copy(draft = result.draft, operation = result.operation, phase = EditorPhase.Queued,
-                        initialInput = form.input)
-                }
-                delivery.retry(owner)
-            }
+            EditorDeliveryResult.Local -> saved.tryEmit(false)
             is EditorDeliveryResult.Failed -> update(owner) {
                 val phase = if (result.conflict == null) EditorPhase.SaveFailed else EditorPhase.Conflict
                 copy(draft = result.draft ?: draft, revision = initial.revision, phase = phase,
@@ -222,18 +188,13 @@ internal class PlaylistEditorViewModel @Inject constructor(
     }
 }
 
-private fun EditorSnapshot.wasDelivered(stored: LocalContentDraft?) =
-    operation != null && stored?.syncedLocalRevision != null && stored.syncedLocalRevision == draft?.revision
-
-private fun EditorSnapshot.acceptsQueue(owner: EditorSession) = this.owner == owner && phase != EditorPhase.Forbidden
-
 internal fun editorLoaded(
     owner: EditorSession, id: UUID, remote: DomainResult<Playlist>?, draft: LocalContentDraft?,
 ): EditorSnapshot {
     val playlist = (remote as? DomainResult.Success)?.value
     val failure = (remote as? DomainResult.Failure)?.error
     val invalid = playlist != null && (playlist.id != id || playlist.ownerId != owner.account || playlist.isEditorial)
-    val currentDraft = draft?.takeUnless { playlist != null && it.syncedLocalRevision == it.revision }
+    val currentDraft = draft?.takeUnless { playlist != null && it.publishedRevision == it.revision }
     val draftInput = (currentDraft?.input as? LocalContentInput.Playlist)?.input
     val blocked = when {
         invalid || failure in setOf(DomainError.NotFound, DomainError.Forbidden, DomainError.Unauthenticated) ->
@@ -254,9 +215,3 @@ internal fun editorLoaded(
 
 internal fun Playlist.editorInput() =
     PlaylistInput(title, visibility, items.map { it.track.id }, description, coverPath, genreIds, tagIds)
-
-private fun SyncOperation.editorPhase() = when (state) {
-    is SyncOperationState.Conflict -> EditorPhase.Conflict
-    is SyncOperationState.Retryable, is SyncOperationState.Rejected -> EditorPhase.SaveFailed
-    SyncOperationState.Pending, SyncOperationState.Running -> EditorPhase.Queued
-}

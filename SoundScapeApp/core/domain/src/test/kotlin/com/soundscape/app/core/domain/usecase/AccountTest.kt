@@ -6,9 +6,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
-import java.util.UUID
 
-class AccountAndSyncTest {
+class AccountTest {
     @Test fun `account lifecycle keeps guest email recovery and deletion outcomes distinct`() = runTest {
         val auth = FakeAuth()
         val calls = mutableListOf<String>()
@@ -85,48 +84,5 @@ class AccountAndSyncTest {
         assertTrue(edits.isEmpty())
         assertEquals(DomainResult.Success(profile), useCase(ProfileEdit("  Name  ", AvatarChange.Replace("avatar.png"))))
         assertEquals(listOf(ProfileEdit("Name", AvatarChange.Replace("avatar.png"))), edits)
-    }
-
-    @Test fun `sync scopes claims and persists failure before returning to its caller`() = runTest {
-        val edit = OfflineEdit.Playlist(PlaylistInput("Local update", Visibility.PRIVATE, listOf(id)))
-        val operation = SyncOperation(MutationIdentity(profile.id, id, otherId, 2), edit)
-        val claim = SyncClaim(UUID.randomUUID(), (operation.start() as DomainResult.Success).value)
-        val auth = FakeAuth()
-        val calls = mutableListOf<Any>()
-        var next: DomainResult<SyncClaim?> = DomainResult.Success(claim)
-        var finish: DomainResult<Unit> = DomainResult.Success(Unit)
-        var applied: DomainResult<Unit> = DomainResult.Failure(DomainError.Network)
-        val outbox = object : SyncOutbox {
-            override fun observe(accountId: UUID) = MutableStateFlow(listOf(operation))
-            override suspend fun enqueue(operation: SyncOperation) = DomainResult.Success(operation)
-            override suspend fun claim(accountId: UUID): DomainResult<SyncClaim?> {
-                calls.add(accountId)
-                return next
-            }
-            override suspend fun finish(claimed: SyncClaim, result: DomainResult<Unit>): DomainResult<Unit> {
-                calls.add(claimed)
-                calls.add(result)
-                return finish
-            }
-            override suspend fun resolve(conflicted: SyncOperation, choice: ConflictChoice) = DomainResult.Success(Unit)
-        }
-        val sync = SyncNextOperationUseCase(auth, outbox) {
-            calls.add(it)
-            applied
-        }
-        auth.current = DomainResult.Success(null)
-        assertError(sync(), DomainError.SessionUnavailable(SessionFailure.MISSING))
-        assertTrue(calls.isEmpty())
-        auth.current = DomainResult.Success(profile)
-        assertError(sync(), DomainError.Network)
-        assertEquals(listOf(profile.id, claim.operation, claim, applied), calls)
-        applied = DomainResult.Success(Unit)
-        assertEquals(DomainResult.Success(true), sync())
-        finish = DomainResult.Failure(DomainError.Unexpected)
-        assertError(sync(), DomainError.Unexpected)
-        next = DomainResult.Success(null)
-        assertEquals(DomainResult.Success(false), sync())
-        next = DomainResult.Failure(DomainError.Forbidden)
-        assertError(sync(), DomainError.Forbidden)
     }
 }

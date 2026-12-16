@@ -35,7 +35,7 @@ class Migration2To3Test {
             old.execSQL("INSERT INTO diary_draft_tracks VALUES ('device_local','$id',0,'$id')")
         }
         helper.runMigrationsAndValidate(name, 3, true).close()
-        val database = Room.databaseBuilder(context, SoundScapeDatabase::class.java, name).build()
+        val database = Room.databaseBuilder(context, SoundScapeDatabase::class.java, name).addMigrations(MIGRATION_1_2, MIGRATION_3_4).build()
         try {
             assertEquals(1234L, database.cacheDao().publicTrack(id)?.refreshedAt)
             val draft = checkNotNull(database.diaryDraftDao().snapshot("device_local", id))

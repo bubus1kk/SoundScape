@@ -90,6 +90,7 @@ class NetworkErrorMapper @Inject constructor(private val json: Json) {
             code in revokedSessionCodes -> DomainError.SessionUnavailable(SessionFailure.REVOKED)
             code == "AI_INVALID_RESULT" -> DomainError.InvalidGeneration(GenerationResultIssue.SERVER_REJECTED)
             code == "NO_CANDIDATES" -> DomainError.NoCandidates
+            code == "NO_VERIFIED_INSTRUMENTALS" -> DomainError.Validation("prompt", "no_verified_instrumentals")
             code in unavailableSourceCodes -> DomainError.SourceUnavailable(retryAfter(retry))
             status >= 500 -> DomainError.Server
             status == 429 -> DomainError.RateLimited(retryAfter(retry))

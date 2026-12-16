@@ -13,7 +13,6 @@ import com.soundscape.app.core.domain.model.Page
 import com.soundscape.app.core.domain.model.PageRequest
 import com.soundscape.app.core.domain.repository.ListeningHistory
 import com.soundscape.app.core.domain.repository.LocalContentDrafts
-import com.soundscape.app.core.domain.repository.SyncOutbox
 import com.soundscape.app.core.domain.repository.TrackMetadataCache
 import dagger.Binds
 import dagger.Module
@@ -77,7 +76,6 @@ internal interface LocalOfflineModule {
     @Binds fun listeningHistory(implementation: RoomListeningHistory): ListeningHistory
     @Binds fun metadata(implementation: RoomTrackMetadata): TrackMetadataCache
     @Binds fun drafts(implementation: RoomContentDrafts): LocalContentDrafts
-    @Binds fun outbox(implementation: RoomSyncOutbox): SyncOutbox
 }
 
 /** Reads the existing public catalog cache by recording ID. */

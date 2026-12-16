@@ -92,6 +92,6 @@ internal class RoomContentDrafts @Inject constructor(
 
     private fun ContentDraftEntity.toDomain(scope: LocalAccountScope) = LocalContentDraft(
         UUID.fromString(id), scope, payload.decodeLocalPayload().toDraft(), Instant.ofEpochMilli(updatedAt),
-        revision, serverRevision, syncKey?.let(UUID::fromString), syncedLocalRevision,
+        revision, serverRevision, publishedRevision, requestKey?.let(UUID::fromString),
     )
 }

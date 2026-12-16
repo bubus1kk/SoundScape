@@ -30,7 +30,6 @@ import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import com.soundscape.app.core.domain.model.MediaImageRequest
 import com.soundscape.app.core.domain.model.MediaObjectType
-import com.soundscape.app.core.domain.model.SyncOperationState
 import com.soundscape.app.playback.HomePlaybackBar
 import com.soundscape.app.playback.PlaybackViewModel
 import com.soundscape.app.presentation.R
@@ -126,8 +125,7 @@ private fun EditorContent(
     val input = snapshot.form.input
     val state = EditorScreenState(snapshot.form, snapshot.phase, model.editing, snapshot.changed,
         input.coverPath != null || snapshot.staged != null, offline, offline && snapshot.staged != null,
-        locked = snapshot.operation != null,
-        canRetryQueued = snapshot.operation?.state is SyncOperationState.Retryable)
+    )
     val actions = EditorActions(back, { model.change { form -> form.copy(input = it) } }, cover.openMenu,
         { picker = true }, { model.change { form -> form.remove(it) } },
         { from, to -> model.change { form -> form.move(from, to) } }, { model.save(offline) }, model::reload, signIn)
@@ -185,7 +183,7 @@ private fun EditorDecisions(
     cancelTab: () -> Unit,
 ) {
     val activeConflict = snapshot.phase == EditorPhase.Conflict
-    var later by remember(snapshot.conflict?.revision, snapshot.operation?.identity?.idempotencyKey) {
+    var later by remember(snapshot.conflict?.revision) {
         mutableStateOf(false)
     }
     if (activeConflict && !later) {

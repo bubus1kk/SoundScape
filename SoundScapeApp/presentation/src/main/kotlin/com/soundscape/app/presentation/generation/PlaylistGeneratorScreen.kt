@@ -206,7 +206,8 @@ private fun GeneratorNotices(state: WorkshopState) {
     if (state.generating) GeneratorNotice("Подбираем музыку…",
         "Проверяем кандидатов из музыкального каталога.", loading = true)
     state.generationError?.let { error ->
-        val noCandidates = error == DomainError.NoCandidates
+        val noCandidates = error == DomainError.NoCandidates ||
+            error == DomainError.Validation("prompt", "no_verified_instrumentals")
         GeneratorNotice(if (error == DomainError.Server) "Не удалось создать подборку" else error.message(),
             if (noCandidates) "Попробуй изменить запрос или параметры."
             else "Параметры не потеряны. Генерацию можно повторить.", loading = false)

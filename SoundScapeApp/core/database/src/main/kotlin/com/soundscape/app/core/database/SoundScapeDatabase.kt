@@ -8,9 +8,9 @@ import androidx.room.RoomDatabase
     CachedMapPlaceEntity::class, CachedTrackEntity::class,
     MapPageItemEntity::class, TrackPageItemEntity::class, DiaryDraftEntity::class, DiaryDraftTrackEntity::class,
     DiaryDraftPhotoEntity::class, ListeningEventEntity::class, ListeningPreferenceEntity::class,
-    ContentDraftEntity::class, ContentDraftPhotoEntity::class, SyncOperationEntity::class,
-    OfflineMetadataEntity::class, SyncDependencyEntity::class],
-    version = 3, exportSchema = true, autoMigrations = [AutoMigration(from = 2, to = 3)])
+    ContentDraftEntity::class, ContentDraftPhotoEntity::class, EntryEditEntity::class,
+    OfflineMetadataEntity::class],
+    version = 4, exportSchema = true, autoMigrations = [AutoMigration(from = 2, to = 3)])
 abstract class SoundScapeDatabase : RoomDatabase() {
     abstract fun cacheDao(): CacheDao
     abstract fun diaryDraftDao(): DiaryDraftDao
@@ -20,8 +20,8 @@ abstract class SoundScapeDatabase : RoomDatabase() {
     abstract fun offlineDraftDao(): OfflineDraftDao
     /** Returns the ordered attachment links for generic drafts. */
     abstract fun offlineDraftPhotosDao(): OfflineDraftPhotosDao
-    /** Returns the DAO for durable account-scoped mutations. */
-    abstract fun syncOperationDao(): SyncOperationDao
+    /** Returns the DAO for local edits to existing diary entries. */
+    abstract fun entryEditDao(): EntryEditDao
     /** Returns the DAO for locally retained content reads. */
     abstract fun offlineMetadataDao(): OfflineMetadataDao
 }

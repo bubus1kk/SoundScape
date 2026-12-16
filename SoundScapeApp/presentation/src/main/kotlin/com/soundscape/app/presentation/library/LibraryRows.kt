@@ -134,7 +134,7 @@ private fun LibraryTile(
 
 private fun LibraryItem.openEditorOrViewer(actions: LibraryActions): (() -> Unit)? = when (this) {
     is LibraryItem.Playlist -> { { actions.openSaved(this) } }
-    is LibraryItem.Draft -> actions.openPlaylistDraft?.takeIf { draft.input is LocalContentInput.Playlist }?.let {
+    is LibraryItem.Draft -> actions.openDraft?.takeIf { draft.input !is LocalContentInput.Journey }?.let {
         { it(this) }
     }
     else -> null
@@ -177,10 +177,9 @@ private fun librarySubtitle(item: LibraryItem): String = when (item) {
         stringResource(if (item.saved) R.string.library_saved_playlist else R.string.library_self_playlist)
     is LibraryItem.Journey -> stringResource(R.string.library_journey)
     is LibraryItem.Favorite -> item.track.artist
-    is LibraryItem.Draft ->
-        stringResource(
-            if (item.draft.queuedOperation != null) R.string.library_sync_pending else R.string.library_draft,
-        )
+    is LibraryItem.Draft -> stringResource(if (item.draft.input is LocalContentInput.Pin) {
+        R.string.library_pin_draft
+    } else R.string.library_draft)
 }
 
 @Composable

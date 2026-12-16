@@ -121,8 +121,8 @@ private fun PinEditorContent(
     val date = pinDatePicker(state.input.visitDate) { value -> model.change { it.copy(visitDate = value) } }
     val actions = PinEditorActions(back, model::change, coordinates, date,
         { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-        { panel = PinPanel.Tracks }, { panel = PinPanel.Visibility }, model::submit,
-        { if (state.operation != null) model.retry() else model.reload() }, signIn)
+        { panel = PinPanel.Tracks }, { panel = PinPanel.Visibility }, { model.submit(offline) },
+        model::reload, signIn)
     PinEditorScreen(PinEditorScreenState(state.input, state.phase, model.editing || state.revision != null,
         state.editable, offline,
         state.tracks, state.error?.pinMessage()), actions) { reference, modifier ->
@@ -148,7 +148,7 @@ private fun PinEditorPanels(
         }
         PinPanel.Exit -> PinExitDialog(dismiss, { dismiss(); model.leave(true, close) },
             { dismiss(); model.leave(false, close) })
-        null -> if (state.phase == EditorPhase.Conflict) PinConflictDialog(model, state.error)
+        null -> Unit
     }
 }
 
@@ -187,20 +187,6 @@ private fun PinExitDialog(dismiss: () -> Unit, keep: () -> Unit, discard: () -> 
         })
 }
 
-@Composable
-private fun PinConflictDialog(model: PinEditorViewModel, error: DomainError?) {
-    var later by rememberSaveable { mutableStateOf(false) }
-    if (!later) {
-        AlertDialog(onDismissRequest = { later = true }, title = { Text(stringResource(R.string.pin_conflict)) },
-            text = error?.let { { Text(stringResource(it.pinMessage())) } },
-            confirmButton = {
-                TextButton({ model.resolve(true) }) { Text(stringResource(R.string.pin_conflict_local)) }
-            },
-            dismissButton = {
-                TextButton({ model.resolve(false) }) { Text(stringResource(R.string.pin_conflict_remote)) }
-            })
-    }
-}
 
 private fun DomainError.pinMessage() = when ((this as? DomainError.Validation)?.field) {
     "title" -> R.string.pin_title_required

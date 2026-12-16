@@ -8,6 +8,7 @@ import com.soundscape.app.core.domain.model.DomainResult
 import com.soundscape.app.core.domain.model.GeneratedItem
 import com.soundscape.app.core.domain.model.GeneratedPlaylistDraft
 import com.soundscape.app.core.domain.model.GenerationRequest
+import com.soundscape.app.core.domain.model.JourneyStopKind
 import com.soundscape.app.core.domain.model.Page
 import com.soundscape.app.core.domain.model.Playlist
 import com.soundscape.app.core.domain.model.PlaylistInput
@@ -25,6 +26,7 @@ import com.soundscape.app.core.domain.repository.SearchCategory
 import com.soundscape.app.core.domain.repository.SearchFacet
 import com.soundscape.app.core.domain.repository.SearchHit
 import com.soundscape.app.core.domain.repository.SearchOption
+import com.soundscape.app.core.domain.repository.SearchPlaceKind
 import com.soundscape.app.core.domain.repository.TrackMetadata
 import com.soundscape.app.core.domain.repository.TrackMetadataReader
 import java.util.UUID
@@ -80,9 +82,12 @@ class PlaylistWorkshopViewModelTest {
         model.form { it.copy(mode = GenerationMode.PLACE) }
         assertNull(model.state.value.form.request())
         val first = hit(SearchCategory.PLACE)
-        val second = hit(SearchCategory.PLACE)
+        val second = hit(SearchCategory.PLACE).copy(placeKind = SearchPlaceKind.PIN)
         model.form { it.copy(place = first, placePrompt = "  quiet  ") }
         assertEquals(GenerationRequest.Place(first.id, prompt = "quiet"), model.state.value.form.request())
+        model.form { it.copy(place = second) }
+        val pin = GenerationRequest.Place(musicPinId = second.id, prompt = "quiet")
+        assertEquals(pin, model.state.value.form.request())
         model.form { it.copy(mode = GenerationMode.JOURNEY, stops = listOf(first)) }
         assertNull(model.state.value.form.request())
         model.form { it.copy(stops = List(MAX_JOURNEY_STOPS + 1) { first }) }
@@ -91,6 +96,7 @@ class PlaylistWorkshopViewModelTest {
         val restored = model("restored")
         val request = restored.state.value.form.request() as GenerationRequest.Journey
         assertEquals(listOf(second.id, first.id), request.stops.map { it.id })
+        assertEquals(listOf(JourneyStopKind.PIN, JourneyStopKind.PLACE), request.stops.map { it.kind })
         assertEquals(option, restored.state.value.form.genre)
     }
 

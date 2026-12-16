@@ -28,9 +28,6 @@
     <string name="diary_guest">Войди, чтобы открыть дневник</string>
     <string name="diary_guest_hint">Личные записи и фотографии доступны только владельцу аккаунта.</string>
     <string name="diary_sign_in">Войти в аккаунт</string>
-    <string name="diary_pending">Ожидает синхронизации</string>
-    <string name="diary_conflict">Конфликт синхронизации</string>
-    <string name="diary_rejected">Ошибка синхронизации</string>
     <string name="diary_draft">Черновик</string>
     <string name="diary_untitled">Без названия</string>
     <string name="diary_undated">Без даты</string>

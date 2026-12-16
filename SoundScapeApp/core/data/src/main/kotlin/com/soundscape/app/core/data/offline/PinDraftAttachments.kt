@@ -34,7 +34,7 @@ class PinDraftAttachments @Inject constructor(
 
     /** Copies and links an image to the exact draft revision with rollback on failure. */
     suspend fun add(draft: LocalContentDraft, uri: Uri): DomainResult<LocalContentDraft> {
-        val pin = draft.input as? LocalContentInput.Pin ?: return invalidOperation()
+        val pin = draft.input as? LocalContentInput.Pin ?: return invalidPinDraft()
         return if (pin.photos.size >= MAX_PIN_PHOTOS) DomainResult.Failure(DomainError.Validation("photos", "limit"))
         else importPhoto(draft, pin, uri)
     }
@@ -56,10 +56,12 @@ class PinDraftAttachments @Inject constructor(
 
     /** Removes a photo from the selected revision without altering any remote snapshot. */
     suspend fun remove(draft: LocalContentDraft, index: Int): DomainResult<LocalContentDraft> {
-        val pin = draft.input as? LocalContentInput.Pin ?: return invalidOperation()
+        val pin = draft.input as? LocalContentInput.Pin ?: return invalidPinDraft()
         val selected = pin.photos.getOrNull(index)
         return if (selected == null) DomainResult.Failure(DomainError.NotFound)
         else drafts.save(draft.scope, draft.id, pin.copy(photos = pin.photos - selected),
             draft.revision, draft.basedOnServerRevision)
     }
 }
+
+private fun invalidPinDraft() = DomainResult.Failure(DomainError.Validation("draft", "pin_required"))

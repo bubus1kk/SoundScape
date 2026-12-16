@@ -87,7 +87,8 @@ data class LibraryState(
         val playlistDrafts = drafts.filter { it.draft.input is LocalContentInput.Playlist }
         val journeyDrafts = drafts.filter { it.draft.input is LocalContentInput.Journey }
         return when (filter) {
-            LibraryFilter.All -> withDrafts(own, playlistDrafts) + saved + withDrafts(journeys, journeyDrafts)
+            LibraryFilter.All -> withDrafts(own, playlistDrafts) + saved + withDrafts(journeys, journeyDrafts) +
+                drafts.filter { it.draft.input is LocalContentInput.Pin }
             LibraryFilter.Playlists -> withDrafts(own, playlistDrafts) + saved
             LibraryFilter.Favorites -> page(LibrarySource.Favorites).items
             LibraryFilter.Journeys -> withDrafts(journeys, journeyDrafts)

@@ -27,12 +27,8 @@
     <string name="pin_private_help">Видна только тебе</string>
     <string name="pin_save">Сохранить отметку</string>
     <string name="pin_save_edit">Сохранить изменения</string>
-    <string name="pin_pending">Отметка сохранена на устройстве и ожидает синхронизации</string>
     <string name="pin_saved">Отметка сохранена</string>
-    <string name="pin_offline">Без интернета. Отправим изменения после подключения.</string>
-    <string name="pin_conflict">Отметка была изменена. Выбери версию для сохранения.</string>
-    <string name="pin_conflict_local">Оставить мою версию</string>
-    <string name="pin_conflict_remote">Загрузить версию с сервера</string>
+    <string name="pin_offline">Без интернета. Сохраните черновик и отправьте его вручную при подключении.</string>
     <string name="pin_save_failed">Не удалось сохранить изменения. Введённые данные сохранены в редакторе.</string>
     <string name="pin_load_failed">Не удалось загрузить отметку</string>
     <string name="pin_forbidden">Эта отметка недоступна для редактирования</string>

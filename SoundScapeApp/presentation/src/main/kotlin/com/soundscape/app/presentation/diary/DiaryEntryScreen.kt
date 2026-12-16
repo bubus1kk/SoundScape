@@ -48,7 +48,7 @@ import com.soundscape.app.presentation.R
 import com.soundscape.app.presentation.media.TrackThumbnail
 import java.util.UUID
 
-enum class EntryDeletion { None, Busy, Failed, Pending, Done }
+enum class EntryDeletion { None, Busy, Failed, Done }
 
 enum class EntryProblem { Guest, Missing, Offline, Failed }
 
@@ -95,7 +95,7 @@ fun DiaryEntryScreen(
             }
             else -> {
                 EntryHeader(actions.back) {
-                    EntryMenu(state, { actions.edit(DiaryDestination.Edit(entry.id)) },
+                    EntryMenu(state, offline, { actions.edit(DiaryDestination.Edit(entry.id)) },
                         { map = true }, { confirm = true })
                 }
                 EntryBody(entry, state, actions, { gallery = true }, { map = true }, photo, track)
@@ -130,7 +130,7 @@ private fun EntryHeader(back: () -> Unit, end: @Composable () -> Unit) {
 }
 
 @Composable
-private fun EntryMenu(state: EntryUi, edit: () -> Unit, map: () -> Unit, delete: () -> Unit) {
+private fun EntryMenu(state: EntryUi, offline: Boolean, edit: () -> Unit, map: () -> Unit, delete: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         DiaryIconButton(R.drawable.ic_ellipsis, R.string.entry_actions) { open = true }
@@ -142,7 +142,7 @@ private fun EntryMenu(state: EntryUi, edit: () -> Unit, map: () -> Unit, delete:
                     leadingIcon = { DiaryIcon(R.drawable.ic_map_pin) })
             }
             DropdownMenuItem({ Text(stringResource(R.string.entry_delete), color = MaterialTheme.colorScheme.error) },
-                { open = false; delete() }, enabled = state.editable,
+                { open = false; delete() }, enabled = state.editable && !offline,
                 leadingIcon = { DiaryIcon(R.drawable.ic_trash_2) })
         }
     }

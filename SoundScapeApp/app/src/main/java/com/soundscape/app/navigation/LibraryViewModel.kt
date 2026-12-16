@@ -173,11 +173,11 @@ private fun <T> DomainResult<Page<T>>.asLibraryPage(mapper: (T) -> LibraryItem?)
 }
 
 private fun visibleDraft(draft: LocalContentDraft): LibraryItem.Draft? {
-    if (draft.syncedLocalRevision == draft.revision && draft.queuedOperation == null) return null
+    if (draft.publishedRevision == draft.revision) return null
     val title = when (val input = draft.input) {
         is LocalContentInput.Playlist -> input.input.title
         is LocalContentInput.Journey -> input.input.title
-        is LocalContentInput.Pin -> null
+        is LocalContentInput.Pin -> input.title
     }
-    return title?.let { LibraryItem.Draft(draft, it) }
+    return LibraryItem.Draft(draft, title)
 }

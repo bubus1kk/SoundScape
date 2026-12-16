@@ -11,7 +11,7 @@ data class LibraryActions(
     val mutate: (LibraryItem.Playlist, LibraryMutation) -> Unit,
     val createPlaylist: (() -> Unit)? = null,
     val editPlaylist: ((LibraryItem.Playlist) -> Unit)? = null,
-    val openPlaylistDraft: ((LibraryItem.Draft) -> Unit)? = null,
+    val openDraft: ((LibraryItem.Draft) -> Unit)? = null,
 )
 
 enum class LibraryMutation { Copy, Unsave }

@@ -22,6 +22,7 @@ import com.soundscape.app.core.domain.repository.SearchCategory
 import com.soundscape.app.core.domain.repository.SearchFacet
 import com.soundscape.app.core.domain.repository.SearchHit
 import com.soundscape.app.core.domain.repository.SearchOption
+import com.soundscape.app.core.domain.repository.SearchPlaceKind
 import com.soundscape.app.core.domain.repository.TrackMetadata
 import com.soundscape.app.core.domain.repository.TrackMetadataReader
 import com.soundscape.app.core.domain.usecase.GeneratePlaylistUseCase
@@ -76,14 +77,21 @@ data class GenerationForm(
                     )
             GenerationMode.PLACE ->
                 place?.let {
-                    GenerationRequest.Place(it.id, prompt = placePrompt.trim().ifBlank { null })
+                    val prompt = placePrompt.trim().ifBlank { null }
+                    if (it.placeKind == SearchPlaceKind.PIN)
+                        GenerationRequest.Place(musicPinId = it.id, prompt = prompt)
+                    else GenerationRequest.Place(it.id, prompt = prompt)
                 }
             GenerationMode.JOURNEY ->
                 stops
                     .takeIf { it.size in 2..MAX_JOURNEY_STOPS }
                     ?.let { places ->
                         GenerationRequest.Journey(
-                            places.map { JourneyStop(it.id, JourneyStopKind.PLACE) }
+                            places.map {
+                                val kind = if (it.placeKind == SearchPlaceKind.PIN) JourneyStopKind.PIN
+                                    else JourneyStopKind.PLACE
+                                JourneyStop(it.id, kind)
+                            }
                         )
                     }
         }

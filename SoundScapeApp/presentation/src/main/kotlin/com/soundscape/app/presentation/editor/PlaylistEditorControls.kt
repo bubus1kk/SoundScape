@@ -174,8 +174,6 @@ internal fun EditorBanner(state: EditorScreenState) {
             R.string.playlist_editor_error_hint, error = true)
         state.phase == EditorPhase.Saving ->
             EditorNotice(R.drawable.ic_ss03_loader_circle, R.string.playlist_editor_saving)
-        state.phase == EditorPhase.Queued -> EditorNotice(R.drawable.ic_ss04_clock_3, R.string.playlist_editor_queued,
-            cover ?: R.string.playlist_editor_queued_hint)
         state.offline -> EditorNotice(R.drawable.ic_offline, R.string.playlist_editor_offline,
             cover ?: R.string.playlist_editor_offline_hint)
     }

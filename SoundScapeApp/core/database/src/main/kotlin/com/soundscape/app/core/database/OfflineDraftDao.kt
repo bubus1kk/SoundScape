@@ -22,8 +22,8 @@ data class ContentDraftEntity(
     val updatedAt: Long,
     val revision: Long,
     val serverRevision: Long?,
-    val syncKey: String? = null,
-    val syncedLocalRevision: Long? = null,
+    @androidx.room.ColumnInfo(name = "syncKey") val requestKey: String? = null,
+    @androidx.room.ColumnInfo(name = "syncedLocalRevision") val publishedRevision: Long? = null,
 )
 
 /** Ordered app-private attachments linked to a generic draft. */
@@ -41,7 +41,7 @@ data class ContentDraftPhotoEntity(
     val scope: String, val draftId: String, val photoId: String, val position: Int, val fileName: String,
 )
 
-/** Persists editable content independently from queued immutable mutations. */
+/** Persists editable content. */
 @Dao
 abstract class OfflineDraftDao {
     /** Reads all drafts of one partition, newest first. */
@@ -59,34 +59,15 @@ abstract class OfflineDraftDao {
     @Transaction
     open suspend fun save(row: ContentDraftEntity, expectedRevision: Long?): Boolean {
         val previous = get(row.scope, row.id)
-        if (previous?.revision != expectedRevision || previous?.syncKey != null) return false
+        if (previous?.revision != expectedRevision) return false
         val updatedAt = maxOf(row.updatedAt, previous?.updatedAt ?: row.updatedAt)
-        write(row.copy(updatedAt = updatedAt, syncedLocalRevision = previous?.syncedLocalRevision))
+        write(row.copy(updatedAt = updatedAt, publishedRevision = previous?.publishedRevision))
         return true
     }
 
     /** Deletes the confirmed revision only. */
-    @Query("DELETE FROM content_drafts WHERE scope = :scope AND id = :id AND revision = :revision AND syncKey IS NULL")
+    @Query("DELETE FROM content_drafts WHERE scope = :scope AND id = :id AND revision = :revision")
     abstract suspend fun delete(scope: String, id: String, revision: Long): Int
-
-    /** Links the exact submitted local revision to the immutable outbox request. */
-    @Query("""UPDATE content_drafts SET syncKey = :key
-        WHERE scope = :scope AND id = :id AND revision = :revision AND syncKey IS NULL""")
-    abstract suspend fun markQueued(scope: String, id: String, revision: Long, key: String): Int
-
-    /** Releases the queue link and carries forward the confirmed server revision. */
-    @Query(
-        """UPDATE content_drafts SET syncKey = :replacementKey, serverRevision = :revision,
-            syncedLocalRevision = CASE WHEN :markSynced THEN content_drafts.revision ELSE syncedLocalRevision END
-            WHERE scope = :scope AND id = :id AND syncKey = :key""",
-    )
-    abstract suspend fun updateQueueLink(
-        scope: String, id: String, key: String, replacementKey: String?, revision: Long?, markSynced: Boolean,
-    )
-
-    /** Discards the explicitly rejected snapshot without discarding edits made after it was queued. */
-    @Query("DELETE FROM content_drafts WHERE scope = :scope AND id = :id AND syncKey = :key AND payload = :payload")
-    abstract suspend fun discardSubmitted(scope: String, id: String, key: String, payload: String)
 
     /** Purges all drafts of a confirmed deleted account. */
     @Query("DELETE FROM content_drafts WHERE scope = :scope")

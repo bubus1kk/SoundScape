@@ -12,7 +12,7 @@ data class DiaryDraftEntity(
     val musicPinId: String?, val visibility: String, val createdAt: Long, val updatedAt: Long,
     val revision: Long,
     val serverRevision: Long? = null,
-    val syncKey: String? = null,
+    @androidx.room.ColumnInfo(name = "syncKey") val requestKey: String? = null,
 )
 
 @Entity(tableName = "diary_draft_tracks", primaryKeys = ["scope", "draftId", "position"],

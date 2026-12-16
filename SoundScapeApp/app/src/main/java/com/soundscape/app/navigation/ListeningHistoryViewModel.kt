@@ -151,3 +151,6 @@ internal class ListeningHistoryViewModel @Inject constructor(
         }
     }
 }
+
+internal fun UUID?.localScope(): LocalAccountScope =
+    this?.let { LocalAccountScope.Account(it) } ?: LocalAccountScope.Guest

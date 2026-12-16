@@ -87,7 +87,11 @@ fun PinEditorScreen(
                             Text(stringResource(message), color = colors.danger,
                                 style = SoundScapeTypography.bodySmall, modifier = Modifier.padding(bottom = 6.dp))
                         }
-                        EditorButton(if (state.editing) R.string.pin_save_edit else R.string.pin_save,
+                        EditorButton(when {
+                            state.offline -> R.string.playlist_editor_save_local
+                            state.editing -> R.string.pin_save_edit
+                            else -> R.string.pin_save
+                        },
                             actions.save, Modifier.fillMaxWidth(), state.canAttemptSave)
                     }
                 }
@@ -174,8 +178,6 @@ private fun PinEditorStatus(state: PinEditorScreenState, actions: PinEditorActio
     val message = when (state.phase) {
         EditorPhase.Loading -> R.string.playlist_editor_loading
         EditorPhase.Saving -> R.string.pin_saving
-        EditorPhase.Queued -> R.string.pin_pending
-        EditorPhase.Conflict -> R.string.pin_conflict
         EditorPhase.SignIn -> R.string.playlist_editor_sign_in
         EditorPhase.Forbidden -> R.string.pin_forbidden
         EditorPhase.LoadFailed -> R.string.pin_load_failed
@@ -187,11 +189,11 @@ private fun PinEditorStatus(state: PinEditorScreenState, actions: PinEditorActio
         EditorPhase.SignIn -> TextButton(actions.signIn) {
             Text(stringResource(R.string.playlist_editor_sign_in_action))
         }
-        EditorPhase.LoadFailed, EditorPhase.Queued ->
+        EditorPhase.LoadFailed ->
             TextButton(actions.retry) { Text(stringResource(R.string.pin_retry)) }
         else -> Unit
     }
 }
 
-private val pinFormPhases = setOf(EditorPhase.Ready, EditorPhase.Saving, EditorPhase.Queued,
-    EditorPhase.Conflict, EditorPhase.SaveFailed)
+private val pinFormPhases = setOf(EditorPhase.Ready, EditorPhase.Saving,
+    EditorPhase.SaveFailed)

@@ -72,7 +72,6 @@ data class SettingsActions(
     val preset: (ThemePreset) -> Unit,
     val dynamic: (Boolean) -> Unit,
     val downloads: () -> Unit,
-    val offlineData: (() -> Unit)? = null,
     val history: (() -> Unit)? = null,
 )
 
@@ -223,8 +222,6 @@ private fun SettingsOverview(settings: UserSettings, actions: SettingsActions) {
                 SettingsPage.Device.title, R.drawable.ic_smartphone, stringResource(R.string.settings_device_hint),
                 click = { actions.open(SettingsPage.Device) },
             )
-            SettingsDivider(insetAfterIcon = true)
-            SettingsRow(R.string.settings_sync, R.drawable.ic_refresh_cw, click = actions.offlineData)
         }
     }
     SettingsSection(R.string.settings_listening) {

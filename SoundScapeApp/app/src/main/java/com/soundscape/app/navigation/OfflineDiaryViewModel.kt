@@ -1,6 +1,8 @@
 package com.soundscape.app.navigation
 
 import android.net.Uri
+import androidx.compose.runtime.LaunchedEffect
+import com.soundscape.app.presentation.editor.EditorTrackPicker
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -25,7 +27,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.soundscape.app.R
 import com.soundscape.app.core.data.diary.DiaryDraftPhotoStore
-import com.soundscape.app.core.data.offline.OfflineSyncEngine
 import com.soundscape.app.core.domain.model.DiaryDraft
 import com.soundscape.app.core.domain.model.DiaryDraftInput
 import com.soundscape.app.core.domain.model.DiaryDraftPhoto
@@ -33,7 +34,6 @@ import com.soundscape.app.core.domain.model.DiaryDraftScope
 import com.soundscape.app.core.domain.model.DomainResult
 import com.soundscape.app.core.domain.repository.DiaryDraftRepository
 import com.soundscape.app.core.domain.repository.ProfileSession
-import com.soundscape.app.offline.OfflineWork
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.LocalDate
 import java.util.UUID
@@ -56,10 +56,13 @@ internal class OfflineDiaryViewModel @Inject constructor(
     profile: ProfileSession,
     private val repository: DiaryDraftRepository,
     private val files: DiaryDraftPhotoStore,
-    private val engine: OfflineSyncEngine,
-    private val work: OfflineWork,
+    private val publisher: com.soundscape.app.core.data.offline.DraftPublisher,
+    connectivity: com.soundscape.app.core.domain.repository.ProfileRepository,
 ) : ViewModel() {
     val account = profile.accountId
+    val offline = connectivity.offline
+    val busy = MutableStateFlow(false)
+    val published = MutableStateFlow<UUID?>(null)
     val error = MutableStateFlow<DiaryDraftScope?>(null)
     val state = account.flatMapLatest { owner ->
         val scope = owner.diaryScope()
@@ -73,9 +76,13 @@ internal class OfflineDiaryViewModel @Inject constructor(
     fun save(draft: DiaryDraft, input: DiaryDraftInput) = change(draft.scope) { saveDraft(draft, input) }
     fun delete(draft: DiaryDraft) = change(draft.scope) { repository.delete(draft.scope, draft.id, draft.revision) }
 
-    fun submit(draft: DiaryDraft) = change(draft.scope) {
-        engine.submitDiary(draft).also { result ->
-            if (result is DomainResult.Success) work.enqueue(result.value.accountId)
+    fun submit(draft: DiaryDraft, input: DiaryDraftInput) = change(draft.scope) {
+        val saved = if (input == draft.input) DomainResult.Success(draft) else saveDraft(draft, input)
+        when (saved) {
+            is DomainResult.Failure -> saved
+            is DomainResult.Success -> publisher.publishDiary(saved.value).also {
+                if (it is DomainResult.Success) published.value = draft.id
+            }
         }
     }
 
@@ -100,13 +107,15 @@ internal class OfflineDiaryViewModel @Inject constructor(
 
     private fun change(scope: DiaryDraftScope, action: suspend () -> DomainResult<*>) {
         viewModelScope.launch {
-            if (scope != account.value.diaryScope()) return@launch
+            if (scope != account.value.diaryScope() || !busy.compareAndSet(false, true)) return@launch
             val failed = try {
                 action() is DomainResult.Failure
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
                 true
+            } finally {
+                busy.value = false
             }
             error.value = scope.takeIf { failed }
         }
@@ -120,6 +129,8 @@ internal fun OfflineDiaryRoute(draftId: String? = null, back: () -> Unit) {
     val account by model.account.collectAsStateWithLifecycle()
     val loaded by model.state.collectAsStateWithLifecycle()
     val error by model.error.collectAsStateWithLifecycle()
+    val published by model.published.collectAsStateWithLifecycle()
+    LaunchedEffect(published) { if (published != null) back() }
     val scope = account.diaryScope()
     val state = loaded?.takeIf { it.first == scope }?.second
     LazyColumn(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -138,8 +149,9 @@ internal fun OfflineDiaryRoute(draftId: String? = null, back: () -> Unit) {
 @Composable
 private fun DiaryDraftEditor(draft: DiaryDraft, model: OfflineDiaryViewModel) {
     val input = draft.input
-    val editable = draft.queuedOperation == null
-    val key = "${draft.scope}/${draft.id}/${draft.revision}"
+    val editable = !model.busy.collectAsStateWithLifecycle().value
+    val offline by model.offline.collectAsStateWithLifecycle(initialValue = true)
+    val key = "${draft.scope}/${draft.id}"
     var title by rememberSaveable(key) { mutableStateOf(input.title) }
     var date by rememberSaveable(key) { mutableStateOf(input.eventDate?.toString().orEmpty()) }
     var place by rememberSaveable(key) { mutableStateOf(input.locationName.orEmpty()) }
@@ -157,13 +169,17 @@ private fun DiaryDraftEditor(draft: DiaryDraft, model: OfflineDiaryViewModel) {
     OutlinedTextField(body, { body = it }, enabled = editable,
         label = { Text(stringResource(R.string.offline_diary_body)) })
     if (invalid) Text(stringResource(R.string.offline_invalid_fields))
+    fun fields(): DiaryDraftInput? {
+        val parsed = runCatching { date.takeIf(String::isNotBlank)?.let(LocalDate::parse) }
+        invalid = parsed.isFailure
+        return if (invalid) null else input.copy(title = title, eventDate = parsed.getOrNull(),
+            locationName = place.takeIf(String::isNotBlank), body = body)
+    }
     if (editable) {
+        DiaryTracks(draft, model, offline)
         Row {
-            OfflineAction(R.string.offline_save) {
-                val parsed = runCatching { date.takeIf(String::isNotBlank)?.let(LocalDate::parse) }
-                invalid = parsed.isFailure
-                if (!invalid) model.save(draft, input.copy(title = title, eventDate = parsed.getOrNull(),
-                    locationName = place.takeIf(String::isNotBlank), body = body))
+            OfflineAction(R.string.save_to_device) {
+                fields()?.let { model.save(draft, it) }
             }
             OfflineAction(R.string.offline_delete) { model.delete(draft) }
         }
@@ -173,11 +189,37 @@ private fun DiaryDraftEditor(draft: DiaryDraft, model: OfflineDiaryViewModel) {
                 Text(stringResource(R.string.offline_diary_remove_photo, index + 1))
             }
         }
-        if (draft.scope is DiaryDraftScope.Account) OfflineAction(R.string.offline_queue,
-            enabled = title == input.title && date == input.eventDate?.toString().orEmpty() &&
-                place == input.locationName.orEmpty() && body == input.body) { model.submit(draft) }
-    } else Text(stringResource(R.string.offline_pending))
+        if (draft.scope is DiaryDraftScope.Account) OfflineAction(R.string.offline_publish, !offline) {
+            fields()?.let { model.submit(draft, it) }
+        }
+    }
 }
 
 private fun UUID?.diaryScope(): DiaryDraftScope =
     this?.let { DiaryDraftScope.Account(it) } ?: DiaryDraftScope.DeviceLocal
+
+@Composable
+private fun DiaryTracks(draft: DiaryDraft, model: OfflineDiaryViewModel, offline: Boolean) {
+    var choosing by rememberSaveable { mutableStateOf(false) }
+    val ids = draft.input.trackIds
+    OfflineAction(R.string.diary_add_music) { choosing = true }
+    ids.forEachIndexed { index, id ->
+        TextButton(onClick = { model.save(draft, draft.input.copy(trackIds = ids - id)) }) {
+            Text(stringResource(R.string.diary_remove_music, index + 1))
+        }
+    }
+    if (choosing) {
+        val search: PlaylistEditorSearch = hiltViewModel()
+        val result by search.state.collectAsStateWithLifecycle()
+        LaunchedEffect(search, draft.scope) { search.query("", browse = true) }
+        EditorTrackPicker(result, ids, offline, { search.query(it, browse = true) }, { track ->
+            if (track.id !in ids) model.save(draft, draft.input.copy(trackIds = ids + track.id))
+            choosing = false
+        }, search::more, retry = { search.query(result.query, browse = true) }, close = { choosing = false })
+    }
+}
+
+@Composable
+private fun OfflineAction(@androidx.annotation.StringRes title: Int, enabled: Boolean = true, onClick: () -> Unit) {
+    TextButton(onClick = onClick, enabled = enabled) { Text(stringResource(title)) }
+}

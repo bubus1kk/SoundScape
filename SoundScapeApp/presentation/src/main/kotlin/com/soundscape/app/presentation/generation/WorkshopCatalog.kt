@@ -104,7 +104,8 @@ internal class WorkshopCatalog(
         lookupJob =
             scope.launch {
                 delay(LOOKUP_DEBOUNCE_MS)
-                val request = GlobalSearch(text, category, SearchFilters())
+                val request = GlobalSearch(text, category, SearchFilters(),
+                    includePublicMusicPins = category == SearchCategory.PLACE)
                 when (val result = catalog.search(request, LOOKUP_PAGE_SIZE, offset)) {
                     is DomainResult.Success -> {
                         lookupOffset = offset + LOOKUP_PAGE_SIZE

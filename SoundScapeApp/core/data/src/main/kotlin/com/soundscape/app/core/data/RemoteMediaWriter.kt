@@ -61,7 +61,7 @@ class RemoteMediaWriter internal constructor(
     }
 
     /** Resumes an immutable upload under the original owner and attachment identity. */
-    suspend fun uploadQueued(owner: UUID, attachment: UUID, bytes: ByteArray): DomainResult<String> {
+    suspend fun uploadDraftPhoto(owner: UUID, attachment: UUID, bytes: ByteArray): DomainResult<String> {
         val image = bytes.takeIf { it.size.toLong() <= MAX_UPLOAD_BYTES }?.let(::imageType) ?: return invalidImage()
         val filename = "$attachment.${image.second}"
         val path = "users/$owner/$filename"

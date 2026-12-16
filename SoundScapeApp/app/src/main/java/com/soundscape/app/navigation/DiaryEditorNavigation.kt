@@ -40,7 +40,7 @@ internal const val DIARY_ENTRY_EDITED = "diaryEntryEdited"
 internal data class DiaryEditStatus(
     val busy: Boolean = false,
     val finished: Boolean = false,
-    val queued: Boolean = false,
+    val local: Boolean = false,
     val error: DomainError? = null,
 )
 
@@ -65,30 +65,30 @@ private fun DiarySavedEditor(id: UUID?, model: DiaryEntryViewModel, back: () -> 
     val identity by model.identity.collectAsStateWithLifecycle()
     val owner = diaryOwner(account, identity)
     val read by model.read.collectAsStateWithLifecycle()
-    val offline by model.offline.collectAsStateWithLifecycle(initialValue = false)
-    val operations by model.operations.collectAsStateWithLifecycle()
+    val offline by model.offline.collectAsStateWithLifecycle(initialValue = true)
     val status by model.edit.collectAsStateWithLifecycle()
     key(owner, id) {
         var loaded by rememberSaveable { mutableStateOf(false) }
         LaunchedEffect(owner, id) {
             loaded = false
             model.bind(owner)
-            if (owner != null && id != null) model.load(owner, id, null)
+            if (owner != null && id != null) model.loadEditor(owner, id)
             loaded = true
         }
         BackHandler(status.busy) {}
         val entry = read?.entry?.takeIf { owner != null && model.owns(owner) && it.id == id }
-        val pending = operations.any { it.accountId == owner?.account && it.identity.objectId == id }
 
         val available = owner != null && id != null
-        DiaryEditorContent(entry, pending, loaded, status, available, back, finish) { saved, input ->
-            if (owner != null) model.saveEdit(owner, saved, input, offline)
+        DiaryEditorContent(entry, loaded, status, available, offline, back, finish) { saved, input, local ->
+            if (owner != null) model.saveEdit(owner, saved, input, local)
         }
     }
 }
 
 @Composable
-private fun SavedDiaryFields(entry: DiaryEntry, status: DiaryEditStatus, back: () -> Unit, save: (DiaryInput) -> Unit) {
+private fun SavedDiaryFields(
+    entry: DiaryEntry, status: DiaryEditStatus, offline: Boolean, back: () -> Unit, save: (DiaryInput, Boolean) -> Unit,
+) {
     var title by rememberSaveable(entry.revision) { mutableStateOf(entry.title) }
     var date by rememberSaveable(entry.revision) { mutableStateOf(entry.date.toString()) }
     var place by rememberSaveable(entry.revision) { mutableStateOf(entry.locationName.orEmpty()) }
@@ -105,10 +105,13 @@ private fun SavedDiaryFields(entry: DiaryEntry, status: DiaryEditStatus, back: (
     DiaryEditField(body, R.string.offline_diary_body, enabled, singleLine = false) { body = it }
     if (status.error != null) Text(stringResource(if (conflict) R.string.saved_diary_editor_conflict
         else R.string.offline_action_failed))
-    TextButton(onClick = {
-        parsed?.let { save(entry.withEditedFields(title, it, place, body)) }
-    }, enabled = enabled && !conflict && title.isNotBlank() && parsed != null) {
-        Text(stringResource(R.string.offline_save))
+    val input = parsed?.let { entry.withEditedFields(title, it, place, body) }
+    val valid = enabled && title.isNotBlank() && input != null
+    TextButton(onClick = { input?.let { save(it, true) } }, enabled = valid) {
+        Text(stringResource(R.string.save_to_device))
+    }
+    TextButton(onClick = { input?.let { save(it, false) } }, enabled = valid && !offline && !conflict) {
+        Text(stringResource(R.string.offline_publish))
     }
 }
 
@@ -143,14 +146,14 @@ internal fun DiaryEntry.withEditedFields(title: String, date: LocalDate, place: 
 
 @Composable
 private fun DiaryEditorContent(
-    entry: DiaryEntry?, pending: Boolean, loaded: Boolean, status: DiaryEditStatus, available: Boolean,
-    back: () -> Unit, finish: () -> Unit, save: (DiaryEntry, DiaryInput) -> Unit,
+    entry: DiaryEntry?, loaded: Boolean, status: DiaryEditStatus, available: Boolean, offline: Boolean,
+    back: () -> Unit, finish: () -> Unit, save: (DiaryEntry, DiaryInput, Boolean) -> Unit,
 ) {
     Column(
         Modifier.verticalScroll(rememberScrollState()).imePadding().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        val editable = canShowEditor(entry, pending, loaded)
+        val editable = canShowEditor(entry, loaded)
         if (!editable || status.finished) {
             TextButton(onClick = back, enabled = !status.busy) { Text(stringResource(R.string.offline_back)) }
         }
@@ -158,17 +161,16 @@ private fun DiaryEditorContent(
         when {
             !available -> Text(stringResource(R.string.saved_diary_editor_unavailable))
             status.finished && entry != null -> {
-                Text(stringResource(if (status.queued) R.string.saved_diary_editor_queued
+                Text(stringResource(if (status.local) R.string.saved_diary_editor_local
                     else R.string.saved_diary_editor_saved))
                 TextButton(onClick = finish) { Text(stringResource(R.string.saved_diary_editor_done)) }
             }
-            pending -> Text(stringResource(R.string.saved_diary_editor_pending))
             !loaded -> Text(stringResource(R.string.saved_diary_editor_loading))
             entry == null -> Text(stringResource(R.string.saved_diary_editor_unavailable))
-            else -> SavedDiaryFields(entry, status, back) { input -> save(entry, input) }
+            else -> SavedDiaryFields(entry, status, offline, back) { input, local -> save(entry, input, local) }
         }
     }
 }
 
-private fun canShowEditor(entry: DiaryEntry?, pending: Boolean, loaded: Boolean) =
-    entry != null && !pending && loaded
+private fun canShowEditor(entry: DiaryEntry?, loaded: Boolean) =
+    entry != null && loaded

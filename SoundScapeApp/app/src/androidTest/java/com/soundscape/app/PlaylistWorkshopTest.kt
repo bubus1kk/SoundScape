@@ -71,6 +71,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -125,8 +126,8 @@ class PlaylistWorkshopTest {
         closeSoftKeyboard()
         compose.onNodeWithText("Сгенерировать плейлист").performClick()
         waitFor("Результат генерации")
-        waitFor("1. Fantasia Blu (lofi house mix)", scroll = true)
-        artists.check("Blake Tree", fixture.second, scroll = true, prefix = true)
+        waitFor("Fantasia Blu (lofi house mix)", scroll = true)
+        artists.check("Blake Tree", fixture.second, scroll = true)
         compose.onNodeWithText("Карта").performClick()
         waitFor("Выйти без сохранения?")
         compose.onNodeWithText("Продолжить редактирование").performClick()
@@ -212,6 +213,7 @@ class PlaylistWorkshopTest {
             "loading" to base.copy(generating = true),
             "error" to base.copy(generationError = DomainError.Server),
             "no-candidates" to base.copy(generationError = DomainError.NoCandidates),
+            "instrumental" to base.copy(generationError = DomainError.Validation("prompt", "no_verified_instrumentals")),
             "quota" to base.copy(generationError = DomainError.RateLimited()),
             "offline" to base,
             "auth" to base.copy(account = null, generationError = DomainError.Unauthenticated),
@@ -238,6 +240,7 @@ class PlaylistWorkshopTest {
                 "offline" -> "Нет подключения к интернету"
                 "auth" -> "Необходимо войти в аккаунт"
                 "quota" -> "Лимит генераций исчерпан"
+                "instrumental" -> "Нет подходящих треков с подтверждённым отсутствием вокала"
                 else -> "Генератор плейлистов"
             })
             val heading = when (name) {
@@ -266,7 +269,8 @@ class PlaylistWorkshopTest {
 
     @Test fun journeyDragPersistsOrderAcrossResultAndRegeneration() {
         val fixture = Fixture()
-        val model = fixture.model(SavedStateHandle())
+        val saved = SavedStateHandle()
+        val model = fixture.model(saved)
         val store = ViewModelStore()
         compose.runOnUiThread { store.put("journey", model) }
         compose.setContent {
@@ -307,6 +311,14 @@ class PlaylistWorkshopTest {
         compose.onNodeWithText("Сгенерировать плейлист").performClick()
         waitFor("Результат генерации")
         assertEquals(places.map { it.id }, (fixture.request as GenerationRequest.Journey).stops.map { it.id })
+        compose.runOnIdle {
+            val restored = fixture.model(saved)
+            store.put("restored", restored)
+            val route = restored.state.value.form.request() as GenerationRequest.Journey
+            assertEquals(listOf(JourneyStopKind.PLACE, JourneyStopKind.PIN, JourneyStopKind.PLACE),
+                route.stops.map { it.kind })
+            assertEquals(fixture.request, route)
+        }
         compose.onNodeWithContentDescription("Назад").performClick()
         val returnToRequest = compose.onAllNodesWithText("Вернуться к запросу")
         if (returnToRequest.fetchSemanticsNodes().isNotEmpty()) {
@@ -383,7 +395,11 @@ class PlaylistWorkshopTest {
             up()
         }
         compose.onNodeWithText("Готово").performScrollTo().performClick()
-        compose.onNodeWithText("1. $second").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(second).performScrollTo().assertIsDisplayed()
+        assertTrue(
+            compose.onNodeWithText(second).fetchSemanticsNode().boundsInRoot.top <
+                compose.onNodeWithText(first).fetchSemanticsNode().boundsInRoot.top
+        )
         compose.onNodeWithContentDescription("Слушать: $second").assertIsDisplayed()
         screenshot("SS15-controls")
     }
@@ -434,7 +450,8 @@ class PlaylistWorkshopTest {
             Track(extra.id, extra.title, "Beats Love", 191.seconds, TrackAvailability.EXTERNAL_ONLY),
         ).associateBy { it.id }
         val routePlaces = (1..24).map { index ->
-            SearchHit(SearchCategory.PLACE, UUID(0, 100L + index), "Место маршрута $index", null, null, null)
+            SearchHit(SearchCategory.PLACE, UUID(0, 100L + index), "Место маршрута $index", null, null, null,
+                if (index == 2) SearchPlaceKind.PIN else SearchPlaceKind.PLACE)
         }
         override val accountId = MutableStateFlow<UUID?>(owner)
         override val history = MutableStateFlow(emptyList<String>())
@@ -483,7 +500,10 @@ class PlaylistWorkshopTest {
         override suspend fun options(facet: SearchFacet) = DomainResult.Success(emptyList<SearchOption>())
         override suspend fun search(request: GlobalSearch, limit: Int, offset: Int) =
             DomainResult.Success(Page(
-                if (request.category == SearchCategory.PLACE) routePlaces.filter { it.title.endsWith(request.query) }
+                if (request.category == SearchCategory.PLACE) routePlaces.filter {
+                    (request.includePublicMusicPins || it.placeKind != SearchPlaceKind.PIN) &&
+                        it.title.endsWith(request.query)
+                }
                 else listOf(extra), false,
             ))
 

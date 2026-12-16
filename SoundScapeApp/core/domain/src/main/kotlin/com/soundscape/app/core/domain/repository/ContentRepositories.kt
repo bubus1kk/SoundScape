@@ -26,7 +26,7 @@ interface PlaceCards {
     suspend fun getPlace(id: UUID): DomainResult<MusicPlace>
 }
 
-/** Full revision-aware playlist access used by the library and outbox. */
+/** Full revision-aware playlist access used by the library and playlist editor. */
 interface PlaylistLibrary : PlaylistRepository {
     /** Lists visible library items for the selected scope. */
     suspend fun list(scope: ContentScope, page: PageRequest): DomainResult<Page<PlaylistSummary>>

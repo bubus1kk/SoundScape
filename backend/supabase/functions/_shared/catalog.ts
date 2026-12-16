@@ -1,21 +1,27 @@
 import { HttpError, select, rpc, isSafeExternalUrl, sha256 } from './core.ts';
 import { invalidProviderResponse } from './provider_errors.ts';
-import { audiusList, audiusMetadata, audiusOperationLimits, audiusTrack, checkAudiusStream, withAudiusProbe } from './audius.ts';
+import { audiusList, audiusMetadata, audiusOperationLimits, checkAudiusStream, withAudiusProbe } from './audius.ts';
 import type { AudiusTrack } from './audius.ts';
 import type { RequestContext } from './observability.ts';
 import { candidateRelevance } from './ai_query.ts';
 import type { MusicContext } from './ai_query.ts';
-import { intentRelevance, matchesIntentGenres, type MusicIntent } from './music_intent.ts';
-export type Track = {id:string;title:string;artist:string;durationMs:number;availability:'IN_APP'|'EXTERNAL_ONLY';provider?:string;genres?:string[];moods?:string[]};
-export async function trackViews(ids:string[],request:GenerationSearch,ctx?:RequestContext,deadline?:AbortSignal):Promise<Track[]> {
+import { completeMusicMatch, intentRelevance, type MusicIntent } from './music_intent.ts';
+export type Track = {id:string;title:string;artist:string;durationMs:number;availability:'IN_APP'|'EXTERNAL_ONLY';provider?:string;genres?:string[];moods?:string[];stop?:number;reserveEligible?:boolean};
+export async function trackViews(ids:string[],request:GenerationSearch,ctx?:RequestContext,deadline?:AbortSignal,
+  requireComplete?:ReadonlySet<string>):Promise<Track[]> {
  if(!ids.length)return [];
+ if(request.intent?.instrumentalOnly) {
+   const confirmed = new Set(await generationIds(request,ctx,ids));
+   ids=ids.filter(id=>confirmed.has(id));
+   if(!ids.length)return [];
+ }
  const rows=await select('tracks','select=id,title,duration_ms,track_artists(credit_order,artists(name)),'+
   'track_genres(genre_id,genres(name)),track_moods(mood_id,moods(name)),'+
   'track_sources(provider,can_stream,external_url,verified_at)&id=in.('+ids.join(',')+')',null,true,ctx,deadline) as GenerationRow[];
  const now=Date.now();
  return rows.flatMap(t=>{
   if(!matchesGenerationFacets(t,request))return [];
-  const stream=t.track_sources.find(source=>freshAudiusStream(source,now));
+  const stream=t.track_sources.find(source=>confirmedAudiusStream(source,now));
   const source=stream??(!request.onlyInApp?t.track_sources.find(externalCatalogSource):undefined);
   if(!source)return [];
   const artist=t.track_artists.sort((a,b)=>a.credit_order-b.credit_order)
@@ -23,6 +29,7 @@ export async function trackViews(ids:string[],request:GenerationSearch,ctx?:Requ
   const genres=t.track_genres.flatMap(link=>link.genres?[link.genres.name]:[]);
   const moods=t.track_moods.flatMap(link=>link.moods?[link.moods.name]:[]);
   if(request.intent&&intentRelevance(request.intent,{title:t.title,artist,genres,moods})<0)return [];
+  if(request.intent&&requireComplete?.has(t.id)&&!completeMusicMatch(request.intent,{genres,moods}))return [];
   return [{id:t.id,title:t.title,artist,durationMs:t.duration_ms,availability:stream?'IN_APP':'EXTERNAL_ONLY',
     provider:source.provider,genres,moods}];
  });
@@ -39,17 +46,18 @@ export function parseAudiusSearchResponse(payload: unknown, ctx?: RequestContext
 
 type SearchFilters = { genreIds: number[]; moodIds: number[]; onlyInApp: boolean };
 const remoteSearchLimit = 60;
-const verificationAgeMs = 60 * 60 * 1000;
+
 const providerErrors = ['RATE_LIMITED', 'PROVIDER_UNAVAILABLE', 'PROVIDER_ERROR', 'PROVIDER_INVALID_RESPONSE'];
-type VerificationBudget = { remaining:number; parallel:number; attempted:Set<string>; rateLimited:boolean };
+type VerificationBudget = { remaining:number; parallel:number; attempted:Set<string>; rateLimited:boolean; failure?:HttpError };
 const newVerificationBudget = (ctx?:RequestContext):VerificationBudget => {
   const {updates,parallel}=audiusOperationLimits(ctx);
   return {remaining:updates,parallel,attempted:new Set(),rateLimited:false};
 };
 
-export function freshAudiusStream(source: Pick<GenerationSource, 'provider'|'can_stream'|'verified_at'>, now = Date.now()) {
+// A positive verdict is reusable for selection. Playback still resolves a new stream.
+export function confirmedAudiusStream(source: Pick<GenerationSource, 'provider'|'can_stream'|'verified_at'>, now = Date.now()) {
   return source.provider === 'AUDIUS' && source.can_stream && source.verified_at !== null &&
-    Date.parse(source.verified_at) > now - verificationAgeMs;
+    Date.parse(source.verified_at) <= now;
 }
 
 async function facetNames(table: 'genres' | 'moods', ids: number[], ctx?: RequestContext, deadline?:AbortSignal): Promise<string[]> {
@@ -59,7 +67,7 @@ async function facetNames(table: 'genres' | 'moods', ids: number[], ctx?: Reques
 }
 
 async function liveTrackIds(query: string, filters: SearchFilters, ctx?: RequestContext, budget?: AbortSignal,
-  checks = newVerificationBudget(ctx), intent?:MusicIntent): Promise<string[]> {
+  checks = newVerificationBudget(ctx), intent?:MusicIntent, needed=Infinity, seen?:ReadonlySet<string>): Promise<string[]> {
   const timeout = AbortSignal.timeout(21000);
   const deadline = budget ? AbortSignal.any([timeout,budget]) : timeout;
   const [genres, moods] = await Promise.all([
@@ -70,14 +78,21 @@ async function liveTrackIds(query: string, filters: SearchFilters, ctx?: Request
   if (genres.length) params.genre = genres;
   if (moods.length) params.mood = moods;
   const rows = await audiusList('/search', params, ctx,deadline);
-  const candidates = new Map<string, { track: AudiusTrack; restricted: boolean }>();
+  const candidates = new Map<string, { track: AudiusTrack; restricted: boolean; score:number }>();
   const matches = (names: string[], name?: string) =>
     !names.length || names.some(value => value.toLowerCase() === name?.toLowerCase());
   for (const raw of rows.slice(0, remoteSearchLimit)) {
     const item = audiusMetadata(raw);
-    if ('track' in item && matches(genres, item.track.genre) && matches(moods, item.track.mood) &&
-      (!intent || matchesIntentGenres(intent,item.track.genre?[item.track.genre]:[])))
-      candidates.set(item.track.id, item);
+    if (!('track' in item) || !matches(genres,item.track.genre) || !matches(moods,item.track.mood)) continue;
+    let score=0;
+    if (intent) {
+      if (intent.instrumentalOnly || (filters.onlyInApp && item.restricted) || checks.attempted.has(item.track.id)) continue;
+      const evidence = {...item.track,genres:item.track.genre?[item.track.genre]:[],moods:item.track.mood?[item.track.mood]:[]};
+      score=intentRelevance(intent,evidence);
+      if (score<0 || (!score&&!genres.length&&!moods.length)) continue;
+      if (intent.activityFits&&!completeMusicMatch(intent,evidence)) continue;
+    }
+    candidates.set(item.track.id,{...item,score});
   }
   if (!candidates.size) return [];
 
@@ -85,22 +100,24 @@ async function liveTrackIds(query: string, filters: SearchFilters, ctx?: Request
     'select=provider_track_id,track_id,can_stream,verified_at&provider=eq.AUDIUS&provider_track_id=in.(' +
     [...candidates.keys()].join(',') + ')', null, true, ctx,deadline);
   const existing = new Map(old.map(source => [source.provider_track_id, source]));
-  const result: string[] = [];
+  const result = new Set<string>();
   const pending: { track: AudiusTrack; restricted: boolean }[] = [];
-  for (const item of candidates.values()) {
+  for (const item of [...candidates.values()].sort((a,b)=>b.score-a.score)) {
     const source = existing.get(item.track.id);
-    if (!item.restricted && source && freshAudiusStream({ ...source, provider: 'AUDIUS' })) {
-      result.push(source.track_id);
+    if(source && seen?.has(source.track_id))continue;
+    if (!item.restricted && source && confirmedAudiusStream({ ...source, provider: 'AUDIUS' })) {
+      result.add(source.track_id);
     } else if (item.restricted && source?.can_stream === false && source.verified_at) {
-      result.push(source.track_id);
+      result.add(source.track_id);
     } else {
       pending.push(item);
     }
   }
 
   let upstreamFailure: HttpError | undefined;
-  for (let offset = 0; offset < pending.length && checks.remaining && !deadline.aborted; offset += checks.parallel) {
-    const next = pending.slice(offset,offset+Math.min(checks.parallel,checks.remaining));
+  for (let offset = 0; offset < pending.length && result.size<needed && checks.remaining && !deadline.aborted;) {
+    const next = pending.slice(offset,offset+Math.min(checks.parallel,checks.remaining,needed-result.size));
+    offset+=next.length;
     checks.remaining-=next.length;
     const batch = await Promise.all(next.map(async ({ track, restricted }) => {
       checks.attempted.add(track.id);
@@ -112,7 +129,7 @@ async function liveTrackIds(query: string, filters: SearchFilters, ctx?: Request
             const imported=await rpc('edge_import_audius_batch',{
               p_items:[{...track,canStream:'url' in stream}],
             },ctx,deadline);
-            return imported[0].id as string;
+            return intent&&filters.onlyInApp&&!('url' in stream)?null:imported[0].id as string;
           }
           if (source && stream.reason === 'missing_stream')
             await rpc('edge_mark_streamable', { p_track: source.track_id, p_provider_id: track.id, p_allowed: null }, ctx,deadline);
@@ -124,14 +141,15 @@ async function liveTrackIds(query: string, filters: SearchFilters, ctx?: Request
         return null;
       }
     }));
-    result.push(...batch.filter(item => item !== null));
+    for (const id of batch) if(id!==null&&!seen?.has(id))result.add(id);
     if (upstreamFailure?.status === 429) {
       checks.rateLimited=true;
+      checks.failure=upstreamFailure;
       break;
     }
   }
-  if (!result.length && upstreamFailure) throw upstreamFailure;
-  return result;
+  if (!result.size && upstreamFailure) throw upstreamFailure;
+  return [...result];
 }
 
 type SnapshotPage = { expiresAt:string; slots:(Track|null)[]; stale:{track_id:string;provider_track_id:string}[] };
@@ -147,22 +165,14 @@ export async function searchCatalog(
     p_refresh_from:refreshFrom };
   const checks=newVerificationBudget(ctx);
   const deadline=AbortSignal.timeout(21000);
-  async function readPage(items:Track[]|null=null,probeLimit=0):Promise<SnapshotPage|null>{
-    const result=await rpc('edge_catalog_search_slots',{...page,p_items:items,p_probe_limit:probeLimit},ctx);
+  async function readPage(items:Track[]|null=null):Promise<SnapshotPage|null>{
+    const result=await rpc('edge_catalog_search_slots',{...page,p_items:items,p_probe_limit:0},ctx);
     if(result!==null&&(typeof result?.expiresAt!=='string'||!Array.isArray(result?.slots)||!Array.isArray(result?.stale)))
       throw new HttpError(502,'DATABASE_RESPONSE_INVALID','Invalid catalog page');
     return result;
   }
-  async function refreshPage(snapshot:SnapshotPage){
-    if(!snapshot.stale.length||checks.rateLimited||deadline.aborted)return snapshot.slots;
-    const probeDeadline=AbortSignal.any([deadline,AbortSignal.timeout(4500)]);
-    await refreshExpired(snapshot.stale,checks,probeDeadline,ctx);
-    // If the snapshot expired while probing, keep the old positions for this response.
-    const updated=await readPage();
-    return updated?.expiresAt===snapshot.expiresAt?updated.slots:snapshot.slots;
-  }
-  const cached = await readPage(null,filters.onlyInApp?checks.remaining:0);
-  if(cached)return await refreshPage(cached);
+  const cached = await readPage();
+  if(cached)return cached.slots;
   let liveIds: string[] = [];
   let upstreamFailure: HttpError | undefined;
   try { liveIds = await liveTrackIds(query, filters, ctx,deadline,checks); }
@@ -170,21 +180,15 @@ export async function searchCatalog(
     if (!(error instanceof HttpError) || !providerErrors.includes(error.code)) throw error;
     upstreamFailure = error;
   }
-  if(filters.onlyInApp&&checks.remaining&&!checks.rateLimited&&!upstreamFailure&&!deadline.aborted) {
-    const expired = await rpc('edge_expired_audius_sources',{
-      p_query:query,p_genres:filters.genreIds,p_moods:filters.moodIds,p_limit:checks.remaining,
-    },ctx) as {track_id:string;provider_track_id:string}[];
-    await refreshExpired(expired,checks,deadline,ctx);
-  }
   const tracks = await rpc('edge_search_catalog', {
     p_query: query, p_genres: filters.genreIds, p_moods: filters.moodIds,
     p_only_in_app: filters.onlyInApp, p_live_ids: liveIds, p_offset: 0, p_limit: 1051,
   }, ctx);
   if (!Array.isArray(tracks)) throw new HttpError(502, 'DATABASE_RESPONSE_INVALID', 'Invalid catalog result');
   if (!tracks.length && upstreamFailure) throw upstreamFailure;
-  const persisted = await readPage(tracks,filters.onlyInApp&&!upstreamFailure&&!checks.rateLimited?checks.remaining:0);
+  const persisted = await readPage(tracks);
   if (!persisted) throw new HttpError(502, 'DATABASE_RESPONSE_INVALID', 'Missing catalog page');
-  return await refreshPage(persisted);
+  return persisted.slots;
 }
 
 type GenerationSource = {
@@ -192,7 +196,7 @@ type GenerationSource = {
   provider_track_id?: string;
 };
 type GenerationRow = {
-  id: string; title: string; duration_ms: number;
+  id: string; title: string; duration_ms: number; isrc?:string|null;
   track_artists: { credit_order: number; artists: { name: string } | null }[];
   track_genres: { genre_id: number; genres: { name: string } | null }[];
   track_moods: { mood_id: number; moods: { name: string } | null }[];
@@ -204,6 +208,7 @@ type GenerationRow = {
 };
 export type GenerationSearch = {
   prompt: string; genre: string; mood: string; context: readonly MusicContext[];
+  pinnedStops?: ReadonlyMap<string,number>;
   pinnedTrackIds: readonly string[]; onlyInApp: boolean; genreIds: number[]; moodIds: number[];
   intent?: MusicIntent;
   deadline?: AbortSignal;
@@ -232,107 +237,52 @@ export function externalCatalogSource(source:GenerationSource) {
 }
 
 const generationFields = [
-  'id,title,duration_ms', 'track_artists(credit_order,artists(name))',
+  'id,title,duration_ms,isrc', 'track_artists(credit_order,artists(name))',
   'track_genres(genre_id,genres(name))', 'track_moods(mood_id,moods(name))',
   'track_sources(provider,provider_track_id,can_stream,external_url,verified_at)',
   'playlist_tracks(position,playlists(title,description,is_editorial,visibility,published_at,playlist_genres(genres(name))))',
 ].join(',');
 
-async function refreshSource(trackId:string, providerId:string, deadline: AbortSignal, ctx?: RequestContext) {
-  if (deadline.aborted) return false;
-  try {
-    return await withAudiusProbe(providerId, async () => {
-      const [current] = await select('track_sources',
-        'select=provider,can_stream,verified_at&provider=eq.AUDIUS&track_id=eq.'+trackId+
-        '&provider_track_id=eq.'+encodeURIComponent(providerId)+'&limit=1',null,true,ctx,deadline);
-      if(!current?.can_stream || !current.verified_at)return false;
-      if(freshAudiusStream(current))return true;
-      const metadata = await audiusTrack(providerId, ctx, deadline);
-      const stream = 'track' in metadata
-        ? await checkAudiusStream(metadata.track, metadata.restricted, ctx, deadline) : undefined;
-      const decision = stream && 'url' in stream ? true
-        : stream?.reason === 'restricted' ? false
-        : (stream?.reason === 'missing_stream' || ('reason' in metadata &&
-          ['missing', 'deleted', 'non_public', 'unavailable'].includes(metadata.reason))) ? null : undefined;
-      if (decision === undefined) return false;
-      await rpc('edge_mark_streamable', {p_track:trackId,p_provider_id:providerId,p_allowed:decision}, ctx, deadline);
-      return decision === true;
-    }, ctx, deadline);
-  } catch (error) {
-    if(deadline.aborted)return false;
-    if (error instanceof HttpError && providerErrors.includes(error.code)) {
-      if (error.status === 429) throw error;
-      return false;
-    }
-    throw error;
-  }
-}
-
-async function refreshExpired(sources:{track_id:string;provider_track_id:string}[],checks:VerificationBudget,
-  deadline:AbortSignal,ctx?:RequestContext):Promise<Set<string>> {
-  const confirmed=new Set<string>();
-  const pending=sources.filter(source=>!checks.attempted.has(source.provider_track_id)).slice(0,checks.remaining);
-  for(let offset=0;offset<pending.length&&!checks.rateLimited&&!deadline.aborted;offset+=checks.parallel){
-    await Promise.all(pending.slice(offset,offset+checks.parallel).map(async source=>{
-      checks.attempted.add(source.provider_track_id);
-      checks.remaining--;
-      try {
-        if(await refreshSource(source.track_id,source.provider_track_id,deadline,ctx))confirmed.add(source.track_id);
-      } catch(error) {
-        if(error instanceof HttpError&&error.status===429)checks.rateLimited=true;
-        else throw error;
-      }
-    }));
-  }
-  return confirmed;
+async function generationIds(request:GenerationSearch,ctx?:RequestContext,verifyIds:string[]|null=null):Promise<string[]> {
+  const intent=request.intent!;
+  const labels=(names:string[])=>[...new Set(names.map(name=>name.trim().toLowerCase()))];
+  const rows=await rpc('edge_generation_candidates',{
+    p_genres:labels([...intent.genres,...(intent.requiredGenres??[]),...(intent.activityFits??[]).flatMap(group=>group.genres)]),
+    p_moods:labels([...intent.moods,...(intent.activityFits??[]).flatMap(group=>group.moods)]),
+    p_excluded:labels(intent.excludedGenres),
+    p_genre_ids:request.genreIds,p_mood_ids:request.moodIds,p_kind:intent.kind,
+    p_target:intent.target.toLowerCase(),p_context_titles:labels(request.context.map(stop=>stop.title)),
+    p_pinned:request.pinnedTrackIds.slice(0,240),p_limit:240,p_only_in_app:request.onlyInApp,
+    p_instrumental:intent.instrumentalOnly===true,p_verify_ids:verifyIds,
+  },ctx,request.deadline);
+  if (!Array.isArray(rows)) throw new HttpError(502,'DATABASE_RESPONSE_INVALID','Invalid generation candidate result');
+  return [...new Set<string>(rows.map(row=>row.id))];
 }
 
 /** Rank verified catalog tracks, including Audius imports, by availability and context. */
 export async function findGenerationCandidates(
-  request: GenerationSearch, count: number, ctx?: RequestContext, read = select,
+  request: GenerationSearch, count: number, ctx?: RequestContext, read = select, requested=count,
 ): Promise<Track[]> {
   const relevance = candidateRelevance(request.prompt, request);
   const pinned = new Set(request.pinnedTrackIds);
   const hasFilters = request.genreIds.length > 0 || request.moodIds.length > 0;
   const filtersOnly = hasFilters && !request.prompt && !request.genre && !request.mood && !request.context.length;
-  type Ranked = { track: Track; score: number; position: number };
+  type Ranked = { track: Track; score: number; position: number; tie:number; recording:string };
   const ranked: Ranked[] = [];
-  const stale: (Ranked & { source: GenerationSource })[] = [];
   const checks=newVerificationBudget(ctx);
   const pageSize = 100;
   let after = '';
-  let semanticOffset = 0;
-  let semanticIds: string[] | undefined;
-  if (request.intent) {
-    const intent = request.intent;
-    const labels = (names:string[])=>names.map(name=>name.trim().toLowerCase());
-    const retrieve = async () => {
-      const ids = await rpc('edge_generation_track_ids',{
-        p_genres:labels([...new Set([...intent.genres,...(intent.requiredGenres??[])])]),
-        p_moods:labels(intent.moods),p_excluded:labels(intent.excludedGenres),
-        p_genre_ids:request.genreIds,p_mood_ids:request.moodIds,p_kind:intent.kind,
-        p_target:intent.target.toLowerCase(),p_context_titles:labels(request.context.map(stop=>stop.title)),
-        p_pinned:request.pinnedTrackIds.slice(0,240),p_limit:240,p_only_in_app:request.onlyInApp,
-      },ctx,request.deadline);
-      if (!Array.isArray(ids)) throw new HttpError(502,'DATABASE_RESPONSE_INVALID','Invalid generation candidate result');
-      return ids.map((row:{id:string})=>row.id);
-    };
-    semanticIds = await retrieve();
-    const query = intent.target || intent.requiredGenres?.[0] || intent.genres[0] || intent.moods[0];
-    if (semanticIds.length < Math.min(Math.ceil(count/2),5) && query && !request.deadline?.aborted) {
-      const clock = AbortSignal.timeout(4500);
-      const budget = request.deadline ? AbortSignal.any([clock,request.deadline]) : clock;
-      try {
-        const live = await liveTrackIds(query,request,ctx,budget,checks,intent);
-        if (live.length) semanticIds = await retrieve();
-      } catch (error) {
-        if (!(error instanceof HttpError) || !providerErrors.includes(error.code) || !semanticIds.length) throw error;
-      }
-    }
-    if (!semanticIds.length) return [];
-  }
-  while (true) {
-    const ids=semanticIds?.slice(semanticOffset,semanticOffset+pageSize);
+  const stats={raw:0,duplicates:0,facets:0,source:0,irrelevant:0,live:0};
+  const seen=new Set<string>();
+  const stops=request.context.map(stop=>stop.title.toLowerCase().trim());
+  const intent=request.intent;
+  const semanticIds=intent?await generationIds(request,ctx):undefined;
+  stats.raw=semanticIds?.length??0;
+
+  async function collect(input?:string[]) {
+   let offset=0;
+   while (!input||offset<input.length) {
+    const ids=input?.slice(offset,offset+pageSize);
     const rows: GenerationRow[] = await read('tracks',
       `select=${generationFields}&order=id.asc&limit=${pageSize}` +
         '&playlist_tracks.playlists.is_editorial=eq.true&playlist_tracks.playlists.visibility=eq.PUBLIC' +
@@ -340,20 +290,24 @@ export async function findGenerationCandidates(
         (ids ? '&id=in.('+ids.join(',')+')' : '') + (after ? '&id=gt.' + encodeURIComponent(after) : ''),
       null, true, ctx,request.deadline);
     for (const row of rows) {
-      if (!matchesGenerationFacets(row,request)) continue;
+      if (seen.has(row.id)) { stats.duplicates++; continue; }
+      seen.add(row.id);
+      if (!matchesGenerationFacets(row,request)) { stats.facets++; continue; }
       const sources = row.track_sources.filter(source => source.verified_at);
-      const stream = sources.find(source => freshAudiusStream(source));
-      const expired = !stream && request.onlyInApp ? sources.find(source =>
-        source.provider === 'AUDIUS' && source.can_stream && source.provider_track_id) : undefined;
-      const source = stream ?? (!request.onlyInApp ? sources.find(externalCatalogSource) : expired);
-      if (!source) continue;
+      const stream = sources.find(source => confirmedAudiusStream(source));
+      const external = !request.onlyInApp ? sources.find(externalCatalogSource) : undefined;
+      const source = stream ?? external;
+      if (!source) { stats.source++; continue; }
       const artist = row.track_artists.sort((a, b) => a.credit_order - b.credit_order)
         .map(credit => credit.artists?.name).filter(Boolean).join(', ');
+      let stop=request.pinnedStops?.get(row.id)??(pinned.has(row.id)?1:undefined);
       let editorial = 0;
       let position = Number.MAX_SAFE_INTEGER;
       for (const link of row.playlist_tracks) {
         const playlist = link.playlists;
         if (!playlist?.is_editorial || playlist.visibility !== 'PUBLIC' || !playlist.published_at) continue;
+        const index=stops.indexOf(playlist.title.split(':',1)[0].trim().toLowerCase());
+        if(index>=0 && (!stop||index+1<stop))stop=index+1;
         const score = relevance.editorial(playlist,
           playlist.playlist_genres.flatMap(link => link.genres ? [link.genres.name] : []));
         if (score > editorial || (score > 0 && score === editorial && link.position < position)) {
@@ -365,38 +319,68 @@ export async function findGenerationCandidates(
       const moods = row.track_moods.flatMap(link => link.moods ? [link.moods.name] : []);
       const evidence = {title:row.title,artist,genres,moods};
       const musical = request.intent ? intentRelevance(request.intent,evidence) : relevance.track(evidence);
-      if (musical < 0) continue;
-      const score = (request.intent ? musical * 10 : musical) + editorial + (pinned.has(row.id) ? 20 : 0);
-      if (!score && !filtersOnly && !request.intent?.requiredGenres?.length &&
-        !(hasFilters&&request.intent&&!request.intent.genres.length&&!request.intent.moods.length)) continue;
-      const candidate: Ranked = { score, position, track: {
+      const score = (intent ? musical * 10 : musical) + editorial + (pinned.has(row.id) ? 20 : 0);
+      const constrained=hasFilters||!!intent?.requiredGenres?.length;
+      const instrumentalOnly=intent?.instrumentalOnly&&!intent.genres.length&&!intent.moods.length&&!stops.length;
+      if (musical<0 || (!score && !filtersOnly && !(intent&&constrained) && !instrumentalOnly)) {
+        stats.irrelevant++; continue;
+      }
+      // Partial matches can be judged by the model but never pad its selection.
+      const reserveEligible=!!intent && (musical>0 || !!stop || !!instrumentalOnly || constrained) &&
+        completeMusicMatch(intent,evidence);
+      // Only equally ranked catalog matches vary across requests. No user history or profile.
+      const recording=row.isrc?.trim().toUpperCase()||row.id;
+      const candidate: Ranked = { score, position, recording, tie:intent?Math.random():0, track: {
+        ...(intent?{stop,reserveEligible}:{}),
         id: row.id, title: row.title, artist: artist || 'Unknown artist', durationMs: row.duration_ms,
-        availability: stream || expired ? 'IN_APP' : 'EXTERNAL_ONLY', provider: source.provider, genres, moods,
+        availability: stream ? 'IN_APP' : 'EXTERNAL_ONLY', provider: source.provider, genres, moods,
       } };
-      if (expired) stale.push({...candidate, source:expired});
-      else ranked.push(candidate);
+      ranked.push(candidate);
     }
-    if(semanticIds){
-      semanticOffset+=pageSize;
-      if(semanticOffset>=semanticIds.length)break;
-      continue;
-    }
-    if(rows.length<pageSize)break;
-    after = rows[rows.length - 1].id;
+    if(input)offset+=pageSize;
+    else if(rows.length<pageSize)break;
+    else after=rows[rows.length-1].id;
+   }
   }
-  const compare = (a: Ranked,b: Ranked) => (request.intent ? b.score-a.score : 0) ||
+  await collect(semanticIds);
+  const compare = (a: Ranked,b: Ranked) => Number(!!b.track.reserveEligible)-Number(!!a.track.reserveEligible) ||
+    (intent ? b.score-a.score : 0) ||
     Number(b.track.availability === 'IN_APP') - Number(a.track.availability === 'IN_APP') ||
-    b.score - a.score || a.position - b.position || a.track.id.localeCompare(b.track.id);
-  if (stale.length&&checks.remaining&&!checks.rateLimited) {
+    b.score-a.score || a.position-b.position || a.tie-b.tie || a.track.id.localeCompare(b.track.id);
+  const deficit=()=>requested-new Set(ranked.filter(item=>!intent||item.track.reserveEligible)
+    .map(item=>item.recording)).size;
+  if (deficit()>0) {
     const timeout=AbortSignal.timeout(4500);
     const deadline=request.deadline?AbortSignal.any([timeout,request.deadline]):timeout;
-    const confirmed=await refreshExpired(stale.sort(compare).map(item=>({
-      track_id:item.track.id,provider_track_id:item.source.provider_track_id!,
-    })),checks,deadline,ctx);
-    ranked.push(...stale.filter(item=>confirmed.has(item.track.id)));
+    // A live import cannot provide a reviewed instrumental confirmation.
+    if (intent&&!intent.instrumentalOnly&&deficit()>0&&!checks.rateLimited&&!deadline.aborted) {
+      const terms=intent.target?[intent.target]:intent.requiredGenres?.length?intent.requiredGenres:
+        [request.genre,intent.activityFits?.[0].genres[0],...intent.genres].filter((term):term is string=>!!term);
+      if(!terms.length)terms.push(...[request.mood,...intent.moods].filter(Boolean));
+      // Preserve v11's alternate search within the same probe budget and clock.
+      try {
+        for(const query of [...new Set(terms)].slice(0,2)){
+          if(!checks.remaining||checks.rateLimited||deadline.aborted||deficit()<=0)break;
+          const ids=await liveTrackIds(query,request,ctx,deadline,checks,intent,deficit(),seen);
+          const additions=[...new Set(ids)].filter(id=>!seen.has(id));
+          stats.duplicates+=ids.length-additions.length;
+          stats.live+=additions.length;
+          await collect(additions);
+        }
+      } catch(error) {
+        if (!(error instanceof HttpError)||!ranked.length||(!providerErrors.includes(error.code)&&!deadline.aborted))throw error;
+      }
+    }
+    if(!ranked.length&&checks.failure)throw checks.failure;
+    if(!ranked.length&&deadline.aborted)throw new HttpError(503,'PROVIDER_UNAVAILABLE','Verification timed out');
   }
-  return ranked.sort(compare)
-    .slice(0, count).map(({ track }) => track);
+  const recordings=new Map<string,Track>();
+  for(const item of ranked.sort(compare)){
+    if(recordings.has(item.recording))stats.duplicates++;
+    else recordings.set(item.recording,item.track);
+  }
+  if(ctx)console.log(JSON.stringify({event:'generation_catalog',requestId:ctx.requestId,...stats,eligible:recordings.size}));
+  return [...recordings.values()].slice(0,count);
 }
 // MusicBrainz is metadata-only: an MBID alone never constitutes a stream/external playable link.
 export async function musicBrainzRecording(query:string):Promise<{id:string;title:string}[]> {

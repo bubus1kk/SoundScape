@@ -29,7 +29,6 @@
     <string name="library_saved_playlist">Плейлист · Сохранён</string>
     <string name="library_journey">Музыкальное путешествие</string>
     <string name="library_draft">Черновик</string>
-    <string name="library_sync_pending">Черновик · ожидает синхронизации</string>
     <string name="library_untitled">Без названия</string>
     <string name="library_guest_title">Сохраняй любимую музыку</string>
     <string name="library_guest_description">Войди в аккаунт, чтобы создавать плейлисты, добавлять треки в избранное и сохранять музыкальные путешествия.</string>
@@ -50,4 +49,5 @@
     <string name="library_play">Воспроизвести «%1$s»</string>
     <string name="library_external">Открыть во внешнем источнике «%1$s»</string>
     <string name="library_action_failed">Не удалось выполнить действие</string>
+    <string name="library_pin_draft">Черновик отметки</string>
 </resources>

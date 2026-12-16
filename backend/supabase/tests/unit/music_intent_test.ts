@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {intentRelevance,parseMusicIntent} from '../../functions/_shared/music_intent.ts';
-import {freshAudiusStream} from '../../functions/_shared/catalog.ts';
+import {confirmedAudiusStream} from '../../functions/_shared/catalog.ts';
 import {candidateRelevance} from '../../functions/_shared/ai_query.ts';
 
 const vocabulary={genres:['Ambient','Synthwave','Metal','Lo-Fi','Jazz','Electronic','Rock'],
@@ -67,11 +67,13 @@ Deno.test('hosted intent keeps its strict shape and classifies shape failures wi
   }
 });
 
-Deno.test('Audius confirmation expires at exactly one hour',()=>{
+Deno.test('Audius catalog confirmation persists until revoked, never accept absent or future evidence',()=>{
   const now=Date.parse('2026-11-24T15:00:00Z');
   const source={provider:'AUDIUS',can_stream:true,verified_at:'2026-11-24T14:00:00Z'};
-  assert.equal(freshAudiusStream(source,now-1),true);
-  assert.equal(freshAudiusStream(source,now),false);
-  assert.equal(freshAudiusStream({...source,verified_at:'invalid'},now),false);
-  assert.equal(freshAudiusStream({...source,provider:'BANDCAMP'},now-1),false);
+  assert.equal(confirmedAudiusStream(source,now),true);
+  assert.equal(confirmedAudiusStream(source,now+365*86400000),true);
+  for(const verified_at of [null,'invalid','2026-11-25T00:00:00Z'])
+    assert.equal(confirmedAudiusStream({...source,verified_at},now),false);
+  assert.equal(confirmedAudiusStream({...source,can_stream:false},now),false);
+  assert.equal(confirmedAudiusStream({...source,provider:'BANDCAMP'},now),false);
 });

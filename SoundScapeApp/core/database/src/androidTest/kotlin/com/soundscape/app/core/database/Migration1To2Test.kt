@@ -38,7 +38,7 @@ class Migration1To2Test {
         assertEquals(before, migrated.cacheRows())
         migrated.close()
         val db = Room.databaseBuilder(context, SoundScapeDatabase::class.java, name)
-            .addMigrations(MIGRATION_1_2).build()
+            .addMigrations(MIGRATION_1_2, MIGRATION_3_4).build()
         try {
             val cache = db.cacheDao()
             assertEquals(7L, cache.generation("guest", "maps"))

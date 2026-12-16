@@ -236,7 +236,7 @@ for (const keyKind of ['current', 'legacy'] as const) Deno.test(`catalog and Edg
     emptyProviderSearch=true;
     const refreshed=await invoke(searchTracks,{query:title+' Alpha',onlyInApp:true});
     assert.deepEqual(refreshed.items.map((item:{id:string})=>item.id),[first.items[0].id]);
-    assert.ok(Date.parse((await readVerdict()).verified_at)>Date.parse(staleAt));
+    assert.equal(Date.parse((await readVerdict()).verified_at),Date.parse(staleAt));
     emptyProviderSearch=false;
 
     const strictQuery={query:title,onlyInApp:true,limit:1};
@@ -246,7 +246,8 @@ for (const keyKind of ['current', 'legacy'] as const) Deno.test(`catalog and Edg
     await markStale();
     loseMetadata=true;
     const short=await invoke(searchTracks,strictQuery);
-    assert.deepEqual(short.items,[]);
+    assert.equal(short.items[0].id,first.items[0].id);
+    await invoke(resolveTrack,{trackId:first.items[0].id},503);
     assert.equal(short.hasMore,true);
     const next=await invoke(search,{...strictQuery,categories:['TRACK'],offset:1});
     assert.equal(next.items[0].id,second.items[0].id);
@@ -255,14 +256,17 @@ for (const keyKind of ['current', 'legacy'] as const) Deno.test(`catalog and Edg
     loseMetadata=false;
     rateLimited=true;
     const previous=await readVerdict();
-    assert.deepEqual((await invoke(searchTracks,strictQuery)).items,[]);
+    assert.equal((await invoke(searchTracks,strictQuery)).items[0].id,first.items[0].id);
     assert.deepEqual(await readVerdict(),previous);
     rateLimited=false;
     const probesBefore=metadataRequests;
     const candidates=await Promise.all([
       invoke(searchTracks,strictQuery),invoke(search,{...strictQuery,categories:['TRACK']}),
     ]);
-    assert.equal(metadataRequests-probesBefore,1,'the DB lease deduplicates the probe');
+    assert.equal(metadataRequests-probesBefore,0,'search does not revalidate by age');
+    await invoke(resolveTrack,{trackId:first.items[0].id});
+    assert.equal(metadataRequests-probesBefore,1,'Play still resolves the stream');
+    assert.ok(Date.parse((await readVerdict()).verified_at)>Date.parse(staleAt));
     assert.ok(candidates.some(page=>page.items[0]?.id===first.items[0].id));
     assert.equal((await invoke(searchTracks,strictQuery)).items[0].id,first.items[0].id);
     assert.equal((await invoke(searchTracks,{...strictQuery,offset:1})).items[0].id,second.items[0].id);
@@ -276,7 +280,8 @@ for (const keyKind of ['current', 'legacy'] as const) Deno.test(`catalog and Edg
     assert.equal(generated.title,'Ночные огни');
     assert.equal(generated.items[0].reason,'Совпал жанр «'+fixtureGenre+'» по данным каталога.');
     assert.equal((modelInput?.intent as {kind:string}).kind,'ATMOSPHERE');
-    assert.equal(generated.items.length, 1);
+    assert.equal(generated.items.length, 2);
+    assert.deepEqual(generated.warnings, []);
     assert.equal(generated.items[0].availability, 'IN_APP');
     assert.deepEqual(new Set(generationTitles), new Set([first.items[0].title, second.items[0].title]));
 
@@ -420,6 +425,7 @@ for (const keyKind of ['current', 'legacy'] as const) Deno.test(`catalog and Edg
     await markStale();
     tracks[0].is_streamable=false;
     tracks[0].access.stream=false;
+    assert.equal((await invoke(resolveTrack,{trackId:first.items[0].id})).availability,'EXTERNAL_ONLY');
     assert.deepEqual((await invoke(searchTracks,strictQuery)).items,[]);
     assert.equal((await readVerdict()).can_stream,false);
     assert.equal((await invoke(searchTracks,{...strictQuery,offset:1})).items[0].id,second.items[0].id);
@@ -432,6 +438,11 @@ for (const keyKind of ['current', 'legacy'] as const) Deno.test(`catalog and Edg
     const nextCategory=await invoke(search,{...strictQuery,offset:2});
     assert.equal(nextCategory.items[0].category,'PLACE');
     assert.equal(nextCategory.items[0].id,publicPlace);
+    tracks[1].id='Removed'+prefix;
+    const removed=await edgeRequest(resolveTrack,{trackId:second.items[0].id});
+    assert.ok(removed.status>=400);
+    await removed.body?.cancel();
+    assert.deepEqual((await invoke(searchTracks,{...strictQuery,offset:1})).items,[]);
   } finally {
     globalThis.fetch = realFetch;
   }

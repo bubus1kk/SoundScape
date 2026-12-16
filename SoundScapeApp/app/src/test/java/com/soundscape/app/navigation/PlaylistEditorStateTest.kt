@@ -5,11 +5,8 @@ import com.soundscape.app.core.domain.model.DomainError
 import com.soundscape.app.core.domain.model.DomainResult
 import com.soundscape.app.core.domain.model.LocalContentDraft
 import com.soundscape.app.core.domain.model.LocalContentInput
-import com.soundscape.app.core.domain.model.MutationIdentity
-import com.soundscape.app.core.domain.model.OfflineEdit
 import com.soundscape.app.core.domain.model.Playlist
 import com.soundscape.app.core.domain.model.PlaylistInput
-import com.soundscape.app.core.domain.model.SyncOperation
 import com.soundscape.app.core.domain.model.Visibility
 import com.soundscape.app.presentation.editor.EditorPhase
 import com.soundscape.app.presentation.haptics.HapticEffect
@@ -30,15 +27,14 @@ class PlaylistEditorStateTest {
     private val draft = LocalContentDraft(id, owner.scope, LocalContentInput.Playlist(input), Instant.EPOCH, 1, 2)
 
     @Test
-    fun onlineSaveAndDurableOfflineQueueConfirmOnceAndFailureStaysSilent() = runTest {
+    fun onlineSaveAndLocalDraftConfirmOnceAndFailureStaysSilent() = runTest {
         val pulses = mutableListOf<HapticEffect>()
         val haptics = HapticFeedbackController { pulses += it }
-        val operation = SyncOperation(MutationIdentity(owner.account, id, UUID(0, 5)), OfflineEdit.Playlist(input))
         EditorDeliveryResult.Failed(draft).confirmSave(haptics)
         assertTrue(pulses.isEmpty())
         EditorDeliveryResult.Saved.confirmSave(haptics)
         assertEquals(listOf(HapticEffect.Success), pulses)
-        EditorDeliveryResult.Queued(draft, operation).confirmSave(haptics)
+        EditorDeliveryResult.Local.confirmSave(haptics)
         assertEquals(listOf(HapticEffect.Success, HapticEffect.Success), pulses)
     }
 

@@ -81,10 +81,6 @@ class PinEditorScreenTest {
         capture("ss12-edit-dark.png")
         compose.onNodeWithText(label(PresentationR.string.pin_save_edit)).performClick()
         compose.runOnIdle { assertTrue(saved) }
-        compose.runOnIdle { phase.value = EditorPhase.Queued }
-        val pending = label(PresentationR.string.pin_pending)
-        compose.onNodeWithText(pending, useUnmergedTree = true).performScrollTo().assertIsDisplayed()
-        capture("ss12-pending-dark.png")
     }
 
     private fun label(id: Int) = compose.activity.getString(id)

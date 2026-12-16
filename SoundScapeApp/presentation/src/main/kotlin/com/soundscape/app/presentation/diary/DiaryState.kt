@@ -15,7 +15,7 @@ sealed interface DiaryDestination {
     data class ResumeDraft(val draftId: UUID) : DiaryDestination
 }
 
-enum class DiaryRecordStatus { Saved, Draft, Pending, Conflict, Rejected }
+enum class DiaryRecordStatus { Saved, Draft }
 
 data class DiaryRecord(
     val id: UUID,

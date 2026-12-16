@@ -36,9 +36,7 @@ class DiaryChronologyTest {
     @Test
     fun opensServerRecordsAndResumesUnconfirmedLocalRecordsById() {
         assertEquals(DiaryDestination.Open(paris.id), paris.destination)
-        listOf(DiaryRecordStatus.Pending, DiaryRecordStatus.Conflict, DiaryRecordStatus.Rejected).forEach {
-            assertEquals(DiaryDestination.ResumeDraft(undated.id), undated.copy(status = it).destination)
-        }
+        assertEquals(DiaryDestination.ResumeDraft(undated.id), undated.destination)
     }
 
     private fun record(place: String, date: LocalDate?, status: DiaryRecordStatus = DiaryRecordStatus.Saved) =

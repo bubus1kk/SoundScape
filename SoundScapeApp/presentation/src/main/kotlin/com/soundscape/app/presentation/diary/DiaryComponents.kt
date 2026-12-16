@@ -1,7 +1,6 @@
 package com.soundscape.app.presentation.diary
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -230,9 +229,6 @@ internal fun Visibility.label() = when (this) {
 private fun DiaryRecordStatus.label() = when (this) {
     DiaryRecordStatus.Saved -> null
     DiaryRecordStatus.Draft -> R.string.diary_draft
-    DiaryRecordStatus.Pending -> R.string.diary_pending
-    DiaryRecordStatus.Conflict -> R.string.diary_conflict
-    DiaryRecordStatus.Rejected -> R.string.diary_rejected
 }
 
 private fun YearMonth.label() = format(monthFormat).replaceFirstChar { it.titlecase(russian) }

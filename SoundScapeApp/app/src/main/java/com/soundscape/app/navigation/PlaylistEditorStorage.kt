@@ -58,7 +58,7 @@ internal class PlaylistEditorStorage @Inject constructor(
         }
             ?: return DomainResult.Failure(DomainError.NotFound)
         val attachment = UUID.nameUUIDFromBytes(id.toString().encodeToByteArray() + bytes)
-        return media.uploadQueued(account, attachment, bytes)
+        return media.uploadDraftPhoto(account, attachment, bytes)
     }
 
     suspend fun clearCover(account: UUID, id: UUID) = withContext(Dispatchers.IO) {
@@ -81,6 +81,7 @@ internal class PlaylistEditorStorage @Inject constructor(
 }
 
 internal fun onlinePlaylistKey(account: UUID, draft: LocalContentDraft, input: PlaylistInput): UUID {
+    if (draft.input == LocalContentInput.Playlist(input)) draft.requestKey?.let { return it }
     val fields = listOf(account, draft.id, draft.revision, draft.basedOnServerRevision, input.title, input.description,
         input.visibility, input.coverPath, input.trackIds, input.genreIds, input.tagIds)
     val payload = fields.joinToString("") { field ->

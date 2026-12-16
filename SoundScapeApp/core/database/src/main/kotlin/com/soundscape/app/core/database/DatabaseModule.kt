@@ -16,7 +16,7 @@ object DatabaseModule {
     @Singleton
     fun database(@ApplicationContext context: Context): SoundScapeDatabase =
         Room.databaseBuilder(context, SoundScapeDatabase::class.java, "soundscape-cache.db")
-            .addMigrations(MIGRATION_1_2).build()
+            .addMigrations(MIGRATION_1_2, MIGRATION_3_4).build()
 
     @Provides
     fun diaryDraftDao(database: SoundScapeDatabase): DiaryDraftDao = database.diaryDraftDao()

@@ -81,14 +81,10 @@ class DiaryScreenTest {
         compose.onNodeWithText("Повторить").performClick()
         compose.runOnIdle {
             assertEquals(1, retries)
-            state.value = DiaryScreenState(listOf(paris.copy(status = DiaryRecordStatus.Pending)), offline = true)
+            state.value = DiaryScreenState(listOf(paris.copy(status = DiaryRecordStatus.Draft)), offline = true)
         }
-        compose.onNodeWithText("Ожидает синхронизации").assertIsDisplayed()
-        capture("offline-pending")
-        compose.runOnIdle {
-            state.value = state.value.copy(records = listOf(paris.copy(status = DiaryRecordStatus.Conflict)))
-        }
-        compose.onNodeWithText("Конфликт синхронизации").assertIsDisplayed()
+        compose.onNodeWithText("Черновик").assertIsDisplayed()
+        capture("offline-draft")
     }
 
     @Test

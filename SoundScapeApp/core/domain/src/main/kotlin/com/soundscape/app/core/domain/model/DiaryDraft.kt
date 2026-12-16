@@ -48,5 +48,4 @@ data class DiaryDraft(
     val updatedAt: Instant,
     val revision: Long,
     val basedOnServerRevision: Long? = null,
-    val queuedOperation: UUID? = null,
 )

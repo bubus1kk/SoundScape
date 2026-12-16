@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
@@ -51,7 +50,7 @@ import com.soundscape.app.presentation.playlist.PlaylistIconButton
 
 private const val CHEVRON_UP_ROTATION = 180f
 
-enum class EditorPhase { Loading, Ready, Saving, Queued, SaveFailed, LoadFailed, Forbidden, SignIn, Conflict }
+enum class EditorPhase { Loading, Ready, Saving, SaveFailed, LoadFailed, Forbidden, SignIn, Conflict }
 
 data class EditorScreenState(
     val form: PlaylistEditorForm,
@@ -61,8 +60,6 @@ data class EditorScreenState(
     val hasCover: Boolean,
     val offline: Boolean,
     val coverNeedsNetwork: Boolean,
-    val locked: Boolean = false,
-    val canRetryQueued: Boolean = false,
 )
 
 data class EditorActions(
@@ -87,7 +84,7 @@ fun PlaylistEditorScreen(
     val scroll = rememberScrollState()
     val haptics = rememberReorderHaptics()
     val drag = remember(scroll, haptics) { JourneyDragState(scroll, haptics) }
-    val editable = state.phase in editablePhases && !state.locked
+    val editable = state.phase in editablePhases
     Column(Modifier.fillMaxSize().background(colors.background), horizontalAlignment = Alignment.CenterHorizontally) {
         Column(Modifier.weight(1f).fillMaxWidth().onGloballyPositioned {
             drag.viewportTop = it.positionInRoot().y
@@ -113,7 +110,7 @@ fun PlaylistEditorScreen(
             Surface(color = colors.surface, modifier = Modifier.fillMaxWidth()) {
                 Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                     contentAlignment = Alignment.Center) {
-                    val enabled = state.canRetryQueued || (editable && state.form.valid && saveChanges(state))
+                    val enabled = (editable && state.form.valid && saveChanges(state))
                     EditorButton(saveLabel(state), actions.save, Modifier.widthIn(max = 608.dp).fillMaxWidth(),
                         enabled && !drag.active)
                 }
@@ -125,11 +122,10 @@ fun PlaylistEditorScreen(
 private fun saveChanges(state: EditorScreenState) = !state.editing || state.changed
 
 private val editablePhases = setOf(EditorPhase.Ready, EditorPhase.SaveFailed)
-private val formPhases = editablePhases + setOf(EditorPhase.Saving, EditorPhase.Queued, EditorPhase.Conflict)
+private val formPhases = editablePhases + setOf(EditorPhase.Saving, EditorPhase.Conflict)
 
 private fun saveLabel(state: EditorScreenState): Int = when {
     state.phase == EditorPhase.Saving -> R.string.playlist_editor_saving
-    state.phase == EditorPhase.Queued -> R.string.playlist_editor_queued
     state.offline -> R.string.playlist_editor_save_local
     state.phase == EditorPhase.SaveFailed -> R.string.playlist_editor_retry
     state.editing -> R.string.playlist_editor_save

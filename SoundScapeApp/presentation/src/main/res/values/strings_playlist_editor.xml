@@ -49,8 +49,6 @@
     <string name="playlist_editor_offline">Нет подключения к интернету</string>
     <string name="playlist_editor_offline_hint">Можно сохранить на устройстве</string>
     <string name="playlist_editor_save_local">Сохранить локально</string>
-    <string name="playlist_editor_queued">Ожидает синхронизации</string>
-    <string name="playlist_editor_queued_hint">Черновик сохранён локально</string>
     <string name="playlist_editor_sign_in">Требуется вход</string>
     <string name="playlist_editor_sign_in_hint">Войди, чтобы сохранить плейлист в своей медиатеке.</string>
     <string name="playlist_editor_sign_in_action">Войти</string>

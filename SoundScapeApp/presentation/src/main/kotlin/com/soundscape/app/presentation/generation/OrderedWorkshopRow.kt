@@ -23,7 +23,7 @@ import java.util.UUID
 
 @Composable
 internal fun OrderedWorkshopRow(
-    trackId: UUID, index: Int, title: String, subtitle: AnnotatedString?, motion: Modifier, handle: Modifier?,
+    trackId: UUID, title: String, subtitle: AnnotatedString?, motion: Modifier, handle: Modifier?,
     playing: Boolean, play: (() -> Unit)?, remove: (() -> Unit)?,
 ) {
     val colors = SoundScapeTheme.colors
@@ -32,8 +32,7 @@ internal fun OrderedWorkshopRow(
             verticalAlignment = Alignment.CenterVertically) {
             TrackThumbnail(trackId, Modifier.padding(end = SoundScapeTheme.spacing.space8))
             Column(Modifier.weight(1f).padding(vertical = SoundScapeTheme.spacing.space8)) {
-                val label = if (handle == null) "${index + 1}. $title" else title
-                Text(label, style = MaterialTheme.typography.titleSmall)
+                Text(title, style = MaterialTheme.typography.titleSmall)
                 if (subtitle != null) {
                     Text(subtitle, color = colors.textMuted, style = MaterialTheme.typography.bodySmall)
                 }

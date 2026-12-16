@@ -26,7 +26,7 @@ class OfflineAccountData @Inject constructor(
         metadata.deleteAccount(account)
         photos.mutex.withLock {
             database.withTransaction {
-                database.syncOperationDao().deleteAccount(key)
+                database.entryEditDao().deleteAccount(key)
                 database.offlineDraftDao().deleteScope(key)
                 database.diaryDraftDao().deleteScope(key)
                 database.listeningHistoryDao().clear(key)

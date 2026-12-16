@@ -4,7 +4,6 @@ import android.net.Uri
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.soundscape.app.core.domain.model.ConflictChoice
 import com.soundscape.app.core.domain.model.DomainError
 import com.soundscape.app.core.domain.model.DomainResult
 import com.soundscape.app.core.domain.model.LocalContentDraft
@@ -12,9 +11,7 @@ import com.soundscape.app.core.domain.model.LocalContentInput
 import com.soundscape.app.core.domain.model.MAX_PIN_PHOTOS
 import com.soundscape.app.core.domain.model.MediaImageRequest
 import com.soundscape.app.core.domain.model.MediaReference
-import com.soundscape.app.core.domain.model.SyncOperation
 import com.soundscape.app.core.domain.repository.ProfileSession
-import com.soundscape.app.core.domain.repository.SyncOutbox
 import com.soundscape.app.core.domain.usecase.validatedInput
 import com.soundscape.app.presentation.editor.EditorPhase
 import com.soundscape.app.presentation.editor.EditorTrack
@@ -38,11 +35,10 @@ internal data class PinEditorState(
     val revision: Long? = null,
     val tracks: Map<UUID, EditorTrack> = emptyMap(),
     val photos: Map<MediaReference, MediaImageRequest> = emptyMap(),
-    val operation: SyncOperation? = null,
     val error: DomainError? = null,
     val completed: Boolean = false,
 ) {
-    val editable get() = operation == null && phase in setOf(EditorPhase.Ready, EditorPhase.SaveFailed)
+    val editable get() = phase in setOf(EditorPhase.Ready, EditorPhase.SaveFailed)
     val dirty get() = input != original
 }
 
@@ -51,7 +47,6 @@ internal class PinEditorViewModel @Inject constructor(
     private val saved: SavedStateHandle,
     private val session: ProfileSession,
     private val storage: PinEditorStorage,
-    private val outbox: SyncOutbox,
 ) : ViewModel() {
     val account = session.accountId
     val signIn = session.signInIdentity
@@ -62,7 +57,6 @@ internal class PinEditorViewModel @Inject constructor(
     private val current = MutableStateFlow(PinEditorState())
     val state = current.asStateFlow()
     private var action: Job? = null
-    private var watch: Job? = null
 
     init {
         viewModelScope.launch {
@@ -70,16 +64,10 @@ internal class PinEditorViewModel @Inject constructor(
                 if (owner == null || identity == null) null else EditorSession(owner, identity)
             }.collectLatest { owner ->
                 action?.cancel()
-                watch?.cancel()
                 current.value = when {
                     owner == null -> PinEditorState(phase = EditorPhase.SignIn)
                     !saved.claimPinEditor(owner) -> PinEditorState(phase = EditorPhase.Forbidden)
                     else -> storage.load(owner, id, editing, saved.initialPinInput())
-                }
-                if (owner != null && current.value.owner == owner) {
-                    watch = viewModelScope.watchPinDelivery(owner, id, storage.drafts, outbox, current) {
-                        session.ownsPinEditor(owner)
-                    }
                 }
             }
         }
@@ -107,19 +95,17 @@ internal class PinEditorViewModel @Inject constructor(
         current.value = storage.load(owner, id, editing, saved.initialPinInput())
     }
 
-    fun submit() = runEditorAction { owner, before ->
+    fun submit(offline: Boolean) = runEditorAction { owner, before ->
         val validation = before.input.validatedInput()
         if (validation is DomainResult.Failure) {
             current.value = before.copy(error = validation.error)
         } else if (before.editable) {
             val draft = persist(owner, before) ?: return@runEditorAction
             if (!session.ownsPinEditor(owner)) return@runEditorAction
-            when (val result = storage.enqueue(draft)) {
-                is DomainResult.Success -> {
-                    current.value = before.copy(phase = EditorPhase.Queued, draft = draft,
-                        operation = result.value, error = null)
-                    storage.retry(owner)
-                }
+            val result = if (offline) DomainResult.Success(Unit) else storage.publish(draft)
+            if (!session.ownsPinEditor(owner)) return@runEditorAction
+            when (result) {
+                is DomainResult.Success -> current.value = before.copy(completed = true)
                 is DomainResult.Failure -> current.value = before.copy(phase = EditorPhase.SaveFailed,
                     draft = draft, error = result.error)
             }
@@ -152,26 +138,6 @@ internal class PinEditorViewModel @Inject constructor(
             it.scope == current.value.owner?.scope && current.value.owner?.let(session::ownsPinEditor) == true
         }
             ?.let { storage.preview(it, reference) }
-
-    fun retry() = runEditorAction { owner, _ -> storage.retry(owner) }
-
-    fun resolve(keepLocal: Boolean) = runEditorAction { owner, before ->
-        val operation = before.operation ?: return@runEditorAction
-        val choice = if (keepLocal) {
-            val remote = (storage.pins.get(id) as? DomainResult.Success)?.value
-            if (remote == null || remote.id != id || remote.ownerId != owner.account) {
-                current.value = before.copy(error = DomainError.Network)
-                return@runEditorAction
-            }
-            ConflictChoice.KeepLocal(UUID.randomUUID(), remote.revision)
-        } else ConflictChoice.KeepRemote
-        if (!session.ownsPinEditor(owner)) return@runEditorAction
-        when (val result = storage.resolve(operation, choice)) {
-            is DomainResult.Failure -> current.value = before.copy(error = result.error)
-            is DomainResult.Success -> if (keepLocal) storage.retry(owner)
-            else current.value = storage.load(owner, id, editing, saved.initialPinInput())
-        }
-    }
 
     fun leave(keep: Boolean, done: () -> Unit) = runEditorAction { owner, before ->
         if (before.editable && before.dirty) {
@@ -214,7 +180,7 @@ internal class PinEditorViewModel @Inject constructor(
                 throw cancelled
             } catch (_: Exception) {
                 if (session.ownsPinEditor(owner)) current.value = current.value.copy(
-                    phase = if (current.value.operation != null) EditorPhase.Queued else EditorPhase.SaveFailed,
+                    phase = EditorPhase.SaveFailed,
                     error = DomainError.Unexpected,
                 )
             }

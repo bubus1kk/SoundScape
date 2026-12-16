@@ -23,7 +23,6 @@ import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTheme
 import com.soundscape.app.core.domain.model.DiaryDraft
 import com.soundscape.app.core.domain.model.DiaryEntry
 import com.soundscape.app.core.domain.model.DomainResult
-import com.soundscape.app.core.domain.model.SyncOperationState
 import com.soundscape.app.presentation.R
 import com.soundscape.app.presentation.diary.DiaryActions
 import com.soundscape.app.presentation.diary.DiaryDestination
@@ -34,7 +33,7 @@ import com.soundscape.app.presentation.diary.DiaryScreenState
 import java.util.UUID
 
 internal const val DIARY_ROUTE = "profile/diary"
-internal const val OFFLINE_DIARY_ROUTE = "settings/offline-diary"
+internal const val OFFLINE_DIARY_ROUTE = "profile/diary-drafts"
 
 @Composable
 internal fun DiaryRoute(
@@ -58,7 +57,9 @@ internal fun DiaryRoute(
                 when (action) {
                     DiaryDestination.Create -> controller.openProfileRoute(OFFLINE_DIARY_ROUTE)
                     is DiaryDestination.ResumeDraft ->
-                        controller.openProfileRoute("$OFFLINE_DIARY_ROUTE?draftId=${action.draftId}")
+                        if (snapshot?.edits?.any { it.id == action.draftId } == true) {
+                            controller.openProfileRoute(diaryEditorRoute(action.draftId))
+                        } else controller.openProfileRoute("$OFFLINE_DIARY_ROUTE?draftId=${action.draftId}")
                     is DiaryDestination.Open -> controller.openProfileRoute("$DIARY_ROUTE/${action.entryId}")
                     is DiaryDestination.Edit ->
                         controller.openProfileRoute(diaryEditorRoute(action.entryId))
@@ -82,10 +83,12 @@ internal fun DiaryRoute(
 private fun DiarySnapshot.localDrafts() = (drafts as? DomainResult.Success)?.value.orEmpty()
 
 private fun DiarySnapshot.screenState(drafts: List<DiaryDraft>): DiaryScreenState {
-    val states = operations.filter { it.isDiaryChange() }.associate { it.identity.objectId to it.state }
-    val local = drafts.map { it.record(states[it.id]) }
+    val changes = if (load.error?.blocksDiary() == true) emptyList() else edits
+    val local = drafts.map { it.record() } + changes.map {
+        it.record().copy(status = DiaryRecordStatus.Draft, saved = false)
+    }
     return DiaryScreenState(
-        records = (local + load.entries.map { it.record(states[it.id]) }).distinctBy(DiaryRecord::id),
+        records = (local + load.entries.map { it.record() }).distinctBy(DiaryRecord::id),
         loading = load.loading,
         failed = load.error != null || this.drafts is DomainResult.Failure,
         offline = offline,
@@ -93,26 +96,16 @@ private fun DiarySnapshot.screenState(drafts: List<DiaryDraft>): DiaryScreenStat
     )
 }
 
-private fun DiaryEntry.record(sync: SyncOperationState?) = DiaryRecord(
+private fun DiaryEntry.record() = DiaryRecord(
     id, title, date, locationName, body, coordinates, trackIds, photos.size, visibility,
-    when (sync) {
-        is SyncOperationState.Conflict -> DiaryRecordStatus.Conflict
-        is SyncOperationState.Rejected -> DiaryRecordStatus.Rejected
-        null -> DiaryRecordStatus.Saved
-        else -> DiaryRecordStatus.Pending
-    },
+    DiaryRecordStatus.Saved,
     saved = true,
 )
 
-private fun DiaryDraft.record(state: SyncOperationState?) = DiaryRecord(
+private fun DiaryDraft.record() = DiaryRecord(
     id, input.title, input.eventDate, input.locationName, input.body, input.coordinates, input.trackIds,
     input.photos.size, input.visibility,
-    when (state) {
-        is SyncOperationState.Conflict -> DiaryRecordStatus.Conflict
-        is SyncOperationState.Rejected -> DiaryRecordStatus.Rejected
-        null -> if (queuedOperation == null) DiaryRecordStatus.Draft else DiaryRecordStatus.Pending
-        else -> DiaryRecordStatus.Pending
-    },
+    DiaryRecordStatus.Draft,
 )
 
 @Composable

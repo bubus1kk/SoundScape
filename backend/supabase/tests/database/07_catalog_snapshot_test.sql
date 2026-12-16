@@ -1,7 +1,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = public, extensions, pg_catalog;
-SELECT plan(10);
+SELECT plan(14);
 
 CREATE TEMP TABLE snapshot_fixture AS
 SELECT jsonb_agg(jsonb_build_object('id',id,'availability','IN_APP') ORDER BY provider_track_id) AS items
@@ -23,11 +23,10 @@ FROM snapshot_fixture;
 
 UPDATE public.track_sources SET verified_at=now()-interval '1 hour' WHERE provider_track_id='SnapshotA';
 SELECT is(public.edge_catalog_search_slots(repeat('9',64),0,2,0,2,NULL)->'slots',
-  jsonb_build_array(NULL,items->1),'aging a source leaves a hole before the second track')
+  items,'aging alone preserves the first slot')
 FROM snapshot_fixture;
 SELECT is(public.edge_catalog_search_slots(repeat('9',64),0,2,0,1,NULL)->'stale',
-  jsonb_build_array(jsonb_build_object('track_id',items->0->>'id','provider_track_id','SnapshotA')),
-  'expired source is exposed only as a bounded probe candidate')
+  '[]'::jsonb,'age alone never schedules a probe')
 FROM snapshot_fixture;
 SELECT is(public.edge_catalog_search_slots(repeat('9',64),1,1,1,2,NULL)->'slots',
   jsonb_build_array(items->1),'the second page still starts from the second position')
@@ -35,11 +34,20 @@ FROM snapshot_fixture;
 SELECT is(public.edge_catalog_search_slots(repeat('9',64),0,2,1,2,NULL)->'stale','[]'::jsonb,
   'reading a prefix for mixed search does not revisit expired earlier positions');
 
+SELECT is((SELECT count(*) FROM public.edge_fresh_audius_track_ids(ARRAY(
+  SELECT track_id FROM public.track_sources WHERE provider_track_id='SnapshotA'))),1::bigint,'playlist accepts prior verification');
+UPDATE public.track_sources SET verified_at=NULL WHERE provider_track_id='SnapshotA';
+SELECT is(public.edge_catalog_search_slots(repeat('9',64),0,2,0,2,NULL)->'slots',
+  jsonb_build_array(NULL,items->1),'revoked verdict leaves a hole') FROM snapshot_fixture;
+SELECT is((SELECT count(*) FROM public.edge_search_catalog('Snapshot first','{}','{}',true,'{}',0,2)),0::bigint,
+  'missing evidence fails closed');
 UPDATE public.track_sources SET verified_at=now() WHERE provider_track_id='SnapshotA';
 SELECT is(public.edge_catalog_search_slots(repeat('9',64),0,2,0,0,NULL)->'slots',items,
   'successful probe restores the original slot with the same ID')
 FROM snapshot_fixture;
 UPDATE public.track_sources SET can_stream=false WHERE provider_track_id='SnapshotA';
+SELECT is(public.edge_catalog_search_slots(repeat('9',64),0,2,0,2,NULL)->'slots',
+  jsonb_build_array(NULL,items->1),'restriction hides the old positive slot') FROM snapshot_fixture;
 SELECT is(public.edge_catalog_search_slots(repeat('9',64),0,2,0,2,NULL)->'stale','[]'::jsonb,
   'a permanently restricted source is not queued again');
 

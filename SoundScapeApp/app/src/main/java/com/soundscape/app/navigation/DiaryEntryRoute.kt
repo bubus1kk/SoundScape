@@ -31,7 +31,6 @@ import com.soundscape.app.core.domain.model.DiaryEntry
 import com.soundscape.app.core.domain.model.DomainError
 import com.soundscape.app.core.domain.model.MediaImageRequest
 import com.soundscape.app.core.domain.model.PlaybackStatus
-import com.soundscape.app.core.domain.model.SyncOperationState
 import com.soundscape.app.core.domain.model.Track
 import com.soundscape.app.core.domain.model.TrackAvailability
 import com.soundscape.app.presentation.R
@@ -59,8 +58,6 @@ internal fun DiaryEntryRoute(
     }
     val list = parent?.let { hiltViewModel<DiaryViewModel>(it) }
     val offline by model.offline.collectAsState(false)
-    val operations by model.operations.collectAsStateWithLifecycle()
-    val operation = operations.firstOrNull { it.identity.objectId == id && it.accountId == account }
     val read by model.read.collectAsStateWithLifecycle()
     val deletion by model.deletion.collectAsStateWithLifecycle()
     val edited by destination.savedStateHandle.getStateFlow(DIARY_ENTRY_EDITED, false).collectAsStateWithLifecycle()
@@ -72,7 +69,7 @@ internal fun DiaryEntryRoute(
         var attempt by remember { androidx.compose.runtime.mutableIntStateOf(0) }
         var loading by remember { mutableStateOf(true) }
         OnDiaryEdited(destination, edited) { attempt++ }
-        LaunchedEffect(owner, offline, attempt, operation) {
+        LaunchedEffect(owner, offline, attempt) {
             model.bind(owner)
             loading = true
             if (owner != null) model.load(owner, id, cached)
@@ -83,11 +80,11 @@ internal fun DiaryEntryRoute(
         val playback by model.player.state.collectAsStateWithLifecycle()
         val playing = playback.queue.current?.trackId?.takeIf { playback.status == PlaybackStatus.PLAYING }
         val state = EntryUi(entry, problem(owner, read?.error, offline, loading),
-            notice(operation?.state, offline, loading, read?.error), deletion,
-            canModify(active, operation == null, read, loading), playing)
+            notice(offline, loading, read?.error), deletion,
+            canModify(active, read, loading), playing)
         val actions = entryActions(model, owner, entry, controller, snackbar, offline) { attempt++ }
         LaunchedEffect(deletion) {
-            if (active && deletion in listOf(EntryDeletion.Pending, EntryDeletion.Done)) {
+            if (active && deletion == EntryDeletion.Done) {
                 if (controller.currentBackStackEntry == destination) controller.popBackStack()
             }
         }
@@ -109,8 +106,8 @@ internal fun DiaryEntryRoute(
 private fun visibleEntry(active: Boolean, read: EntryRead?, cached: DiaryEntry?, loading: Boolean) =
     if (active && read != null) read.entry else cached.takeIf { loading && read == null }
 
-private fun canModify(active: Boolean, idle: Boolean, read: EntryRead?, loading: Boolean) =
-    active && idle && read?.entry != null && !loading
+private fun canModify(active: Boolean, read: EntryRead?, loading: Boolean) =
+    active && read?.entry != null && !loading
 
 private fun problem(owner: DiaryOwner?, error: DomainError?, offline: Boolean, loading: Boolean) = when {
     owner == null || error == DomainError.Unauthenticated ||
@@ -121,10 +118,7 @@ private fun problem(owner: DiaryOwner?, error: DomainError?, offline: Boolean, l
     else -> EntryProblem.Failed
 }
 
-private fun notice(sync: SyncOperationState?, offline: Boolean, loading: Boolean, error: DomainError?) = when {
-    sync is SyncOperationState.Conflict -> R.string.diary_conflict
-    sync is SyncOperationState.Rejected -> R.string.diary_rejected
-    sync != null -> R.string.diary_pending
+private fun notice(offline: Boolean, loading: Boolean, error: DomainError?) = when {
     offline -> R.string.diary_offline
     loading -> R.string.entry_refresh
     error != null -> R.string.entry_cached

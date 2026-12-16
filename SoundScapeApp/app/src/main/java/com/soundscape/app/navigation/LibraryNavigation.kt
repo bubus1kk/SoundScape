@@ -87,7 +87,7 @@ internal fun LibraryDestination(
         mutate = { item, mutation -> if (owner != null && !disconnected) model.mutate(owner, item, mutation) },
         createPlaylist = { editor(playlistEditorRoute()) },
         editPlaylist = { editor(playlistEditorRoute(it.id)) },
-        openPlaylistDraft = { editor(playlistEditorRoute(it.id, editing = it.draft.basedOnServerRevision != null)) },
+        openDraft = { editor(it.editorRoute()) },
     )
     LibraryChrome(layout, playback, signInAction, { snackbar.showSnackbar(failed) },
         navigate = { controller.goToTab(it.route) }) {
@@ -174,4 +174,10 @@ private fun libraryPlayback(
             is LibraryItem.Draft -> Unit
         }
     }
+}
+
+private fun LibraryItem.Draft.editorRoute(): String {
+    val editing = draft.basedOnServerRevision != null
+    return if (draft.input is com.soundscape.app.core.domain.model.LocalContentInput.Pin) pinEditorRoute(id, editing)
+    else playlistEditorRoute(id, editing)
 }

@@ -4,34 +4,13 @@ import com.soundscape.app.core.domain.model.AudioCacheLimit
 import com.soundscape.app.core.domain.model.AuthorizedDownload
 import com.soundscape.app.core.domain.model.CachedAudio
 import com.soundscape.app.core.domain.model.CachedTrackMetadata
-import com.soundscape.app.core.domain.model.ConflictChoice
 import com.soundscape.app.core.domain.model.DomainResult
 import com.soundscape.app.core.domain.model.LocalAccountScope
 import com.soundscape.app.core.domain.model.ListeningEvent
 import com.soundscape.app.core.domain.model.Page
 import com.soundscape.app.core.domain.model.PageRequest
-import com.soundscape.app.core.domain.model.SyncClaim
-import com.soundscape.app.core.domain.model.SyncOperation
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
-
-/** Local account outbox. Enqueue, claim, completion and conflict decisions must be atomic. */
-interface SyncOutbox {
-    /** Observes persisted state for this account. */
-    fun observe(accountId: UUID): Flow<List<SyncOperation>>
-
-    /** Persists a new immutable request or returns the matching existing operation. */
-    suspend fun enqueue(operation: SyncOperation): DomainResult<SyncOperation>
-
-    /** Claims the next eligible operation, recovering abandoned claims after a restart. */
-    suspend fun claim(accountId: UUID): DomainResult<SyncClaim?>
-
-    /** Updates the claimed operation or removes it only after successful application. */
-    suspend fun finish(claimed: SyncClaim, result: DomainResult<Unit>): DomainResult<Unit>
-
-    /** Applies an explicit choice atomically, keeping local data until the decision is persisted. */
-    suspend fun resolve(conflicted: SyncOperation, choice: ConflictChoice): DomainResult<Unit>
-}
 
 /** Metadata can be cached independently of audio rights. */
 interface TrackMetadataCache {

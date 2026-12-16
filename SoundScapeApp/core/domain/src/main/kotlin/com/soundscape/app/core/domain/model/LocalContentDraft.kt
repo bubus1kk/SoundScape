@@ -4,7 +4,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
 
-/** Incomplete editor inputs can exist locally before they are valid for sync. */
+/** Incomplete editor inputs can exist locally before they are ready to publish. */
 sealed interface LocalContentInput {
     /** Editable playlist content saved locally. */
     data class Playlist(val input: PlaylistInput) : LocalContentInput
@@ -31,6 +31,6 @@ data class LocalContentDraft(
     val updatedAt: Instant,
     val revision: Long,
     val basedOnServerRevision: Long? = null,
-    val queuedOperation: UUID? = null,
-    val syncedLocalRevision: Long? = null,
+    val publishedRevision: Long? = null,
+    val requestKey: UUID? = null,
 )

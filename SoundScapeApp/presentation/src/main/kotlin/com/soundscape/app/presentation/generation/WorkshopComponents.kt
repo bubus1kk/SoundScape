@@ -115,6 +115,8 @@ internal fun DomainError.message() = when (this) {
     DomainError.Network, DomainError.Timeout -> "Не удалось связаться с сервером"
     is DomainError.RateLimited -> "Лимит запросов исчерпан"
     DomainError.NoCandidates -> "Не удалось подобрать композиции"
+    DomainError.Validation("prompt", "no_verified_instrumentals") ->
+        "Нет подходящих треков с подтверждённым отсутствием вокала"
     is DomainError.Validation -> "Сервер отклонил параметры запроса"
     DomainError.Unexpected, is DomainError.InvalidGeneration -> "Сервер вернул некорректный ответ"
     else -> "Сервис временно недоступен"
