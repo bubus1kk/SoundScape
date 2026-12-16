@@ -40,6 +40,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
@@ -94,6 +95,10 @@ data class ProfileEditorActions(
     val removeAvatar: () -> Unit,
     val save: () -> Unit,
 )
+
+typealias ProfilePhotoRenderer = @Composable (UserProfile) -> Unit
+
+val LocalProfilePhoto = staticCompositionLocalOf<ProfilePhotoRenderer> { {} }
 
 @Composable
 fun PersonalProfileScreen(
@@ -186,7 +191,9 @@ private fun PersonalProfileCard(profile: UserProfile, title: String, actions: Pe
                     Modifier.size(78.dp).background(colors.primarySoft, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(painterResource(R.drawable.ic_user), null, Modifier.size(32.dp), tint = colors.primary)
+                    ProfileAvatar(profile.displayName, Modifier.size(78.dp)) {
+                        if (profile.hasAvatar) LocalProfilePhoto.current(profile)
+                    }
                 }
                 Column(
                     Modifier.weight(1f).padding(top = if (bio == null) spacing.space0 else spacing.space4),
@@ -484,7 +491,9 @@ private fun ProfileCard(profile: UserProfile, actions: @Composable () -> Unit) {
                 horizontalArrangement = Arrangement.spacedBy(spacing.space12),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                ProfileAvatar(profile.displayName, Modifier.size(72.dp))
+                ProfileAvatar(profile.displayName, Modifier.size(72.dp)) {
+                    if (profile.hasAvatar) LocalProfilePhoto.current(profile)
+                }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(spacing.space4)) {
                     Text(profile.displayName, style = MaterialTheme.typography.titleLarge)
                     profile.bio?.takeIf { it.isNotBlank() }?.let { ProfileCaption(it) }

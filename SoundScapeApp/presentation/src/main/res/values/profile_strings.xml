@@ -60,7 +60,7 @@
     <string name="profile_name_taken">Это имя уже используется</string>
     <string name="profile_bio">О себе</string>
     <string name="profile_optional">Необязательно</string>
-    <string name="profile_bio_hint">Описание будет видно другим пользователям в публичном профиле.</string>
+    <string name="profile_bio_hint">До 300 символов. Описание видно всем в публичном профиле.</string>
     <string name="profile_change_avatar">Изменить аватар</string>
     <string name="profile_avatar_hint">Если фотография не задана, показываются инициалы</string>
     <string name="profile_avatar_sheet">Фотография профиля</string>
@@ -77,7 +77,8 @@
     <string name="profile_save_error_hint">Изменения остались в редакторе.</string>
     <string name="profile_save_offline">Сохранение на сервере недоступно.</string>
     <string name="profile_save_hint">Имя обязательно · описание необязательно</string>
-    <string name="profile_fields_unavailable">Сервер пока не поддерживает сохранение описания и аватара.</string>
+    <string name="profile_invalid_photo">Выбери доступное изображение JPEG, PNG или WebP до 10 МБ.</string>
+    <string name="profile_bio_limit">Описание не должно превышать 300 символов</string>
     <string name="profile_unsaved">Выйти без сохранения?</string>
     <string name="profile_unsaved_hint">Изменения имени, описания или аватара ещё не сохранены на сервере.</string>
     <string name="profile_discard">Выйти без сохранения</string>

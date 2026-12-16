@@ -278,19 +278,42 @@ jobs:
       - name: Verify adoption when upgrading from migration 18
         run: |
           set -euo pipefail
-          supabase stop
-          upgrade="$(mktemp -d "${RUNNER_TEMP}/soundscape-upgrade.XXXXXXXX")"
-          mkdir -p "$upgrade/supabase/migrations"
-          sed -E 's/project_id = "backend"/project_id = "ss-be03-fix-ci-upgrade"/; s/5432([0-9])/5722\1/g' \
-            supabase/config.toml > "$upgrade/supabase/config.toml"
+          # Rebuild the disposable runner database with the same service images.
+          db=supabase_db_backend
           files=(supabase/migrations/*.sql)
-          cp "${files[@]:0:18}" "$upgrade/supabase/migrations/"
-          supabase --workdir "$upgrade" db start > "${RUNNER_TEMP}/soundscape-upgrade-start.log" 2>&1
-          db=supabase_db_ss-be03-fix-ci-upgrade
+          version="${files[17]##*/}"
+          test "${version%%_*}" = 20261125183237
+          supabase db reset --version "${version%%_*}" --no-seed \
+            > "${RUNNER_TEMP}/soundscape-upgrade-start.log" 2>&1
+          verify_versions() {
+            local applied
+            applied="$(docker exec "$db" psql -XAt -U postgres -d postgres -v ON_ERROR_STOP=1 \
+              -c 'select version from supabase_migrations.schema_migrations order by version')"
+            diff -u <(printf '%s\n' "${@##*/}" | cut -d_ -f1 | LC_ALL=C sort) <(printf '%s\n' "$applied")
+          }
+          verify_versions "${files[@]:0:18}"
           docker exec -i "$db" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < tests/fixtures/editorial_upgrade_seed.sql
-          cp "${files[@]:18}" "$upgrade/supabase/migrations/"
-          supabase --workdir "$upgrade" migration up --local
+          supabase migration up --local
+          verify_versions "${files[@]}"
           docker exec -i "$db" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < tests/fixtures/editorial_upgrade_verify.sql
+
+      - name: Prepare startup diagnostics
+        if: failure()
+        run: |
+          mkdir -p "$RUNNER_TEMP/diagnostics"
+          for log in "$RUNNER_TEMP"/soundscape-*-start.log; do
+            test -f "$log" || continue
+            sed -E '/(token|password|secret|publishable|anon key|service.role|postgres(ql)?:\/\/|eyJ|sb_)/Id' "$log" \
+              > "$RUNNER_TEMP/diagnostics/${log##*/}"
+            tail -100 "$RUNNER_TEMP/diagnostics/${log##*/}"
+          done
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: supabase-startup-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/diagnostics/*.log
+          retention-days: 7
 
       - name: Report local Edge logs when test job fails
         if: failure()

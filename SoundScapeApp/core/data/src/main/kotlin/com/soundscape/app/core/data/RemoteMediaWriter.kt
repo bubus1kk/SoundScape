@@ -44,19 +44,20 @@ class RemoteMediaWriter internal constructor(
         if (uri.scheme == "content") context.contentResolver.openInputStream(uri) else null
     })
 
-    suspend fun upload(reference: MediaReference): DomainResult<String> = state.withSession { session ->
-        readImage(reference).flatMap { image ->
-            val owner = session.tokens.id.toString()
-            val filename = "${UUID.randomUUID()}.${image.extension}"
-            val path = "users/$owner/$filename"
-            authorization.request(session, retryAuth = true) { credential ->
-                remote.execute({ api.get().upload(owner, filename, image.body, credential) }) {
-                    require(it.key == "soundscape-media/$path")
-                    path
+    suspend fun upload(reference: MediaReference, expectedOwner: UUID? = null): DomainResult<String> =
+        state.withSession(expectedOwner) { session ->
+            readImage(reference).flatMap { image ->
+                val owner = session.tokens.id.toString()
+                val filename = "${UUID.randomUUID()}.${image.extension}"
+                val path = "users/$owner/$filename"
+                authorization.request(session, retryAuth = true) { credential ->
+                    remote.execute({ api.get().upload(owner, filename, image.body, credential) }) {
+                        require(it.key == "soundscape-media/$path")
+                        path
+                    }
                 }
             }
         }
-    }
 
     suspend fun uploadDraftPhoto(owner: UUID, attachment: UUID, bytes: ByteArray): DomainResult<String> {
         val image = bytes.takeIf { it.size.toLong() <= MAX_UPLOAD_BYTES }?.let(::imageType) ?: return invalidImage()
@@ -129,6 +130,8 @@ class RemoteMediaWriter internal constructor(
                 buffer.toPreparedImage()
             } ?: invalidImage()
         } catch (_: IOException) {
+            invalidImage()
+        } catch (_: IllegalArgumentException) {
             invalidImage()
         } catch (_: SecurityException) {
             invalidImage()

@@ -1784,8 +1784,10 @@ components:
         profileId: {type: string, format: uuid}
     OwnProfile:
       type: object
-      required: [id, username, role, avatarPath, createdAt]
+      required: [id, username, role, avatarPath, createdAt, bio, avatarVersion]
       properties:
+        bio: {type: string, nullable: true, maxLength: 300, description: "Пустая строка или null удаляет описание. Пропущенное поле сохраняет прежнее значение."}
+        avatarVersion: {type: string, nullable: true, description: Версия для кеша изображения}
         id: {type: string, format: uuid}
         username: {type: string}
         role: {type: string, enum: [USER, EDITOR, ADMIN]}
@@ -1793,14 +1795,17 @@ components:
         createdAt: {type: string, format: date-time}
     PublicProfile:
       type: object
-      required: [id, username, hasAvatar]
+      required: [id, username, hasAvatar, bio, avatarVersion]
       properties:
+        bio: {type: string, nullable: true, maxLength: 300, description: "Пустая строка или null удаляет описание. Пропущенное поле сохраняет прежнее значение."}
+        avatarVersion: {type: string, nullable: true, description: Версия для кеша изображения}
         id: {type: string, format: uuid}
         username: {type: string}
         hasAvatar: {type: boolean}
     UpdateMyProfile:
       type: object
       properties:
+        bio: {type: string, nullable: true, maxLength: 300, description: "Пустая строка или null удаляет описание. Пропущенное поле сохраняет прежнее значение."}
         username: {type: string, minLength: 1, maxLength: 40}
         avatarPath: {type: string, nullable: true}
       minProperties: 1

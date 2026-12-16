@@ -1,6 +1,8 @@
 package com.soundscape.app.core.domain.repository
 
 import com.soundscape.app.core.domain.model.DomainResult
+import com.soundscape.app.core.domain.model.MediaReference
+import com.soundscape.app.core.domain.model.ProfileEdit
 import com.soundscape.app.core.domain.model.ProfileMaterial
 import com.soundscape.app.core.domain.model.PublicProfile
 import com.soundscape.app.core.domain.model.UserProfile
@@ -22,7 +24,7 @@ interface ProfileRepository {
     suspend fun public(id: UUID): DomainResult<PublicProfile>
     suspend fun cachedOwn(id: UUID): UserProfile?
     suspend fun cachedPublic(id: UUID): PublicProfile?
-    suspend fun rename(id: UUID, name: String): DomainResult<UserProfile>
+    suspend fun save(id: UUID, edit: ProfileEdit, image: MediaReference?): DomainResult<UserProfile>
     suspend fun publicMaterial(owner: UUID, id: UUID, playlist: Boolean): DomainResult<ProfileMaterial>
     fun isOffline(): Boolean
 }

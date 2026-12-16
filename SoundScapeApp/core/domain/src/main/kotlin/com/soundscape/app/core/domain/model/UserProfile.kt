@@ -1,7 +1,13 @@
 package com.soundscape.app.core.domain.model
 
 import java.util.UUID
-data class UserProfile(val id: UUID, val displayName: String, val bio: String? = null, val hasAvatar: Boolean = false)
+data class UserProfile(
+    val id: UUID,
+    val displayName: String,
+    val bio: String? = null,
+    val hasAvatar: Boolean = false,
+    val avatarVersion: String? = null,
+)
 
 
 private val generatedProfileName = Regex("u_[0-9a-f]{32}")

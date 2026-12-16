@@ -1,36 +1,38 @@
 package com.soundscape.app.navigation
 
 import android.net.Uri
-import androidx.compose.runtime.remember
-import androidx.navigation.NavBackStackEntry
-import com.soundscape.app.presentation.profile.ConfirmationExit
-import com.soundscape.app.presentation.profile.EmailConfirmationScreen
-import com.soundscape.app.presentation.profile.RegistrationViewModel
-import com.soundscape.app.presentation.profile.RegistrationScreen
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.composable
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
-import com.soundscape.app.presentation.profile.EmailConfirmation
-import com.soundscape.app.presentation.profile.SignInActions
-import com.soundscape.app.presentation.profile.SignInPhase
-import com.soundscape.app.presentation.profile.SignInViewModel
+import com.soundscape.app.core.domain.model.MediaImageRequest
+import com.soundscape.app.core.domain.model.MediaObjectType
+import com.soundscape.app.core.domain.model.PublicProfile
+import com.soundscape.app.core.domain.model.UserProfile
+import com.soundscape.app.core.domain.model.hasGeneratedName
 import com.soundscape.app.presentation.R
+import com.soundscape.app.presentation.profile.ConfirmationExit
+import com.soundscape.app.presentation.profile.EmailConfirmation
+import com.soundscape.app.presentation.profile.EmailConfirmationScreen
+import com.soundscape.app.presentation.profile.LocalProfilePhoto
 import com.soundscape.app.presentation.profile.PersonalProfileActions
 import com.soundscape.app.presentation.profile.PersonalProfileScreen
 import com.soundscape.app.presentation.profile.ProfileEditorActions
@@ -40,13 +42,15 @@ import com.soundscape.app.presentation.profile.ProfileMaterialScreen
 import com.soundscape.app.presentation.profile.ProfileSection
 import com.soundscape.app.presentation.profile.ProfileSignInScreen
 import com.soundscape.app.presentation.profile.ProfileViewModel
+import com.soundscape.app.presentation.profile.PublicProfileScreen
 import com.soundscape.app.presentation.profile.RecoveryScreen
 import com.soundscape.app.presentation.profile.RecoveryViewModel
-import com.soundscape.app.presentation.profile.PublicProfileScreen
+import com.soundscape.app.presentation.profile.RegistrationScreen
+import com.soundscape.app.presentation.profile.RegistrationViewModel
+import com.soundscape.app.presentation.profile.SignInActions
+import com.soundscape.app.presentation.profile.SignInPhase
+import com.soundscape.app.presentation.profile.SignInViewModel
 import com.soundscape.app.presentation.settings.SettingsPage
-import com.soundscape.app.core.domain.model.UserProfile
-import com.soundscape.app.core.domain.model.PublicProfile
-import com.soundscape.app.core.domain.model.hasGeneratedName
 import java.util.UUID
 
 internal object ProfileNavigation {
@@ -78,7 +82,7 @@ internal fun NavGraphBuilder.installProfileRoutes(
     profileChrome: @Composable (@Composable () -> Unit) -> Unit = { it() },
 ) {
     fun profileScreen(route: String, content: @Composable (NavBackStackEntry) -> Unit) {
-        composable(route) { entry -> profileChrome { content(entry) } }
+        composable(route) { entry -> profileChrome { ProfilePhotos(imageLoader) { content(entry) } } }
     }
     val back: () -> Unit = { controller.popBackStack() }
     val signIn: () -> Unit = { controller.openProfileRoute(ProfileNavigation.SignIn) }
@@ -92,7 +96,7 @@ internal fun NavGraphBuilder.installProfileRoutes(
             LaunchedEffect(updated) {
                 if (updated) {
                     entry.savedStateHandle["profileUpdated"] = false
-                    model.reload()
+                    model.showSavedProfile()
                 }
             }
             PersonalProfileScreen(state, PersonalProfileActions(
@@ -124,10 +128,7 @@ internal fun NavGraphBuilder.installProfileRoutes(
         ProfileMaterialScreen(state, entry.arguments?.getString("kind") == "playlist", back, model::reload)
     }
     composable(ProfileNavigation.Edit) {
-        EditProfileRoute(imageLoader, back, signIn) {
-            controller.previousBackStackEntry?.savedStateHandle?.set("profileUpdated", true)
-            back()
-        }
+        ProfilePhotos(imageLoader) { EditProfileRoute(imageLoader, back, signIn, controller::finishProfileEdit) }
     }
     installAccountRoutes(controller)
     installJourneyRoutes(controller, journeyPlayer, journeyChrome)
@@ -137,6 +138,11 @@ internal fun NavGraphBuilder.installProfileRoutes(
         if (section == ProfileSection.History) ListeningHistoryRoute(back)
         else PendingScreen(stringResource(section?.title ?: R.string.profile_settings), back)
     }
+}
+
+private fun NavHostController.finishProfileEdit() {
+    previousBackStackEntry?.savedStateHandle?.set("profileUpdated", true)
+    popBackStack()
 }
 
 internal fun ProfileLoad<PublicProfile>.withPreviewName(email: String?): ProfileLoad<PublicProfile> {
@@ -175,12 +181,28 @@ internal fun NavHostController.openProfileRoute(route: String) {
 }
 
 @Composable
+private fun ProfilePhotos(loader: ImageLoader?, content: @Composable () -> Unit) {
+    val photo: @Composable (UserProfile) -> Unit = { profile ->
+        if (loader != null) {
+            key(profile.id, profile.avatarVersion) {
+                AsyncImage(
+                    model = MediaImageRequest(MediaObjectType.PROFILE, profile.id),
+                    imageLoader = loader, contentDescription = null,
+                    modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop,
+                )
+            }
+        }
+    }
+    CompositionLocalProvider(LocalProfilePhoto provides photo, content = content)
+}
+
+@Composable
 private fun EditProfileRoute(imageLoader: ImageLoader?, back: () -> Unit, signIn: () -> Unit, onSaved: () -> Unit) {
     val model: ProfileViewModel = hiltViewModel()
     val load by model.own.collectAsStateWithLifecycle()
     val state by model.editor.collectAsStateWithLifecycle()
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) model.editAvatar(uri.toString())
+        model.finishAvatarSelection(uri?.toString())
     }
     LaunchedEffect(state?.saved) {
         if (state?.saved == true) onSaved()
@@ -188,7 +210,10 @@ private fun EditProfileRoute(imageLoader: ImageLoader?, back: () -> Unit, signIn
     ProfileEditorScreen(
         load, state, ProfileEditorActions(
             back = back, retry = model::reload, signIn = signIn, name = model::editName, bio = model::editBio,
-            pickAvatar = { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+            pickAvatar = {
+                model.beginAvatarSelection()
+                pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            },
             removeAvatar = { model.editAvatar(null) }, save = model::save,
         ),
     ) { uri ->

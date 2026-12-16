@@ -42,12 +42,14 @@ class PrivateProfileDisplayTest {
         compose.onNodeWithText(email, substring = true, useUnmergedTree = true).assertDoesNotExist()
         compose.runOnIdle {
             public.value = false
-            user.value = user.value.copy(displayName = "Новое имя")
+            user.value = user.value.copy(displayName = "Новое имя", bio = "Слушаю джаз")
         }
         compose.onNodeWithText("Новое имя").assertIsDisplayed()
+        compose.onNodeWithText("Слушаю джаз").assertIsDisplayed()
         compose.onNodeWithText(email, substring = true, useUnmergedTree = true).assertDoesNotExist()
         compose.runOnIdle { public.value = true }
         compose.onNodeWithText("Новое имя").assertIsDisplayed()
+        compose.onNodeWithText("Слушаю джаз").assertIsDisplayed()
         compose.onNodeWithText("listener").assertDoesNotExist()
     }
 }

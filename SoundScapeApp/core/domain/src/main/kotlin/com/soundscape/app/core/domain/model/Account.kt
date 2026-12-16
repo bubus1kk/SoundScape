@@ -30,4 +30,8 @@ sealed interface AvatarChange {
     data class Replace(val path: String) : AvatarChange
 }
 
-data class ProfileEdit(val displayName: String, val avatar: AvatarChange = AvatarChange.Keep)
+data class ProfileEdit(
+    val displayName: String,
+    val avatar: AvatarChange = AvatarChange.Keep,
+    val bio: String? = null,
+)

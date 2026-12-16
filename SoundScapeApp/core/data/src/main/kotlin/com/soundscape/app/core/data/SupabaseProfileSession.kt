@@ -368,7 +368,7 @@ internal fun toSession(tokens: AuthTokens): StoredSession {
 
 internal fun OwnProfileDto.toProfile(id: UUID): UserProfile {
     require(this.id.equals(id.toString(), ignoreCase = true) && username.isNotBlank())
-    return UserProfile(id, username, hasAvatar = avatarPath != null)
+    return UserProfile(id, username, bio, avatarPath != null, avatarVersion)
 }
 
 private fun unauthenticated() = DomainResult.Failure(DomainError.Unauthenticated)

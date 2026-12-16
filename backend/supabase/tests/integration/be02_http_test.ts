@@ -95,7 +95,13 @@ Deno.test({ name: 'BE-02 HTTP identity, replay, links, media and account deletio
       await rpc('get_my_profile', {}, 401, expired);
       await edge('delete-account', { confirm: true }, 401, expired);
     }
+    await rpc('update_my_profile', { bio: '  Jazz  ' }, 200, owner.token);
+    await rpc('update_my_profile', { bio: '🎵'.repeat(301) }, 422, owner.token);
+    await rpc('update_my_profile', { bio: 'x', profileId: crypto.randomUUID() }, 422, owner.token);
+    equal((await rpc('get_my_profile', {}, 200, owner.token)).bio, 'Jazz', 'Own bio');
     const publicProfile = await rpc('get_public_profile', { profileId: owner.id }, 200);
+    equal(publicProfile.bio, 'Jazz', 'Public bio');
+    equal((await rpc('update_my_profile', { bio: null }, 200, owner.token)).bio, null, 'Remove bio');
     equal('email' in publicProfile || 'role' in publicProfile, false, 'Public fields');
 
     const replay = { playlistId: id, title: 'Unlisted playlist', visibility: 'UNLISTED',
@@ -173,9 +179,18 @@ Deno.test({ name: 'BE-02 HTTP identity, replay, links, media and account deletio
     equal((await edge('media', { action: 'CLEANUP' }, 200, owner.token)).processed, 1, 'Detached physical media cleanup');
     equal((await edge('media', { action: 'CLEANUP' }, 200, owner.token)).processed, 0, 'Repeat cleanup');
 
+    const firstAvatar = `users/${owner.id}/${crypto.randomUUID()}.png`;
+    await request('/storage/v1/object/soundscape-media/' + firstAvatar, 200, { token: owner.token, raw: png });
+    const initial = await rpc('update_my_profile', { avatarPath: firstAvatar, bio: 'Jazz' }, 200, owner.token);
+    await rpc('update_my_profile', { profileId: owner.id, bio: 'foreign' }, 422, reader.token);
     const avatar = `users/${owner.id}/${crypto.randomUUID()}.png`;
     await request('/storage/v1/object/soundscape-media/' + avatar, 200, { token: owner.token, raw: png });
-    await rpc('update_my_profile', { avatarPath: avatar }, 200, owner.token);
+    const replaced = await rpc('update_my_profile', { avatarPath: avatar }, 200, owner.token);
+    equal(replaced.bio, 'Jazz', 'Avatar-only edit preserves bio');
+    equal(replaced.avatarVersion !== initial.avatarVersion, true, 'Replacement invalidates image');
+    equal((await rpc('get_public_profile', { profileId: owner.id }, 200)).avatarVersion,
+      replaced.avatarVersion, 'Public version follows own profile');
+    equal((await edge('media', { action: 'CLEANUP' }, 200, owner.token)).processed, 1, 'Old avatar cleaned');
     equal((await rpc('get_public_profile', { profileId: owner.id }, 200)).hasAvatar, true, 'Public avatar flag');
     await edge('media', { objectType: 'PROFILE', objectId: owner.id }, 200);
     const sharedId = crypto.randomUUID();

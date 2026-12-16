@@ -24,6 +24,18 @@ class ProfileRoutesTest {
 
     private fun text(id: Int) = RuntimeEnvironment.getApplication().getString(id)
 
+    @Test fun existingAvatarCanBeRemovedAndBioIsVisible() {
+        val profile = UserProfile(UUID.randomUUID(), "Listener", "Jazz", hasAvatar = true)
+        val state = ProfileEditorState(profile, ProfileDraft("Listener", "Jazz"), offline = false)
+        var removals = 0
+        val actions = ProfileEditorActions({}, {}, {}, {}, {}, {}, { removals++ }, {})
+        ui.setContent { SoundScapeTheme { ProfileEditorScreen(ProfileLoad.Content(profile), state, actions) } }
+        ui.onNodeWithText("Jazz").assertExists()
+        ui.onNodeWithText(text(R.string.profile_change_avatar)).performScrollTo().performClick()
+        ui.onNodeWithText(text(R.string.profile_remove_photo)).performClick()
+        ui.runOnIdle { assertEquals(1, removals) }
+    }
+
     @Test fun journeysOpenFromProfile() {
         var section: ProfileSection? = null
         val profile = UserProfile(UUID.randomUUID(), "Listener")

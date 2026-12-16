@@ -105,7 +105,13 @@ interface SessionApi {
 }
 
 @Serializable
-data class ProfileDto(val id: String, val username: String, val hasAvatar: Boolean = false)
+data class ProfileDto(
+    val id: String,
+    val username: String,
+    val hasAvatar: Boolean = false,
+    val bio: String? = null,
+    val avatarVersion: String? = null,
+)
 
 @Serializable
 data class ProfileTrackCountDto(val count: Int)
@@ -122,13 +128,26 @@ data class ProfileMaterialDto(
 )
 
 @Serializable
-class OwnProfileDto(val id: String, val username: String, val role: String, val avatarPath: String?)
+class OwnProfileDto(
+    val id: String,
+    val username: String,
+    val role: String,
+    val avatarPath: String?,
+    val bio: String? = null,
+    val avatarVersion: String? = null,
+)
 
 @Serializable
 data class ProfileLookupDto(val profileId: String)
 
 @Serializable
-data class PublicProfileDto(val id: String, val username: String, val hasAvatar: Boolean)
+data class PublicProfileDto(
+    val id: String,
+    val username: String,
+    val hasAvatar: Boolean,
+    val bio: String? = null,
+    val avatarVersion: String? = null,
+)
 
 interface ProfileApi {
     @Headers("X-Soundscape-Auth: Authenticated")

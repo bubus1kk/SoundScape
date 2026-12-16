@@ -82,18 +82,19 @@ fun ProfileEditorScreen(
         )
     }
     if (showAvatar && state != null) {
-        EditorAvatarSheet(state.draft.avatar != null, { showAvatar = false }, actions.pickAvatar, actions.removeAvatar)
+        EditorAvatarSheet(state.hasPhoto, { showAvatar = false }, actions.pickAvatar, actions.removeAvatar)
     }
 }
 
 @Composable
 private fun EditorStatus(state: ProfileEditorState) {
-    val unsupported = (state.error as? DomainError.Validation)?.reason == "unsupported_fields"
+    val validation = state.error as? DomainError.Validation
     when {
         state.saving -> ProfileStatus(R.string.profile_saving_title, R.string.profile_saving_hint)
         state.offline -> ProfileStatus(R.string.profile_offline, R.string.profile_save_offline)
-        unsupported -> ProfileStatus(R.string.profile_save_error, R.string.profile_fields_unavailable, danger = true)
-        state.error != null && nameError(state.error) == null ->
+        validation?.field == "media" ->
+            ProfileStatus(R.string.profile_save_error, R.string.profile_invalid_photo, danger = true)
+        state.error != null && nameError(state.error) == null && validation?.field != "bio" ->
             ProfileStatus(R.string.profile_save_error, R.string.profile_save_error_hint, danger = true)
     }
 }
@@ -108,8 +109,11 @@ private fun EditorAvatar(
     ) {
         val photo = state.draft.avatar
         ProfileAvatar(
-            state.draft.name, Modifier.size(104.dp), image = if (photo == null) null else ({ avatar(photo) }),
-        )
+            state.draft.name, Modifier.size(104.dp),
+        ) {
+            if (photo != null) avatar(photo)
+            else if (state.hasPhoto) LocalProfilePhoto.current(state.profile)
+        }
         SoundScapeButton(
             stringResource(R.string.profile_change_avatar), showActions, variant = SoundScapeButtonVariant.Outlined,
             modifier = Modifier.widthIn(min = 196.dp).heightIn(min = 44.dp),
@@ -178,6 +182,7 @@ private fun AvatarSheetAction(
 
 @Composable
 private fun EditorFields(state: ProfileEditorState, actions: ProfileEditorActions) {
+    val bioError = (state.error as? DomainError.Validation)?.reason == "too_long"
     val error = nameError(state.error)
     SoundScapeTextField(
         state.draft.name, actions.name, stringResource(R.string.profile_name), Modifier.fillMaxWidth(),
@@ -187,6 +192,7 @@ private fun EditorFields(state: ProfileEditorState, actions: ProfileEditorAction
     )
     SoundScapeTextField(
         state.draft.bio, actions.bio, stringResource(R.string.profile_bio), Modifier.fillMaxWidth(),
+        isError = bioError, errorText = if (bioError) stringResource(R.string.profile_bio_limit) else null,
         supportingText = stringResource(R.string.profile_bio_hint), enabled = !state.saving,
         externalLabelFieldHeight = 112.dp, labelHint = stringResource(R.string.profile_optional),
     )
@@ -228,7 +234,6 @@ private fun EditorFooter(state: ProfileEditorState, save: () -> Unit) {
             )
             val hint = when {
                 state.offline -> R.string.profile_save_offline
-                state.hasUnsupportedChanges -> R.string.profile_fields_unavailable
                 else -> R.string.profile_save_hint
             }
             Text(stringResource(hint), style = MaterialTheme.typography.bodySmall,

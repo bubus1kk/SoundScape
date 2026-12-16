@@ -2,17 +2,16 @@ package com.soundscape.app.navigation
 
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
+import com.soundscape.app.core.domain.model.CopiedPlaylist
 import com.soundscape.app.core.domain.model.DomainError
 import com.soundscape.app.core.domain.model.DomainResult
-import com.soundscape.app.core.domain.model.CopiedPlaylist
+import com.soundscape.app.core.domain.model.MediaReference
 import com.soundscape.app.core.domain.model.MediaShareToken
 import com.soundscape.app.core.domain.model.PageRequest
 import com.soundscape.app.core.domain.model.Playlist
 import com.soundscape.app.core.domain.model.PlaylistItem
+import com.soundscape.app.core.domain.model.ProfileEdit
 import com.soundscape.app.core.domain.model.PublicProfile
-import com.soundscape.app.core.domain.model.Track
-import com.soundscape.app.core.domain.model.TrackAvailability
-import com.soundscape.app.core.domain.model.UserProfile
 import com.soundscape.app.core.domain.model.ShareKind
 import com.soundscape.app.core.domain.model.ShareLookup
 import com.soundscape.app.core.domain.model.ShareTarget
@@ -20,6 +19,9 @@ import com.soundscape.app.core.domain.model.SharedPlaylist
 import com.soundscape.app.core.domain.model.SocialKind
 import com.soundscape.app.core.domain.model.SocialState
 import com.soundscape.app.core.domain.model.SocialTarget
+import com.soundscape.app.core.domain.model.Track
+import com.soundscape.app.core.domain.model.TrackAvailability
+import com.soundscape.app.core.domain.model.UserProfile
 import com.soundscape.app.core.domain.model.Visibility
 import com.soundscape.app.core.domain.repository.PlaylistRead
 import com.soundscape.app.core.domain.repository.PlaylistReader
@@ -27,8 +29,8 @@ import com.soundscape.app.core.domain.repository.ProfileRepository
 import com.soundscape.app.core.domain.repository.ProfileSession
 import com.soundscape.app.core.domain.repository.ShareRepository
 import com.soundscape.app.core.domain.repository.SocialRepository
-import com.soundscape.app.core.domain.repository.TrackMetadataReader
 import com.soundscape.app.core.domain.repository.TrackMetadata
+import com.soundscape.app.core.domain.repository.TrackMetadataReader
 import java.time.Instant
 import java.util.UUID
 import kotlin.coroutines.Continuation
@@ -324,7 +326,7 @@ class PlaylistViewerSessionTest {
         override suspend fun public(id: UUID) = error("Unexpected public profile")
         override suspend fun cachedOwn(id: UUID) = null
         override suspend fun cachedPublic(id: UUID) = null
-        override suspend fun rename(id: UUID, name: String) = error("Unexpected rename")
+        override suspend fun save(id: UUID, edit: ProfileEdit, image: MediaReference?) = error("Unexpected rename")
         override suspend fun publicMaterial(owner: UUID, id: UUID, playlist: Boolean) = error("Unexpected material")
         override fun isOffline() = false
     }
