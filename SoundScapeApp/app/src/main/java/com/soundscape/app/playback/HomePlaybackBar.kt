@@ -62,7 +62,8 @@ internal fun HomePlaybackBar(
     var queueOpen by rememberSaveable { mutableStateOf(false) }
     val trackId = playback.queue.current?.trackId ?: return
     val metrics = layout.playbackMetrics()
-    Surface(color = SoundScapeTheme.colors.surfaceAlt, shape = MaterialTheme.shapes.extraSmall) {
+    Surface(modifier = Modifier.padding(start = 10.dp, end = 10.dp, bottom = 4.dp),
+        color = SoundScapeTheme.colors.surfaceAlt, shape = RoundedCornerShape(12.dp)) {
         Column(Modifier.fillMaxWidth().testTag("home-mini-player")) {
             Row(Modifier.fillMaxWidth().heightIn(min = metrics.rowHeight).padding(end = metrics.actionEnd),
                 verticalAlignment = Alignment.CenterVertically) {

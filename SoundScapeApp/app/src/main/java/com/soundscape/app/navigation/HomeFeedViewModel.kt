@@ -38,10 +38,13 @@ internal class HomeFeedViewModel @Inject constructor(
     metadata: HistoryTrackLookup,
     connectivity: ConnectivityChecker,
     private val playlistLibrary: PlaylistLibrary,
+    private val playlistReader: com.soundscape.app.core.domain.repository.PlaylistReader,
+    private val trackMetadata: com.soundscape.app.core.domain.repository.TrackMetadataReader,
 ) : ViewModel() {
     val account = profile.accountId
     val identity = profile.signInIdentity
     val playlists = MutableStateFlow(HomeShelf<PlaylistSummary>())
+    val artists = MutableStateFlow<List<com.soundscape.app.core.domain.model.ArtistCredit>>(emptyList())
     private var refresh: Job? = null
 
     val recent = combine(account, identity, ::Pair).flatMapLatest { owner ->
@@ -73,9 +76,26 @@ internal class HomeFeedViewModel @Inject constructor(
         refresh = viewModelScope.launch {
             val result = playlistLibrary.list(ContentScope.PUBLIC, PageRequest(limit = HOME_PLAYLIST_COUNT))
             ensureActive()
+
             playlists.value = when (result) {
                 is DomainResult.Success -> HomeShelf(result.value.items.filter { it.visibility == Visibility.PUBLIC })
                 is DomainResult.Failure -> playlists.value.copy(error = result.error)
+            }
+            val known = (recent.value?.second as? DomainResult.Success)?.value.orEmpty()
+                .flatMap { it.credits }.filter { it.id != null }.distinctBy { it.id }
+            if (known.size >= 3) artists.value = known
+            if (artists.value.isEmpty() && result is DomainResult.Success) {
+                val id = result.value.items.firstOrNull { it.visibility == Visibility.PUBLIC }?.id
+                if (id != null) {
+                    val read = playlistReader.read(id)
+                    val list = ((read.retainedAfter ?: read.result) as? DomainResult.Success)?.value
+                    val ids = list?.items.orEmpty().take(20).map { it.track.id }
+                    if (ids.isNotEmpty()) {
+                        val metadata = trackMetadata.read(ids)
+                        artists.value = (metadata as? DomainResult.Success)?.value.orEmpty()
+                            .flatMap { it.credits }.filter { it.id != null }.distinctBy { it.id }
+                    }
+                }
             }
         }
     }

@@ -54,6 +54,7 @@ internal fun HomeRecommendations(
     playlistCover: @Composable (UUID, Modifier) -> Unit,
     retry: () -> Unit,
     showRefreshBanner: Boolean,
+    openArtist: (UUID, String) -> Unit = { _, _ -> },
     openPlaylist: (UUID) -> Unit = {},
 ) {
     if (layout == HomeLayout.Portrait) {
@@ -61,11 +62,10 @@ internal fun HomeRecommendations(
             HomeShelfSection(R.string.home_playlists, feed.playlists, retry, showRefreshBanner) { items ->
                 HomePlaylistCarousel(items, playlistCover, openPlaylist)
             }
-            HomeEmptySection(R.string.home_albums, feed.playlists.isLoading, 148.dp)
-            HomeEmptySection(R.string.home_artists, feed.playlists.isLoading, 132.dp)
+            HomeArtists(feed, layout, openArtist)
         }
     } else {
-        HomeWideRecommendations(feed, layout, retry, showRefreshBanner)
+        HomeWideRecommendations(feed, layout, retry, showRefreshBanner, openArtist)
     }
 }
 
@@ -75,6 +75,7 @@ private fun HomeWideRecommendations(
     layout: HomeLayout,
     retry: () -> Unit,
     showRefreshBanner: Boolean,
+    openArtist: (UUID, String) -> Unit,
 ) {
     val empty = stringResource(R.string.home_section_empty)
     val playlist = feed.playlists
@@ -91,8 +92,7 @@ private fun HomeWideRecommendations(
             if (layout == HomeLayout.Tablet) HomeSectionCaption(stringResource(R.string.home_catalog_caption))
         }
         WideRecommendation(R.string.home_playlists, listing, layout)
-        WideRecommendation(R.string.home_artists, empty, layout)
-        WideRecommendation(R.string.home_albums, empty, layout)
+        HomeArtists(feed, layout, openArtist)
         if (playlist.error != null && !showRefreshBanner) {
             TextButton(onClick = retry) { Text(stringResource(R.string.settings_retry)) }
         }
@@ -247,3 +247,26 @@ internal fun HomeSectionCaption(text: String) {
     Text(text, color = SoundScapeTheme.colors.textMuted, style = MaterialTheme.typography.bodySmall)
 }
 
+
+@Composable
+private fun HomeArtists(feed: HomeFeed, layout: HomeLayout, open: (UUID, String) -> Unit) {
+    val recent = (feed.recent as? com.soundscape.app.core.domain.model.DomainResult.Success)?.value.orEmpty()
+    val artists = (recent.flatMap { it.credits } + feed.artists)
+        .filter { it.id != null && it.name.isNotBlank() }.distinctBy { it.id }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        HomeSectionTitle(R.string.home_artists, layout)
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            itemsIndexed(artists, key = { _, artist -> artist.id!! }) { _, artist ->
+                Column(Modifier.width(88.dp).clickable(role = Role.Button) { open(artist.id!!, artist.name) },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    androidx.compose.foundation.Image(painterResource(R.drawable.portrait_placeholder), null,
+                        Modifier.size(80.dp).clip(androidx.compose.foundation.shape.CircleShape),
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                    Text(artist.name, color = SoundScapeTheme.colors.text,
+                        style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+}

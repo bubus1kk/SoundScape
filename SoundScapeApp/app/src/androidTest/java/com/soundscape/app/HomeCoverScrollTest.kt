@@ -9,6 +9,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -79,7 +80,10 @@ class HomeCoverScrollTest : CoverFixture() {
                     })
             }
         }
-        val row = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange))
+        val row = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange) and
+            SemanticsMatcher("playlist shelf with ${shelf.size} items") {
+                it.config.getOrNull(SemanticsProperties.CollectionInfo)?.columnCount == shelf.size
+            })
         compose.waitUntil(10_000) { pixel(0) == Color.RED }
         row.performScrollToIndex(shelf.lastIndex)
         compose.waitUntil(10_000) { pixel(shelf.lastIndex) == Color.BLUE }

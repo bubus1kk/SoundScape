@@ -260,21 +260,7 @@ private fun SearchResult(
                     Text(artistLinks(track, it), color = colors.textMuted, style = MaterialTheme.typography.bodySmall,
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
-                when (hit.availability) {
-                    TrackAvailability.IN_APP ->
-                        Text(
-                            stringResource(R.string.search_in_app),
-                            color = colors.primary,
-                            style = MaterialTheme.typography.labelSmall,
-                        )
-                    TrackAvailability.EXTERNAL_ONLY ->
-                        Text(
-                            stringResource(R.string.search_external),
-                            color = colors.textMuted,
-                            style = MaterialTheme.typography.labelSmall,
-                        )
-                    else -> Unit
-                }
+
             }
             SearchPlaybackAction(hit, playback, actions)
             if (hit.category == SearchCategory.PLAYLIST) {

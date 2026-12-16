@@ -1,4 +1,5 @@
 import java.net.URI
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
@@ -14,10 +15,14 @@ tasks.register("prepareInstrumentationHost") {
     doLast { logger.lifecycle("Resolved ${inputs.files.files.size} UTP host artifacts") }
 }
 
+val localConfiguration = providers.fileContents(rootProject.layout.projectDirectory.file("local.properties"))
+    .asText.map { text -> Properties().apply { text.reader().use { load(it) } } }
 val supabaseUrl = providers.gradleProperty("soundscape.supabaseUrl")
-    .orElse(providers.environmentVariable("SOUNDSCAPE_SUPABASE_URL")).orElse("")
+    .orElse(providers.environmentVariable("SOUNDSCAPE_SUPABASE_URL"))
+    .orElse(localConfiguration.map { it.getProperty("soundscape.supabaseUrl", "") }).orElse("")
 val supabasePublishableKey = providers.gradleProperty("soundscape.supabasePublishableKey")
-    .orElse(providers.environmentVariable("SOUNDSCAPE_SUPABASE_PUBLISHABLE_KEY")).orElse("")
+    .orElse(providers.environmentVariable("SOUNDSCAPE_SUPABASE_PUBLISHABLE_KEY"))
+    .orElse(localConfiguration.map { it.getProperty("soundscape.supabasePublishableKey", "") }).orElse("")
 val mapTilerApiKey = providers.gradleProperty("soundscape.maptilerApiKey")
     .orElse(providers.environmentVariable("SOUNDSCAPE_MAPTILER_API_KEY")).orElse("")
 

@@ -38,8 +38,13 @@ internal fun SearchPlaybackAction(hit: SearchHit, playback: SearchPlayback?, act
         null -> if (hit.availability == TrackAvailability.EXTERNAL_ONLY) R.string.search_open_track
         else R.string.search_play_track
     }
-    TextButton({ actions.play(hit) }, enabled = playback != SearchPlayback.Loading) {
-        Text(stringResource(label))
+    IconButton({ actions.play(hit) }, enabled = playback != SearchPlayback.Loading) {
+        val icon = when {
+            hit.availability == TrackAvailability.EXTERNAL_ONLY -> R.drawable.ic_external_link
+            playback == SearchPlayback.Playing -> R.drawable.ic_pause
+            else -> R.drawable.ic_play
+        }
+        Icon(painterResource(icon), stringResource(label), tint = com.soundscape.app.core.designsystem.ui.theme.SoundScapeTheme.colors.primary)
     }
     if (actions.enqueue != null) SearchQueueMenu { actions.enqueue.invoke(hit, it) }
 }

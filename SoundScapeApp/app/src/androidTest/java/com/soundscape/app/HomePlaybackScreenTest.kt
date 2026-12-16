@@ -11,6 +11,7 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
@@ -36,6 +37,8 @@ class HomePlaybackScreenTest {
     fun localPlaybackAppearsOnHomeAndGuestFavoriteOpensSignIn() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
+        val app = context.applicationContext as SoundScapeApplication
+        runBlocking { app.profile.restore(); app.profile.signOut() }
         val audio = File.createTempFile("ss01-player-", ".wav", context.cacheDir)
         try {
             writePcmFixture(audio, durationSeconds = 60)
@@ -66,8 +69,10 @@ class HomePlaybackScreenTest {
                     compose.onNodeWithContentDescription(context.getString(R.string.playback_pause)).performClick()
                     compose.waitUntil(5_000) { coordinator.state.value.status == PlaybackStatus.PAUSED }
                     compose.onNodeWithContentDescription(context.getString(R.string.home_favorite)).performClick()
-                    compose.onNodeWithContentDescription(context.getString(PresentationR.string.profile_email))
-                        .assertIsDisplayed()
+                    compose.waitUntil(10_000) {
+                        compose.onAllNodes(hasTestTag("SignInEmail")).fetchSemanticsNodes().isNotEmpty()
+                    }
+                    compose.onNodeWithTag("SignInEmail").performScrollTo().assertIsDisplayed()
                     scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
                     compose.onNodeWithTag("home-mini-player").assertIsDisplayed()
                     compose.onNodeWithText(context.getString(R.string.playback_track)).performClick()

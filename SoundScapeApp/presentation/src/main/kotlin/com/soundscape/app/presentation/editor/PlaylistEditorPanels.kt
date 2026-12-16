@@ -126,11 +126,8 @@ private fun EditorPickerRow(track: EditorTrack, added: Boolean, add: () -> Unit)
         }
         if (added) {
             Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                Box(Modifier.size(24.dp).background(colors.success, CircleShape),
-                    contentAlignment = Alignment.Center) {
-                    PlaylistIcon(R.drawable.ic_ss04_check, stringResource(R.string.playlist_editor_found_added),
-                        Color.White, size = 14.dp)
-                }
+                com.soundscape.app.presentation.media.TrackSelectionIndicator(
+                    true, stringResource(R.string.playlist_editor_found_added))
             }
         } else {
             PlaylistIconButton(R.drawable.ic_ss04_circle_plus, stringResource(R.string.playlist_editor_add_track,

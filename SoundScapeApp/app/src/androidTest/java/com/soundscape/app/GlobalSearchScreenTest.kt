@@ -3,6 +3,7 @@ package com.soundscape.app
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -64,7 +65,9 @@ class GlobalSearchScreenTest {
             compose.onNodeWithText("Ambient").performImeAction()
             waitForTrack(model, catalog.first.id)
             artists.check("Artist", catalog.first.id, scroll = true)
-            scrollTo(text(PresentationR.string.search_play_track)).performClick()
+            compose.onNodeWithTag("global-search-list").performScrollToNode(
+                hasContentDescription(text(PresentationR.string.search_play_track)))
+            compose.onNodeWithContentDescription(text(PresentationR.string.search_play_track)).performClick()
             compose.runOnIdle { assertEquals(listOf(catalog.first.id), opened) }
             val queueAdd = text(PresentationR.string.search_queue_add)
             compose.onNodeWithContentDescription(queueAdd).performClick()
@@ -76,7 +79,9 @@ class GlobalSearchScreenTest {
             waitForTrack(model, catalog.second.id)
             scrollTo(catalog.first.title)
             scrollTo(catalog.second.title)
-            scrollTo(text(PresentationR.string.search_open_track))
+            compose.onNodeWithTag("global-search-list").performScrollToNode(
+                hasContentDescription(text(PresentationR.string.search_open_track)))
+            compose.onNodeWithContentDescription(text(PresentationR.string.search_open_track)).assertIsDisplayed()
 
             compose.runOnIdle { catalog.error = DomainError.Network }
             compose.onNodeWithText(text(PresentationR.string.search_tracks)).performScrollTo().performClick()

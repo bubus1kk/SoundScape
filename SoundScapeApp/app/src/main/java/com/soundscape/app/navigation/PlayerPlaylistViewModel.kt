@@ -29,6 +29,7 @@ internal data class PlayerPicker(
     val owner: EditorSession,
     val track: PlaybackTrack,
     val choices: List<PlaylistSummary> = emptyList(),
+    val membership: Map<UUID, Boolean> = emptyMap(),
     val next: Int? = null,
     val busy: Boolean = false,
     val notice: Int? = null,
@@ -73,7 +74,7 @@ internal class PlayerPlaylistViewModel @Inject constructor(
 
     private fun runAction(block: suspend (PlayerPicker) -> PlayerPicker) {
         val picker = current.value ?: return
-        if (picker.busy || picker.saved != null || !active(picker)) return
+        if (picker.busy || !active(picker)) return
         val loading = picker.copy(busy = true, notice = null)
         current.value = loading
         job = viewModelScope.launch {
@@ -93,7 +94,15 @@ internal class PlayerPlaylistViewModel @Inject constructor(
                 val rows = page.value.items
                 val mine = rows.filter { it.ownerId == picker.owner.account && !it.isEditorial }
                 val previous = if (offset == 0) emptyList() else picker.choices
-                picker.copy(choices = (previous + mine).distinctBy { it.id }, notice = null,
+                val membership = picker.membership.toMutableMap()
+                for (list in mine) {
+                    val read = reader.read(list.id)
+                    when (val details = read.retainedAfter ?: read.result) {
+                        is DomainResult.Success -> membership[list.id] = details.value.items.any { it.track.id == picker.track.id }
+                        is DomainResult.Failure -> return@runAction picker.failed(details.error)
+                    }
+                }
+                picker.copy(membership = membership, choices = (previous + mine).distinctBy { it.id }, notice = null,
                     next = (offset + rows.size).takeIf { page.value.hasMore && rows.isNotEmpty() })
             }
         }
@@ -127,9 +136,10 @@ internal class PlayerPlaylistViewModel @Inject constructor(
         val empty = PlaylistEditorForm().input
         val input = list?.editorInput() ?: empty.copy(title = title)
         val track = picker.track
-        val form = PlaylistEditorForm(input).add(EditorTrack(track.id, track.title.orEmpty(), track.artist))
+        val selected = track.id in input.trackIds
+        val form = if (selected) PlaylistEditorForm(input).remove(input.trackIds.indexOf(track.id))
+            else PlaylistEditorForm(input).add(EditorTrack(track.id, track.title.orEmpty(), track.artist))
         return when {
-            track.id in input.trackIds -> picker.copy(notice = R.string.player_playlist_duplicate)
             form.input == input -> picker.copy(notice = R.string.player_playlist_full)
             !form.valid -> picker.copy(notice = R.string.player_playlist_invalid)
             else -> {
@@ -150,7 +160,8 @@ internal class PlayerPlaylistViewModel @Inject constructor(
                 val confirmed = saved.id == key.objectId && saved.ownerId == key.accountId && !saved.isEditorial &&
                     saved.revision > (key.expectedRevision ?: 0L) &&
                     saved.items.map { it.track.id } == write.input.trackIds
-                if (confirmed) picker.copy(saved = saved, notice = null, pending = null)
+                if (confirmed) picker.copy(membership = picker.membership +
+                    (saved.id to saved.items.any { it.track.id == picker.track.id }), notice = null, pending = null)
                 else picker.copy(pending = write, notice = R.string.player_playlist_failed)
             }
         }

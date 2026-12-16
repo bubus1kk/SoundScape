@@ -230,6 +230,7 @@ private fun HomeRoute(onAction: (HomeAction) -> Unit, imageLoader: ImageLoader, 
     val state by model.state.collectAsStateWithLifecycle()
     val feedModel: HomeFeedViewModel = hiltViewModel()
     val playlists by feedModel.playlists.collectAsStateWithLifecycle()
+    val artists by feedModel.artists.collectAsStateWithLifecycle()
     val account by feedModel.account.collectAsStateWithLifecycle()
     val identity by feedModel.identity.collectAsStateWithLifecycle()
     val recent by feedModel.recent.collectAsStateWithLifecycle()
@@ -237,7 +238,7 @@ private fun HomeRoute(onAction: (HomeAction) -> Unit, imageLoader: ImageLoader, 
     val isOffline = offline?.collectAsStateWithLifecycle(initialValue = false)?.value ?: false
     val snackbar = remember { SnackbarHostState() }
     val playRecording = rememberHomeRecordingAction(snackbar) { feedModel.owns(owner) }
-    val feed = HomeFeed(recent?.takeIf { it.first == owner }?.second, playlists, isOffline)
+    val feed = HomeFeed(recent?.takeIf { it.first == owner }?.second, playlists, isOffline, artists)
     val covers = remember(playlists.items) {
         playlists.items.orEmpty().filter { it.isEditorial }.associate { it.id to it.coverPath }
     }
@@ -321,6 +322,7 @@ internal fun homeActionRoute(action: HomeAction): String = when (action) {
     HomeAction.Profile -> ProfileNavigation.Own
     HomeAction.Search -> "search/music"
     HomeAction.CreatePlaylist -> GENERATOR_ROUTE
+    is HomeAction.OpenArtist -> "artist/${action.id}?name=${android.net.Uri.encode(action.name)}"
     is HomeAction.OpenPlaylist -> playlistViewerRoute(action.id, AppDestination.Music.route)
     is HomeAction.City -> "map/place/${action.cityId}?targetKind=${MapPlaceKind.CITY.name}"
 }

@@ -555,6 +555,8 @@ class GuestProfileNavigationTest {
     @get:Rule val compose = createEmptyComposeRule()
 
     @Test fun guestCanOpenPersonalProfileAndReachRealSignInForm() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as SoundScapeApplication
+        kotlinx.coroutines.runBlocking { app.profile.restore(); app.profile.signOut() }
         ActivityScenario.launch(MainActivity::class.java).use {
             val title = text(PresentationR.string.profile_sign_in_title)
             compose.waitUntil(10_000) {
@@ -567,8 +569,11 @@ class GuestProfileNavigationTest {
             }
             compose.onNodeWithText(title).assertIsDisplayed()
             compose.onNodeWithText(text(PresentationR.string.profile_sign_in)).performClick()
-            compose.onNodeWithContentDescription(text(PresentationR.string.profile_email)).assertIsDisplayed()
-            compose.onNodeWithContentDescription(text(PresentationR.string.profile_password)).assertIsDisplayed()
+            compose.waitUntil(10_000) {
+                compose.onAllNodes(hasTestTag("SignInEmail")).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("SignInEmail").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithTag("SignInPassword").performScrollTo().assertIsDisplayed()
         }
     }
 

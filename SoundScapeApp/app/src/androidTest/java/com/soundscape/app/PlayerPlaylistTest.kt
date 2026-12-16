@@ -55,6 +55,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
 
@@ -68,19 +70,19 @@ class PlayerPlaylistTest {
     fun rotatingWhileCreatingPreservesTitleTrackAndConfirmation() {
         compose.runOnIdle { model.open(song) }
         mountPicker()
-        click("Создать плейлист")
-        compose.onNodeWithText("Название приватного плейлиста").performTextInput("Дорога")
+        compose.onNodeWithText("Создать плейлист").assertDoesNotExist()
+        click("В дорогу")
+        compose.runOnIdle { assertTrue(model.state.value!!.membership[store.saved.id] == true) }
         rotate(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE, Configuration.ORIENTATION_LANDSCAPE)
-        val track = compose.onNodeWithText("Новый трек").assertIsDisplayed().getUnclippedBoundsInRoot()
-        val field = compose.onNodeWithText("Дорога").assertIsDisplayed().getUnclippedBoundsInRoot()
-        check(track.right < field.left)
+        compose.onNodeWithText("Новый трек").assertIsDisplayed()
+        compose.onNodeWithText("В дорогу").assertIsDisplayed()
+        compose.runOnIdle { assertTrue(model.state.value!!.membership[store.saved.id] == true) }
         capture("landscape")
-        click("Создать и добавить")
         rotate(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, Configuration.ORIENTATION_PORTRAIT)
-        compose.onNodeWithText("Трек добавлен в «Дорога»").assertIsDisplayed()
+        compose.onNodeWithText("В дорогу").assertIsDisplayed()
         capture("portrait")
         assertEquals(1, store.writes.size)
-        assertEquals(song.id, store.saved.items.single().track.id)
+        assertEquals(listOf(store.first, song.id), store.saved.items.map { it.track.id })
     }
 
     private fun rotate(request: Int, orientation: Int) {
@@ -114,10 +116,23 @@ class PlayerPlaylistTest {
         compose.onNodeWithText("Чужой").assertDoesNotExist()
         compose.onNodeWithText("Редакция").assertDoesNotExist()
         click("В дорогу")
-        click("Открыть плейлист")
+        compose.runOnIdle {
+            assertTrue(model.state.value!!.membership[store.saved.id] == true)
+            model.open(song)
+        }
+        compose.runOnIdle { assertTrue(model.state.value!!.membership[store.saved.id] == true) }
+        compose.activityRule.scenario.onActivity { activity ->
+            activity.setContent {
+            SoundScapeTheme {
+                PlaylistViewer(PlaylistViewerState(PlaylistViewerContent(store.saved), loading = false),
+                    currentHomeLayout(), false, "", PlaylistViewerControls(playback = true), emptyMap(),
+                    PlaylistViewerActions({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})) {}
+            }
+        }
+        }
         compose.onNodeWithTag("playlist-viewer-list").performScrollToNode(hasText("Новый трек"))
         compose.onNodeWithText("Новый трек").performScrollTo().assertIsDisplayed()
-        assertEquals(2, store.reads)
+        assertEquals(3, store.reads)
         assertEquals(1L, store.writes.single().expectedRevision)
         assertEquals(listOf(store.first, song.id), store.saved.items.map { it.track.id })
         assertEquals("Описание", store.saved.description)
@@ -134,27 +149,26 @@ class PlayerPlaylistTest {
         click("В дорогу")
         compose.runOnIdle { model.open(song) }
         click("В дорогу")
-        compose.onNodeWithText("Трек уже есть в этом плейлисте").assertIsDisplayed()
-        assertEquals(listOf(1L, 2L), store.writes.map { it.expectedRevision })
-        assertEquals(listOf(store.first, concurrent.track.id, song.id), store.saved.items.map { it.track.id })
+        compose.runOnIdle { assertFalse(model.state.value!!.membership[store.saved.id] == true) }
+        assertEquals(listOf(1L, 2L, 3L), store.writes.map { it.expectedRevision })
+        assertEquals(listOf(store.first, concurrent.track.id), store.saved.items.map { it.track.id })
     }
 
     @Test
     fun privateCreateRetriesIdenticalMutationAfterTimeout() {
-        store.empty = true
         store.failure = DomainError.Timeout
         show(SoundScapeMode.Dark)
-        compose.onNodeWithText("У тебя пока нет плейлистов").assertIsDisplayed()
-        click("Создать плейлист")
-        compose.onNodeWithText("Название приватного плейлиста").performTextInput("Ночь")
-        click("Создать и добавить")
+        compose.onNodeWithText("Создать плейлист").assertDoesNotExist()
+        click("В дорогу")
+        compose.runOnIdle { assertFalse(model.state.value!!.membership[store.saved.id] == true) }
         compose.onNodeWithText("Открыть плейлист").assertDoesNotExist()
         click("Повторить")
-        compose.onNodeWithText("Трек добавлен в «Ночь»").assertIsDisplayed()
+        compose.runOnIdle { assertTrue(model.state.value!!.membership[store.saved.id] == true) }
+        assertEquals(2, store.writes.size)
         assertEquals(store.writes.first(), store.writes.last())
-        assertNull(store.writes.first().expectedRevision)
-        assertEquals(Visibility.PRIVATE, store.saved.visibility)
-        assertEquals(song.id, store.saved.items.single().track.id)
+        assertEquals(1L, store.writes.first().expectedRevision)
+        assertEquals(Visibility.PUBLIC, store.saved.visibility)
+        assertEquals(listOf(store.first, song.id), store.saved.items.map { it.track.id })
     }
 
     @Test

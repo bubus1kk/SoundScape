@@ -55,16 +55,20 @@ internal fun ArtistPage(
 @Composable
 private fun ArtistHeader(name: String?, back: () -> Unit) {
     val colors = SoundScapeTheme.colors
-    Column(Modifier.fillMaxWidth().background(colors.playerTrack).heightIn(min = 318.dp)
-        .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 28.dp),
-        verticalArrangement = Arrangement.SpaceBetween) {
-        Box(Modifier.size(44.dp).background(colors.textMuted, CircleShape)
-            .clickable(role = Role.Button, onClick = back), contentAlignment = Alignment.Center) {
-            Icon(painterResource(Art.drawable.ic_ss03_chevron_left), stringResource(R.string.artist_page_back),
-                Modifier.size(20.dp), tint = colors.surface)
+    Box(Modifier.fillMaxWidth().background(colors.playerTrack)) {
+        androidx.compose.foundation.Image(painterResource(Art.drawable.portrait_placeholder), null,
+            Modifier.matchParentSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+        Column(Modifier.fillMaxWidth().heightIn(min = 318.dp)
+            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.SpaceBetween) {
+            Box(Modifier.size(44.dp).background(colors.textMuted, CircleShape)
+                .clickable(role = Role.Button, onClick = back), contentAlignment = Alignment.Center) {
+                Icon(painterResource(Art.drawable.ic_ss03_chevron_left), stringResource(R.string.artist_page_back),
+                    Modifier.size(20.dp), tint = colors.surface)
+            }
+            Text(name ?: stringResource(R.string.artist_page_unavailable), color = colors.text,
+                style = SoundScapeTypography.displayLarge)
         }
-        Text(name ?: stringResource(R.string.artist_page_unavailable), color = colors.text,
-            style = SoundScapeTypography.displayLarge)
     }
 }
 

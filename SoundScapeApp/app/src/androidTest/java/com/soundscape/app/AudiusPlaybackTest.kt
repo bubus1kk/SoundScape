@@ -375,15 +375,17 @@ class AudiusPlaybackTest {
     @Test
     fun historyRecordsRendererStartsButNotResumeOrOptOut() = withLocalAudio { source ->
         val history = audioFixture().history()
-        val guest = LocalAccountScope.Guest
-        val prior = runBlocking { history.enabled(guest).first() }
+        val profile = (test.targetContext.applicationContext as SoundScapeApplication).profile
+        runBlocking { profile.restore() }
+        val owner = profile.accountId.value?.let { LocalAccountScope.Account(it) } ?: LocalAccountScope.Guest
+        val prior = runBlocking { history.enabled(owner).first() }
         val playbackIds = listOf(source.trackId, UUID.randomUUID())
         fun events() = runBlocking {
-            (history.list(guest, PageRequest(limit = 100)) as DomainResult.Success).value.items
+            (history.list(owner, PageRequest(limit = 100)) as DomainResult.Success).value.items
                 .filter { it.trackId in playbackIds }
         }
         try {
-            runBlocking { history.setEnabled(guest, true) }
+            runBlocking { history.setEnabled(owner, true) }
             withPlaybackActivity { _, fixture ->
                 val coordinator = fixture.activity.playbackCoordinator
                 val controller = fixture.connect()
@@ -396,7 +398,7 @@ class AudiusPlaybackTest {
                 waitFor("history fixture resumes decoding") { controller.isPlaying }
                 assertEquals(1, events().size)
                 runBlocking {
-                    history.setEnabled(guest, false)
+                    history.setEnabled(owner, false)
                     coordinator.play(source.copy(trackId = playbackIds.last()))
                 }
                 waitFor("opt-out fixture decodes the new occurrence") {
@@ -406,8 +408,8 @@ class AudiusPlaybackTest {
                 assertEquals(listOf(source.trackId), events().map { it.trackId })
             }
         } finally {
-            events().forEach { runBlocking { history.delete(guest, it.id) } }
-            runBlocking { history.setEnabled(guest, prior) }
+            events().forEach { runBlocking { history.delete(owner, it.id) } }
+            runBlocking { history.setEnabled(owner, prior) }
         }
     }
 

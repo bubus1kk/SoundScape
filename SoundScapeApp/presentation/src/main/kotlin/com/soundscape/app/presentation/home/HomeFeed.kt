@@ -21,6 +21,7 @@ data class HomeFeed(
     val recent: DomainResult<List<HomeRecording>>? = null,
     val playlists: HomeShelf<PlaylistSummary> = HomeShelf(),
     val offline: Boolean = false,
+    val artists: List<ArtistCredit> = emptyList(),
 ) {
     internal val hasMusic: Boolean
         get() = (recent as? DomainResult.Success)?.value?.isNotEmpty() == true || !playlists.items.isNullOrEmpty()

@@ -70,10 +70,11 @@ fun HomeScreen(
                         HomeRefreshNotice(feed.offline, retry)
                     }
                     HomeSection.LandscapeMusic ->
-                        LandscapeMusic(feed, playRecording, playlistCover, retry, showRefreshBanner)
+                        LandscapeMusic(feed, playRecording, playlistCover, retry, showRefreshBanner, onAction)
                     HomeSection.Recent -> HomeRecent(feed.recent, layout, playRecording)
                     HomeSection.Recommendations -> Box(Modifier.padding(top = if (wide) 0.dp else 12.dp)) {
-                        HomeRecommendations(feed, layout, playlistCover, retry, showRefreshBanner) {
+                        HomeRecommendations(feed, layout, playlistCover, retry, showRefreshBanner,
+                            openArtist = { id, name -> onAction(HomeAction.OpenArtist(id, name)) }) {
                             onAction(HomeAction.OpenPlaylist(it))
                         }
                     }
@@ -115,13 +116,15 @@ private fun LandscapeMusic(
     playlistCover: @Composable (UUID, Modifier) -> Unit,
     retry: () -> Unit,
     showRefreshBanner: Boolean,
+    onAction: (HomeAction) -> Unit,
 ) {
     Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         Column(Modifier.weight(LANDSCAPE_RECENT_WEIGHT)) {
             HomeRecent(feed.recent, HomeLayout.Landscape, playRecording)
         }
         Column(Modifier.weight(LANDSCAPE_RECOMMENDATIONS_WEIGHT)) {
-            HomeRecommendations(feed, HomeLayout.Landscape, playlistCover, retry, showRefreshBanner)
+            HomeRecommendations(feed, HomeLayout.Landscape, playlistCover, retry, showRefreshBanner,
+                openArtist = { id, name -> onAction(HomeAction.OpenArtist(id, name)) })
         }
     }
 }
@@ -201,7 +204,7 @@ private fun HomeAiCard(onAction: (HomeAction) -> Unit) {
                 }
             }
             SoundScapeButton(stringResource(R.string.home_create), { onAction(HomeAction.CreatePlaylist) },
-                modifier = Modifier.widthIn(min = 158.dp), compact = true)
+                modifier = Modifier.fillMaxWidth(), compact = true)
         }
     }
 }
