@@ -32,6 +32,8 @@ import com.soundscape.app.core.network.PlaylistsApi
 import com.soundscape.app.core.network.PlacesApi
 import com.soundscape.app.core.network.MapContentApi
 import com.soundscape.app.core.network.DiaryApi
+import com.soundscape.app.core.network.PhotoGalleryApi
+import com.soundscape.app.core.domain.repository.PhotoGalleryType
 import com.soundscape.app.core.network.GlobalSearchApi
 import com.soundscape.app.core.network.GlobalSearchRequestDto
 import com.soundscape.app.core.network.JourneyApi
@@ -221,6 +223,48 @@ class NetworkDataContractTest {
             assertEquals(DomainResult.Failure(DomainError.Unauthenticated), pending.await())
             assertEquals(OTHER, f.memory.session?.id)
             assertEquals(3, f.server.requestCount)
+        }
+    }
+
+    @Test fun diaryPrivateCreationReopenEditAndRevisionCheckedDeletion() = runTest {
+        Fixture().use { f ->
+            val initial = f.diary(1).replace("PUBLIC", "PRIVATE")
+            val changed = f.diary(2).replace("PUBLIC", "PRIVATE").replace("Diary", "Edited")
+            listOf(initial, initial, changed, changed).forEach { f.server.enqueue(json(it)) }
+            f.server.enqueue(json("""{"success":true,"id":"$ITEM"}"""))
+            val created = f.diary.save(MutationIdentity(OWNER, ITEM, UUID.randomUUID()),
+                INPUT.copy(visibility = Visibility.PRIVATE))
+            assertEquals(created, f.diary.get(ITEM))
+            val edited = f.diary.save(MUTATION.copy(expectedRevision = 1),
+                INPUT.copy(title = "Edited", visibility = Visibility.PRIVATE))
+            assertEquals(edited, f.diary.get(ITEM))
+            assertEquals("Edited", (edited as DomainResult.Success).value.title)
+            assertEquals(DomainResult.Success(Unit), f.diary.delete(MUTATION.copy(idempotencyKey = UUID.randomUUID())))
+            val create = jsonParser.parseToJsonElement(f.request().body.readUtf8()).jsonObject
+            assertEquals("PRIVATE", create.getValue("visibility").jsonPrimitive.content)
+            assertEquals("/rest/v1/rpc/get_travel_event", f.request().path)
+            val edit = jsonParser.parseToJsonElement(f.request().body.readUtf8()).jsonObject
+            assertEquals("1", edit.getValue("expectedRevision").jsonPrimitive.content)
+            assertEquals("/rest/v1/rpc/get_travel_event", f.request().path)
+            val delete = f.request()
+            assertEquals("/rest/v1/rpc/delete_travel_event", delete.path)
+            val body = jsonParser.parseToJsonElement(delete.body.readUtf8()).jsonObject
+            assertEquals("2", body.getValue("expectedRevision").jsonPrimitive.content)
+            assertEquals(ITEM.toString(), body.getValue("id").jsonPrimitive.content)
+        }
+    }
+
+    @Test fun diaryGalleryOrdersPrivatePhotosAndRejectsOtherParents() = runTest {
+        Fixture().use { f ->
+            val gallery = RemotePhotoGalleryReader(f.api(PhotoGalleryApi::class.java), f.shares, f.session, f.remote)
+            val row = """[{"id":"$ITEM","photos":[{"id":"$KEY","position":2},{"id":"$TRACK","position":1}]}]"""
+            f.server.enqueue(json(row))
+            f.server.enqueue(json(row.replace(ITEM.toString(), OTHER.toString())))
+            f.server.enqueue(json("[]"))
+            val result = gallery.read(PhotoGalleryType.EVENT, ITEM) as DomainResult.Success
+            assertEquals(listOf(TRACK, KEY), result.value.map { it.photoId })
+            assertTrue(gallery.read(PhotoGalleryType.EVENT, ITEM) is DomainResult.Failure)
+            assertEquals(DomainResult.Failure(DomainError.NotFound), gallery.read(PhotoGalleryType.EVENT, ITEM))
         }
     }
 

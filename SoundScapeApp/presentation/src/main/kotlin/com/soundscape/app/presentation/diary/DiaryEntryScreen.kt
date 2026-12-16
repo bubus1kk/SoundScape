@@ -9,10 +9,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.window.Dialog
 import androidx.compose.material3.OutlinedButton
@@ -45,7 +48,7 @@ import com.soundscape.app.core.domain.model.Track
 import com.soundscape.app.core.domain.model.TrackAvailability
 import com.soundscape.app.core.domain.model.Visibility
 import com.soundscape.app.presentation.R
-import com.soundscape.app.presentation.media.TrackThumbnail
+import androidx.compose.ui.unit.sp
 import java.util.UUID
 
 enum class EntryDeletion { None, Busy, Failed, Done }
@@ -82,6 +85,7 @@ fun DiaryEntryScreen(
     var gallery by rememberSaveable { mutableStateOf(false) }
     var map by rememberSaveable { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
+    val scroll = rememberScrollState()
     Column(Modifier.fillMaxSize().background(colors.background)) {
         when {
             entry == null -> {
@@ -98,7 +102,7 @@ fun DiaryEntryScreen(
                     EntryMenu(state, offline, { actions.edit(DiaryDestination.Edit(entry.id)) },
                         { map = true }, { confirm = true })
                 }
-                EntryBody(entry, state, actions, { gallery = true }, { map = true }, photo, track)
+                EntryBody(state, actions, { gallery = true }, { map = true }, photo, track, scroll)
             }
         }
     }
@@ -120,11 +124,11 @@ private fun EntryMap(entry: DiaryEntry, key: String, offline: Boolean, close: ()
 
 @Composable
 private fun EntryHeader(back: () -> Unit, end: @Composable () -> Unit) {
-    Row(Modifier.fillMaxWidth().background(SoundScapeTheme.colors.surface).height(56.dp),
+    Row(Modifier.fillMaxWidth().background(SoundScapeTheme.colors.surface).height(56.dp).padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically) {
         DiaryIconButton(R.drawable.ic_ss03_chevron_left, R.string.diary_back, back)
         Text(stringResource(R.string.entry_title), Modifier.weight(1f), textAlign = TextAlign.Center,
-            style = MaterialTheme.typography.titleMedium, color = SoundScapeTheme.colors.text)
+            style = MaterialTheme.typography.labelLarge.copy(fontSize = 16.sp), color = SoundScapeTheme.colors.text)
         end()
     }
 }
@@ -166,44 +170,57 @@ private fun EntryEmpty(problem: EntryProblem?, actions: EntryActions) {
 
 @Composable
 private fun EntryBody(
-    entry: DiaryEntry, state: EntryUi, actions: EntryActions, gallery: () -> Unit, map: () -> Unit,
-    photo: @Composable (Int, Modifier, Boolean) -> Unit, track: @Composable (UUID) -> Track?,
+    state: EntryUi, actions: EntryActions, gallery: () -> Unit, map: () -> Unit,
+    photo: @Composable (Int, Modifier, Boolean) -> Unit, track: @Composable (UUID) -> Track?, scroll: ScrollState,
+) {
+    val entry = requireNotNull(state.entry)
+    val colors = SoundScapeTheme.colors
+    val styles = MaterialTheme.typography
+    Column(Modifier.fillMaxSize().wrapContentWidth().widthIn(max = 560.dp).fillMaxWidth()
+        .verticalScroll(scroll).padding(vertical = 16.dp)) {
+        state.notice?.let {
+            DiaryNotice(it, actions.retry, Modifier.padding(horizontal = 16.dp))
+            Spacer(Modifier.height(12.dp))
+        }
+        if (entry.photos.isNotEmpty()) {
+            photo(0, Modifier.fillMaxWidth().padding(horizontal = 12.dp).height(224.dp)
+                .clip(MaterialTheme.shapes.medium).clickable(onClick = gallery), false)
+            Row(Modifier.padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                DiaryIcon(R.drawable.ic_images, modifier = Modifier.size(18.dp), tint = colors.textMuted)
+                Text(androidx.compose.ui.res.pluralStringResource(R.plurals.entry_photos, entry.photos.size,
+                    entry.photos.size), Modifier.weight(1f).padding(start = 8.dp), style = styles.bodySmall,
+                    color = colors.textMuted)
+                TextButton(gallery) { Text(stringResource(R.string.entry_gallery), style = styles.labelSmall) }
+            }
+            Spacer(Modifier.height(12.dp))
+        }
+        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+            EntryDetails(entry, map)
+            HorizontalDivider(color = colors.outline)
+            EntryMusic(entry, state.playing, actions.play, track)
+        }
+    }
+}
+
+@Composable
+private fun EntryMusic(
+    entry: DiaryEntry, playing: UUID?, play: (Track) -> Unit, track: @Composable (UUID) -> Track?,
 ) {
     val colors = SoundScapeTheme.colors
     val styles = MaterialTheme.typography
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp)) {
-        state.notice?.let {
-            Surface(onClick = actions.retry, color = colors.primarySoft, shape = MaterialTheme.shapes.medium) {
-                Text(stringResource(it), Modifier.fillMaxWidth().padding(16.dp), color = colors.text)
-            }
-        }
-        if (entry.photos.isNotEmpty()) {
-            Column {
-                photo(0, Modifier.fillMaxWidth().height(224.dp).clip(MaterialTheme.shapes.large)
-                    .clickable(onClick = gallery), false)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    DiaryIcon(R.drawable.ic_image_plus)
-                    Text(androidx.compose.ui.res.pluralStringResource(R.plurals.entry_photos, entry.photos.size,
-                        entry.photos.size), Modifier.weight(1f).padding(start = 8.dp), style = styles.bodySmall,
-                        color = colors.textMuted)
-                    TextButton(gallery) { Text(stringResource(R.string.entry_gallery), style = styles.labelSmall) }
-                }
-            }
-        }
-        EntryDetails(entry, map)
-        HorizontalDivider(color = colors.outline)
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.entry_music), Modifier.weight(1f), style = styles.titleMedium,
                 color = colors.text)
             Text(androidx.compose.ui.res.pluralStringResource(R.plurals.entry_tracks, entry.trackIds.size,
                 entry.trackIds.size), style = styles.bodySmall, color = colors.textMuted)
         }
-        entry.trackIds.forEach { id ->
-            EntryTrack(id, track(id), state.playing == id, actions.play)
-        }
+        entry.trackIds.forEach { id -> EntryTrack(track(id), playing == id, play) }
         if (entry.visibility == Visibility.PRIVATE) {
-            Text(stringResource(R.string.entry_private), style = styles.bodySmall, color = colors.textMuted)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                DiaryIcon(R.drawable.ic_shield_check, modifier = Modifier.size(16.dp), tint = colors.textMuted)
+                Text(stringResource(R.string.entry_private), style = styles.bodySmall, color = colors.textMuted)
+            }
         }
     }
 }
@@ -214,8 +231,7 @@ private fun EntryDetails(entry: DiaryEntry, map: () -> Unit) {
     val styles = MaterialTheme.typography
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(entry.date.format(diaryDate), Modifier.weight(1f), style = styles.bodySmall, color = colors.textMuted)
-        DiaryIcon(if (entry.visibility == Visibility.PUBLIC) R.drawable.ic_globe else R.drawable.ic_lock)
-        Text(stringResource(entry.visibility.label()), style = styles.bodySmall, color = colors.textMuted)
+        DiaryVisibility(entry.visibility)
     }
     Text(entry.title, style = styles.headlineSmall, color = colors.text)
     Row(Modifier.fillMaxWidth().clickable(enabled = entry.coordinates != null, onClick = map),
@@ -223,31 +239,30 @@ private fun EntryDetails(entry: DiaryEntry, map: () -> Unit) {
         DiaryIcon(R.drawable.ic_map_pin)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(entry.locationName ?: stringResource(R.string.entry_place),
-                style = styles.titleSmall, color = colors.text)
+                style = styles.labelLarge, color = colors.text)
             if (entry.coordinates != null) Text(stringResource(R.string.entry_place_map),
                 style = styles.bodySmall, color = colors.textMuted)
             if (entry.musicPinId != null) Text(stringResource(R.string.entry_pin),
                 style = styles.bodySmall, color = colors.textMuted)
         }
-        if (entry.coordinates != null) DiaryIcon(R.drawable.ic_chevron_right)
+        if (entry.coordinates != null) DiaryIcon(R.drawable.ic_chevron_right, tint = colors.textMuted)
     }
     entry.body?.takeIf(String::isNotBlank)?.let {
         HorizontalDivider(color = colors.outline)
         Text(stringResource(R.string.entry_body), style = styles.titleMedium, color = colors.text)
-        Text(it, style = styles.bodyMedium, color = colors.text)
+        Text(it, Modifier.padding(vertical = 10.dp), style = styles.bodyMedium, color = colors.text)
     }
 }
 
 @Composable
-private fun EntryTrack(id: UUID, track: Track?, playing: Boolean, play: (Track) -> Unit) {
+private fun EntryTrack(track: Track?, playing: Boolean, play: (Track) -> Unit) {
     val colors = SoundScapeTheme.colors
     Surface(color = colors.surface, shape = MaterialTheme.shapes.medium) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            TrackThumbnail(id)
             Column(Modifier.weight(1f)) {
                 Text(track?.title ?: stringResource(R.string.home_recording_unavailable),
-                    style = MaterialTheme.typography.titleSmall, color = colors.text)
+                    style = MaterialTheme.typography.labelLarge, color = colors.text)
                 if (track != null) Text(artistLinks(track.id, track.artist),
                     style = MaterialTheme.typography.bodySmall, color = colors.textMuted)
             }
@@ -273,14 +288,16 @@ private fun EntryGallery(count: Int, close: () -> Unit, photo: @Composable (Int,
     var index by rememberSaveable(count) { androidx.compose.runtime.mutableIntStateOf(0) }
     val colors = SoundScapeTheme.colors
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().background(colors.surface), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().height(56.dp).background(colors.surface),
+            verticalAlignment = Alignment.CenterVertically) {
             DiaryIconButton(R.drawable.ic_x, R.string.diary_back, close)
             Text(stringResource(R.string.entry_photos), Modifier.weight(1f), textAlign = TextAlign.Center,
-                style = MaterialTheme.typography.titleMedium, color = colors.text)
+                style = MaterialTheme.typography.labelLarge.copy(fontSize = 16.sp), color = colors.text)
             Text(stringResource(R.string.entry_index, index + 1, count), Modifier.padding(end = 12.dp),
                 style = MaterialTheme.typography.bodySmall, color = colors.textMuted)
         }
-        photo(index, Modifier.weight(1f).fillMaxWidth().padding(16.dp).clip(MaterialTheme.shapes.large)
+        photo(index, Modifier.weight(1f).fillMaxWidth().padding(horizontal = 14.dp, vertical = 32.dp)
+            .clip(MaterialTheme.shapes.large)
             .background(colors.surface), true)
         Row(Modifier.background(colors.surface).padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             SoundScapeButton(stringResource(R.string.entry_previous), { index-- }, Modifier.weight(1f),
@@ -305,8 +322,8 @@ private fun DeletePrompt(status: EntryDeletion, delete: () -> Unit, cancel: () -
         Surface(color = colors.surface, shape = MaterialTheme.shapes.large) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Box(Modifier.size(64.dp).background(colors.primarySoft, MaterialTheme.shapes.medium),
+                verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                Box(Modifier.size(60.dp).background(colors.primarySoft, MaterialTheme.shapes.medium),
                     contentAlignment = Alignment.Center) {
                     if (busy) CircularProgressIndicator() else DiaryIcon(R.drawable.ic_trash_2)
                 }

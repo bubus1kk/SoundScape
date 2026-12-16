@@ -12,7 +12,6 @@
     <string name="offline_action_failed">Не удалось выполнить действие. Проверьте данные и состояние подключения.</string>
     <string name="offline_title">Название</string>
     <string name="offline_invalid_fields">Проверьте формат полей</string>
-    <string name="save_to_device">Сохранить на устройстве</string>
     <string name="offline_publish">Сохранить на сервере</string>
     <string name="diary_add_music">Добавить трек</string>
     <string name="diary_remove_music">Убрать трек %1$d</string>

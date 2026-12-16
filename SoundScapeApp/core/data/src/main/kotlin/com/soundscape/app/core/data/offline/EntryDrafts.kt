@@ -22,10 +22,14 @@ class EntryDrafts @Inject constructor(private val database: SoundScapeDatabase, 
 
     suspend fun read(owner: UUID, id: UUID) = dao.get(owner.toString(), id.toString())?.entry(owner)
 
-    suspend fun save(entry: DiaryEntry, input: DiaryInput, local: Boolean): DomainResult<Unit> =
-        offlineStorage { persist(entry, input, local) }.flatMap { it }
+    suspend fun save(
+        entry: DiaryEntry, input: DiaryInput, local: Boolean, publisher: DraftPublisher? = null,
+    ): DomainResult<Unit> =
+        offlineStorage { persist(entry, input, local, publisher) }.flatMap { it }
 
-    private suspend fun persist(entry: DiaryEntry, input: DiaryInput, local: Boolean): DomainResult<Unit> {
+    private suspend fun persist(
+        entry: DiaryEntry, input: DiaryInput, local: Boolean, publisher: DraftPublisher?,
+    ): DomainResult<Unit> {
         val owner = entry.ownerId.toString()
         val id = entry.id.toString()
         val row = database.withTransaction {
@@ -36,12 +40,17 @@ class EntryDrafts @Inject constructor(private val database: SoundScapeDatabase, 
                 owner, id, payload, entry.revision, UUID.randomUUID().toString(),
             ).also { dao.save(it) }
         } ?: return DomainResult.Failure(DomainError.VersionConflict)
-        return if (local) DomainResult.Success(Unit) else send(entry, input, row)
+        return if (local) DomainResult.Success(Unit) else send(entry, input, row, publisher)
     }
 
-    private suspend fun send(entry: DiaryEntry, input: DiaryInput, row: EntryEditEntity): DomainResult<Unit> {
+    private suspend fun send(
+        entry: DiaryEntry, input: DiaryInput, row: EntryEditEntity, publisher: DraftPublisher?,
+    ): DomainResult<Unit> {
         val mutation = MutationIdentity(entry.ownerId, entry.id, UUID.fromString(row.requestKey), entry.revision)
-        return when (val result = diary.save(mutation, input)) {
+        val saved = if (input.photos.any { it.value.startsWith("local-edit/") }) {
+            publisher?.publishEdit(mutation, input) ?: return DomainResult.Failure(DomainError.Forbidden)
+        } else diary.save(mutation, input)
+        return when (val result = saved) {
             is DomainResult.Failure -> result
             is DomainResult.Success -> {
                 dao.delete(row.accountId, row.objectId, row.requestKey)

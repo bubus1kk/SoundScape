@@ -1,10 +1,15 @@
 package com.soundscape.app.navigation
 
 import com.soundscape.app.core.domain.model.DiaryEntry
+import com.soundscape.app.core.domain.model.DiaryDraft
+import com.soundscape.app.core.domain.model.DiaryDraftInput
+import com.soundscape.app.core.domain.model.DiaryDraftPhoto
+import com.soundscape.app.core.domain.model.DiaryDraftScope
 import com.soundscape.app.core.domain.model.DomainError
 import com.soundscape.app.core.domain.model.DomainResult
 import com.soundscape.app.core.domain.model.Page
 import java.time.LocalDate
+import java.time.Instant
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -19,6 +24,22 @@ class DiarySessionTest {
     private val secondAccount = UUID.randomUUID()
     private val first = record(firstAccount)
     private val second = record(secondAccount)
+
+    @Test
+    fun snapshotExcludesOtherAccountsEditsAndPhotoDraftsEvenWithMatchingIds() {
+        val own = DiaryDraft(UUID.randomUUID(), DiaryDraftScope.Account(firstAccount),
+            DiaryDraftInput(title = "Own"), Instant.EPOCH, Instant.EPOCH, 1)
+        val foreign = own.copy(scope = DiaryDraftScope.Account(secondAccount), input = DiaryDraftInput(
+            title = "Other", photos = listOf(DiaryDraftPhoto(UUID.randomUUID()))))
+        val snapshot = DiarySnapshot(DiaryOwner(firstAccount, UUID.randomUUID()), DiaryLoad(listOf(first, second)),
+            DomainResult.Success(listOf(foreign, own)), listOf(second.copy(id = first.id)), false)
+        assertEquals(listOf(own), snapshot.localDrafts())
+        val rows = snapshot.screenState().records
+        assertEquals(listOf(own.id, first.id), rows.map { it.id })
+        assertTrue(rows.last().saved)
+        val denied = snapshot.copy(load = snapshot.load.copy(error = DomainError.Forbidden))
+        assertTrue(denied.screenState().records.isEmpty())
+    }
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     @Test

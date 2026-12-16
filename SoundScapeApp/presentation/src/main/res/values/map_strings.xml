@@ -19,8 +19,6 @@
     <string name="map_panel_done">Готово</string>
     <string name="map_globe_unavailable">Глобус недоступен</string>
     <string name="map_nearby">Места рядом</string>
-    <string name="map_nearby_close">Вернуться к карте</string>
-    <string name="map_nearby_limited">Показаны ближайшие 100 мест.</string>
     <string name="map_nearby_permission">Разрешение на геолокацию не выдано.</string>
     <string name="map_nearby_location">Координаты недоступны. Проверьте геолокацию и сервисы Google Play.</string>
     <string name="map_nearby_timeout">Устройство не успело определить координаты.</string>

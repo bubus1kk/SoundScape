@@ -46,6 +46,7 @@ internal fun DefaultBottomChrome(
     layout: HomeLayout, snackbar: SnackbarHostState, resultTab: (String) -> Unit,
 ) {
     val route = entry?.destination?.route
+    if (route == DIARY_EDITOR_ROUTE || route?.startsWith(OFFLINE_DIARY_ROUTE) == true) return
     when (route) {
         ProfileNavigation.SignIn, ProfileNavigation.Register, ProfileNavigation.Confirm, ProfileNavigation.Recovery ->
             return

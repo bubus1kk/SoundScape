@@ -5,6 +5,7 @@ import com.soundscape.app.core.domain.model.GeoPoint
 import com.soundscape.app.core.domain.model.Visibility
 import java.time.LocalDate
 import java.time.YearMonth
+import java.time.format.DateTimeFormatter
 import java.util.UUID
 
 /** Identifies upcoming diary destinations without carrying private content in the navigation stack. */
@@ -46,12 +47,18 @@ fun diaryChronology(records: List<DiaryRecord>, query: DiaryQuery): Map<YearMont
             val date = record.date
             (query.from == null || date != null && date >= query.from) &&
                 (query.until == null || date != null && date <= query.until) &&
-                (query.locationQuery.isNullOrBlank() ||
-                    record.location.orEmpty().contains(query.locationQuery.orEmpty(), ignoreCase = true) ||
-                    record.title.contains(query.locationQuery.orEmpty(), ignoreCase = true))
+                record.matches(query.locationQuery.orEmpty())
         }
         .sortedWith(compareByDescending<DiaryRecord> { it.date }.thenBy { it.id })
         .groupBy { it.date?.let(YearMonth::from) }
+
+private val numericDate = DateTimeFormatter.ofPattern("dd.MM.uuuu")
+
+private fun DiaryRecord.matches(text: String): Boolean {
+    if (text.isBlank() || location.orEmpty().contains(text, true) || title.contains(text, true)) return true
+    return date != null && (text == date.toString() || text == date.format(numericDate) ||
+        text.equals(date.format(diaryDate), true) || text.equals(YearMonth.from(date).label(), true))
+}
 
 data class DiaryScreenState(
     val records: List<DiaryRecord> = emptyList(),

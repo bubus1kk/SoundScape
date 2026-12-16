@@ -1,17 +1,10 @@
 package com.soundscape.app.navigation
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.fillMaxSize
+import com.soundscape.app.core.domain.model.DiaryDraftInput
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -20,8 +13,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraphBuilder
@@ -46,21 +37,33 @@ internal data class DiaryEditStatus(
 
 internal fun diaryEditorRoute(id: UUID) = "$DIARY_ROUTE/$id/edit"
 
-internal fun NavGraphBuilder.installDiaryEditor(controller: NavHostController) {
+internal fun NavGraphBuilder.installDiaryEditor(controller: NavHostController, loader: coil3.ImageLoader?) {
     composable(DIARY_EDITOR_ROUTE) { destination ->
         val id = destination.arguments?.getString("entryId")?.let { runCatching { UUID.fromString(it) }.getOrNull() }
         val model: DiaryEntryViewModel = hiltViewModel()
-        DiarySavedEditor(id, model, back = { controller.popBackStack() }) {
+        val finish: () -> Unit = {
             if (controller.currentBackStackEntry == destination) {
-                controller.previousBackStackEntry?.savedStateHandle?.set(DIARY_ENTRY_EDITED, true)
-                controller.popBackStack()
+                controller.finishDiaryEdit(model.edit.value.local)
             }
         }
+        DiarySavedEditor(id, model, loader, back = { controller.popBackStack() }, finish = finish)
     }
 }
 
+internal fun NavHostController.finishDiaryEdit(local: Boolean) {
+    // SS17 displays the server version. A local edit is reopened from the draft card in SS16.
+    if (local && popBackStack(DIARY_ROUTE, false)) return
+    val previous = previousBackStackEntry
+    if (!local && previous?.destination?.route == "$DIARY_ROUTE/{entryId}") {
+        previous.savedStateHandle[DIARY_ENTRY_EDITED] = true
+    }
+    popBackStack()
+}
+
 @Composable
-private fun DiarySavedEditor(id: UUID?, model: DiaryEntryViewModel, back: () -> Unit, finish: () -> Unit) {
+private fun DiarySavedEditor(
+    id: UUID?, model: DiaryEntryViewModel, loader: coil3.ImageLoader?, back: () -> Unit, finish: () -> Unit,
+) {
     val account by model.account.collectAsStateWithLifecycle()
     val identity by model.identity.collectAsStateWithLifecycle()
     val owner = diaryOwner(account, identity)
@@ -76,101 +79,61 @@ private fun DiarySavedEditor(id: UUID?, model: DiaryEntryViewModel, back: () -> 
             loaded = true
         }
         BackHandler(status.busy) {}
+        BackHandler(status.finished, onBack = finish)
         val entry = read?.entry?.takeIf { owner != null && model.owns(owner) && it.id == id }
 
-        val available = owner != null && id != null
-        DiaryEditorContent(entry, loaded, status, available, offline, back, finish) { saved, input, local ->
-            if (owner != null) model.saveEdit(owner, saved, input, local)
+        when {
+            owner == null || id == null -> DiaryEditorMessage(R.string.saved_diary_editor_unavailable, back)
+            status.finished -> LaunchedEffect(Unit) { finish() }
+            !loaded -> DiaryEditorMessage(R.string.saved_diary_editor_loading, back)
+            entry == null -> DiaryEditorMessage(R.string.saved_diary_editor_unavailable, back)
+            else -> key(entry.revision) {
+                SavedForm(entry, owner, model, loader, back, offline, status)
+            }
         }
     }
 }
 
 @Composable
-private fun SavedDiaryFields(
-    entry: DiaryEntry, status: DiaryEditStatus, offline: Boolean, back: () -> Unit, save: (DiaryInput, Boolean) -> Unit,
+private fun SavedForm(
+    entry: DiaryEntry, owner: DiaryOwner, model: DiaryEntryViewModel, loader: coil3.ImageLoader?,
+    back: () -> Unit, offline: Boolean, status: DiaryEditStatus,
 ) {
-    var title by rememberSaveable(entry.revision) { mutableStateOf(entry.title) }
-    var date by rememberSaveable(entry.revision) { mutableStateOf(entry.date.toString()) }
-    var place by rememberSaveable(entry.revision) { mutableStateOf(entry.locationName.orEmpty()) }
-    var body by rememberSaveable(entry.revision) { mutableStateOf(entry.body.orEmpty()) }
-    val parsed = runCatching { LocalDate.parse(date.trim()) }.getOrNull()
-    val enabled = !status.busy
-    val conflict = status.error == DomainError.VersionConflict || status.error is DomainError.RevisionMismatch
-    val dirty = title != entry.title || date != entry.date.toString() ||
-        place != entry.locationName.orEmpty() || body != entry.body.orEmpty()
-    SavedDiaryBack(enabled, dirty, back)
-    DiaryEditField(title, R.string.offline_title, enabled) { title = it }
-    DiaryEditField(date, R.string.offline_diary_date, enabled) { date = it }
-    DiaryEditField(place, R.string.offline_diary_place, enabled) { place = it }
-    DiaryEditField(body, R.string.offline_diary_body, enabled, singleLine = false) { body = it }
-    if (status.error != null) Text(stringResource(if (conflict) R.string.saved_diary_editor_conflict
-        else R.string.offline_action_failed))
-    val input = parsed?.let { entry.withEditedFields(title, it, place, body) }
-    val valid = enabled && title.isNotBlank() && input != null
-    TextButton(onClick = { input?.let { save(it, true) } }, enabled = valid) {
-        Text(stringResource(R.string.save_to_device))
+    val form = rememberDiaryForm(DiaryDraftInput(title = entry.title, eventDate = entry.date,
+        locationName = entry.locationName, coordinates = entry.coordinates, body = entry.body.orEmpty(),
+        trackIds = entry.trackIds, musicPinId = entry.musicPinId, visibility = entry.visibility))
+    val conflict = status.error == DomainError.VersionConflict ||
+        status.error is DomainError.RevisionMismatch
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) model.attachPhoto(owner, entry, form.editInput(entry), uri)
     }
-    TextButton(onClick = { input?.let { save(it, false) } }, enabled = valid && !offline && !conflict) {
-        Text(stringResource(R.string.offline_publish))
+    val actions = DiaryFormActions(back, save = { local ->
+        model.saveEdit(owner, entry, form.editInput(entry), local)
+    }, addPhoto = { picker.launch("image/*") })
+    LaunchedEffect(entry.photos) { form.updatePhotos(entry.photos.map { it.value }) }
+    DiaryForm(form, actions, DiaryFormStatus(status.busy, offline, status.error != null, true, conflict),
+        entry.photos.size) { index ->
+        val ref = entry.photos[index].value
+        val prefix = "local-edit/${owner.account}/${entry.id}/"
+        key(ref) {
+            if (ref.startsWith(prefix)) {
+                DiaryThumbnail(UUID.fromString(ref.removePrefix(prefix)), model.files)
+            } else {
+                EntryPhoto(loader, index, Modifier.fillMaxSize(), false, { model.owns(owner) }) {
+                    model.photos(owner, entry.id)
+                }
+            }
+        }
     }
 }
 
-@Composable
-private fun SavedDiaryBack(enabled: Boolean, dirty: Boolean, back: () -> Unit) {
-    var confirm by rememberSaveable { mutableStateOf(false) }
-    val requestBack = { if (enabled) { if (dirty) confirm = true else back() } }
-    BackHandler(onBack = requestBack)
-    TextButton(onClick = requestBack, enabled = enabled) { Text(stringResource(R.string.offline_back)) }
-    if (confirm) AlertDialog(
-        onDismissRequest = { confirm = false },
-        title = { Text(stringResource(R.string.saved_diary_editor_leave)) },
-        confirmButton = { TextButton(onClick = back) { Text(stringResource(R.string.saved_diary_editor_discard)) } },
-        dismissButton = { TextButton(onClick = { confirm = false }) {
-            Text(stringResource(R.string.saved_diary_editor_continue))
-        } },
+internal fun DiaryFormState.editInput(entry: DiaryEntry) =
+    entry.withEditedFields(title, date ?: entry.date, place, body).copy(
+        coordinates = point, trackIds = tracks, musicPinId = pin, visibility = visibility,
+        photos = entry.photos.filterIndexed { index, _ -> index !in removed },
     )
-}
-
-@Composable
-private fun DiaryEditField(
-    value: String, label: Int, enabled: Boolean, singleLine: Boolean = true, update: (String) -> Unit,
-) {
-    OutlinedTextField(value, update, Modifier.fillMaxWidth(), enabled = enabled, singleLine = singleLine,
-        label = { Text(stringResource(label)) })
-}
 
 internal fun DiaryEntry.withEditedFields(title: String, date: LocalDate, place: String, text: String) =
     DiaryInput(title = title.trim(), date = date, trackIds = trackIds, visibility = visibility, photos = photos,
         locationName = place.trim().ifBlank { null }, coordinates = coordinates, musicPinId = musicPinId,
         body = text.ifBlank { null })
-
-@Composable
-private fun DiaryEditorContent(
-    entry: DiaryEntry?, loaded: Boolean, status: DiaryEditStatus, available: Boolean, offline: Boolean,
-    back: () -> Unit, finish: () -> Unit, save: (DiaryEntry, DiaryInput, Boolean) -> Unit,
-) {
-    Column(
-        Modifier.verticalScroll(rememberScrollState()).imePadding().padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        val editable = canShowEditor(entry, loaded)
-        if (!editable || status.finished) {
-            TextButton(onClick = back, enabled = !status.busy) { Text(stringResource(R.string.offline_back)) }
-        }
-        Text(stringResource(R.string.saved_diary_editor_title))
-        when {
-            !available -> Text(stringResource(R.string.saved_diary_editor_unavailable))
-            status.finished && entry != null -> {
-                Text(stringResource(if (status.local) R.string.saved_diary_editor_local
-                    else R.string.saved_diary_editor_saved))
-                TextButton(onClick = finish) { Text(stringResource(R.string.saved_diary_editor_done)) }
-            }
-            !loaded -> Text(stringResource(R.string.saved_diary_editor_loading))
-            entry == null -> Text(stringResource(R.string.saved_diary_editor_unavailable))
-            else -> SavedDiaryFields(entry, status, offline, back) { input, local -> save(entry, input, local) }
-        }
-    }
-}
-
-private fun canShowEditor(entry: DiaryEntry?, loaded: Boolean) =
-    entry != null && loaded

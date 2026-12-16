@@ -34,6 +34,18 @@ class DiaryChronologyTest {
     }
 
     @Test
+    fun datesMatchExactlyAndRespectTheMonthFilter() {
+        val records = listOf(undated, berlin, paris)
+        fun search(text: String, month: YearMonth? = null) =
+            diaryChronology(records, diaryFilter(text, month)).values.flatten()
+        listOf(" 14.10.2026 ", "2026-10-14", "14 ОКТЯБРЯ 2026", "октябрь 2026").forEach {
+            assertEquals(listOf(paris), search(it))
+        }
+        assertTrue(search("4 октября 2026").isEmpty())
+        assertTrue(search("14.10.2026", YearMonth.of(2026, 9)).isEmpty())
+    }
+
+    @Test
     fun opensServerRecordsAndResumesUnconfirmedLocalRecordsById() {
         assertEquals(DiaryDestination.Open(paris.id), paris.destination)
         assertEquals(DiaryDestination.ResumeDraft(undated.id), undated.destination)

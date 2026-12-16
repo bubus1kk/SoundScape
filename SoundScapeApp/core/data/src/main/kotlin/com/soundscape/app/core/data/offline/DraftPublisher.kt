@@ -62,12 +62,16 @@ class DraftPublisher @Inject constructor(
         }
     }
 
-    suspend fun publishDiary(draft: DiaryDraft): DomainResult<Unit> {
+    suspend fun publishDiary(
+        draft: DiaryDraft,
+        requestedVisibility: com.soundscape.app.core.domain.model.Visibility = draft.input.visibility,
+    ): DomainResult<Unit> {
         val owner = (draft.scope as? DiaryDraftScope.Account)?.id ?: return unauthorized()
         val date = draft.input.eventDate ?: return DomainResult.Failure(DomainError.Validation("date", "required"))
         val input = draft.input.run {
             val attachments = photos.map { MediaReference("$DIARY_ATTACHMENT_PREFIX${it.id}") }
-            DiaryInput(title, date, trackIds, visibility, attachments, locationName, coordinates, musicPinId, body)
+            DiaryInput(title, date, trackIds, requestedVisibility, attachments, locationName, coordinates,
+                musicPinId, body)
         }
         val valid = validateDiary(input)
         if (valid is DomainResult.Failure) return valid
@@ -77,6 +81,19 @@ class DraftPublisher @Inject constructor(
         return publish(request, input.photos, DIARY_ATTACHMENT_PREFIX) { photos ->
             val saved = diary.save(request, input.copy(photos = photos))
             if (saved is DomainResult.Failure) saved else entries.delete(draft.scope, draft.id, draft.revision)
+        }
+    }
+
+    internal suspend fun publishEdit(request: MutationIdentity, input: DiaryInput): DomainResult<Unit> {
+        val prefix = "local-edit/${request.accountId}/${request.objectId}/"
+        if (input.photos.any { it.value.startsWith("local-edit/") && !it.value.startsWith(prefix) }) {
+            return unauthorized()
+        }
+        return publish(request, input.photos, prefix) { photos ->
+            when (val result = diary.save(request, input.copy(photos = photos))) {
+                is DomainResult.Success -> DomainResult.Success(Unit)
+                is DomainResult.Failure -> result
+            }
         }
     }
 
@@ -104,7 +121,10 @@ class DraftPublisher @Inject constructor(
         val id = request.objectId.toString()
         val bytes = withContext(Dispatchers.IO) {
             files.mutex.withLock {
-                val name = if (prefix == PIN_ATTACHMENT_PREFIX) {
+                val name = if (prefix.startsWith("local-edit/")) {
+                    val row = database.entryEditDao().get(owner, id)
+                    if (row?.requestKey != request.idempotencyKey.toString()) null else "$photo.image"
+                } else if (prefix == PIN_ATTACHMENT_PREFIX) {
                     database.offlineDraftPhotosDao().photos(owner, id).find { it.photoId == photo.toString() }?.fileName
                 } else database.diaryDraftDao().photos(owner, id).find { it.photoId == photo.toString() }?.fileName
                 name?.let { readPrivateFile(files.directory, it) }

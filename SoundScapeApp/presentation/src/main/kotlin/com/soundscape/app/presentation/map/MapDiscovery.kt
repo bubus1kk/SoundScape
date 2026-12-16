@@ -90,7 +90,7 @@ internal class MapDiscovery(
                 !allowed() -> "map or lifecycle blocked"
                 random.value.busy -> "random discovery busy"
                 cardOpen() -> "place card open"
-                nearbyState.value.blocksShake -> "nearby panel active"
+                nearbyState.value.blocksShake -> "nearby request active"
                 access != DeviceAccess.AVAILABLE -> "device unavailable"
                 else -> null
             }

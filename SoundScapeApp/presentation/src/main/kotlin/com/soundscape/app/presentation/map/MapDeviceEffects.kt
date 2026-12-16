@@ -1,8 +1,5 @@
 package com.soundscape.app.presentation.map
 
-import androidx.compose.material3.TextButton
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -13,18 +10,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.soundscape.app.core.domain.model.MapPlace
 import com.soundscape.app.core.domain.model.MapPlaceKind
@@ -39,7 +26,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 
-private const val NEARBY_PANEL_WIDTH = 0.75f
 private const val DISCOVERY_NOTICE_DURATION_MS = 6_000L
 
 @Composable
@@ -95,6 +81,13 @@ internal fun ShakeEffect(model: MapDiscovery, blocked: ShakeBlock?) {
 }
 
 @Composable
+internal fun NearbyBackHandler(nearby: NearbyPlaces, modal: Boolean, selected: MapPlace?, model: MapDiscovery) {
+    androidx.activity.compose.BackHandler(!modal && selected == null && nearby != NearbyPlaces.Idle) {
+        model.dismissNearby()
+    }
+}
+
+@Composable
 internal fun NearbyCancellation(model: MapDiscovery) {
     val owner = LocalLifecycleOwner.current
     LaunchedEffect(model, owner) {
@@ -108,30 +101,7 @@ internal fun NearbyCancellation(model: MapDiscovery) {
     }
 }
 
-@Composable
-internal fun BoxScope.NearbyPanel(
-    nearby: NearbyPlaces,
-    retry: (() -> Unit)?,
-    close: () -> Unit,
-    select: (UUID) -> Unit,
-) {
-    if (nearby == NearbyPlaces.Loading || nearby == NearbyPlaces.Idle) return
-    Surface(Modifier.align(Alignment.BottomStart).fillMaxWidth(NEARBY_PANEL_WIDTH).heightIn(max = 180.dp)) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(8.dp)) {
-            TextButton(onClick = close) { Text(stringResource(R.string.map_nearby_close)) }
-            when (nearby) {
-                is NearbyPlaces.Results -> {
-                    nearby.places.forEach { place -> TextButton({ select(place.id) }) { Text(place.title) } }
-                    if (nearby.hasMore) Text(stringResource(R.string.map_nearby_limited))
-                }
-                is NearbyPlaces.Failed -> MapMessage(stringResource(nearby.error.nearbyMessage()), retry)
-                NearbyPlaces.Loading, NearbyPlaces.Idle -> Unit
-            }
-        }
-    }
-}
-
-private fun DomainError.nearbyMessage() = when (this) {
+internal fun DomainError.nearbyMessage() = when (this) {
     DomainError.LocationPermissionDenied -> R.string.map_nearby_permission
     DomainError.LocationUnavailable -> R.string.map_nearby_location
     DomainError.Timeout -> R.string.map_nearby_timeout

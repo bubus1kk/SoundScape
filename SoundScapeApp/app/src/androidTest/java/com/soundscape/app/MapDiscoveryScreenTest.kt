@@ -85,12 +85,12 @@ class MapDiscoveryScreenTest {
                         kotlin.math.abs(target.longitude - position.longitude) < 0.01 && camera.zoom in 9.0..11.0
                 }
             }
-            compose.onNodeWithText(text(PresentationR.string.map_nearby_close)).assertDoesNotExist()
+            compose.onNodeWithText("Вернуться к карте").assertDoesNotExist()
             source.nearbyResults.complete(Unit)
             val empty = text(PresentationR.string.map_nearby_empty_title)
             compose.waitUntil(10_000) { compose.onAllNodes(hasText(empty)).fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithText(empty).assertIsDisplayed()
-            compose.onNodeWithText(text(PresentationR.string.map_nearby_close)).assertDoesNotExist()
+            compose.onNodeWithText("Вернуться к карте").assertDoesNotExist()
         } finally {
             compose.runOnUiThread { store.clear() }
         }

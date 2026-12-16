@@ -30,6 +30,8 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -37,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import com.soundscape.app.core.designsystem.ui.components.SoundScapeButton
 import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTheme
 import com.soundscape.app.presentation.R
+import com.soundscape.app.presentation.home.HomeLayout
 import java.time.YearMonth
 
 @Composable
@@ -46,6 +49,7 @@ fun DiaryScreen(
     mapKey: String,
     cover: @Composable (DiaryRecord, Modifier) -> Unit,
     track: @Composable (DiaryRecord) -> String?,
+    layout: HomeLayout = HomeLayout.Portrait,
 ) {
     val listState = rememberLazyListState()
     val mapState = rememberSaveableStateHolder()
@@ -56,35 +60,70 @@ fun DiaryScreen(
     val chronology = diaryChronology(state.records, diaryFilter(text, period?.let(YearMonth::parse)))
     val colors = SoundScapeTheme.colors
     Column(Modifier.fillMaxSize().background(colors.background)) {
-        DiaryHeader(state.guest, actions)
-        if (state.guest || state.records.isEmpty() && state.unavailable) {
+        val wide = layout != HomeLayout.Portrait
+        if (wide) WideDiaryHeader(layout, actions, state.guest) { search = !search }
+        else DiaryHeader(state.guest, actions)
+        if (state.showUnavailable) {
             DiaryUnavailable(state, actions, Modifier.weight(1f))
-        } else if (state.records.isEmpty() && text.isBlank() && period == null) {
+        } else if (state.records.isEmpty() && !showSearch(false, text, period)) {
             DiaryMessage(R.drawable.ic_book_open, R.string.diary_empty, R.string.diary_empty_hint,
                 Modifier.weight(1f), R.string.diary_create) { actions.navigate(DiaryDestination.Create) }
         } else {
-            DiaryControls(map, { map = it }, search, { search = true }, text, { text = it },
-                period, { period = it }, diaryChronology(state.records, diaryFilter("", null)).keys.filterNotNull())
+            fun resetViewport() {
+                mapState.removeState("map")
+                listState.requestScrollToItem(0)
+            }
+            val months = diaryChronology(state.records, diaryFilter("", null)).keys.filterNotNull()
+            val edit: (String) -> Unit = { text = it; resetViewport() }
+            val pick: (String?) -> Unit = { period = it; resetViewport() }
+            if (wide) {
+                WideDiaryControls(layout, map, { map = it }, actions)
+                if (showSearch(search, text, period)) {
+                    Box(Modifier.padding(horizontal = 16.dp)) {
+                        DiarySearchBar(true, {}, text, edit, period, pick, months)
+                    }
+                }
+            } else DiaryControls(map, { map = it }, search, { search = true }, text, edit, period, pick, months)
             DiaryRefreshNotice(state, actions.retry)
             when {
                 chronology.isEmpty() -> DiaryMessage(null, R.string.diary_no_results, R.string.diary_no_results_hint,
-                    Modifier.weight(1f), R.string.diary_reset, outlined = true) { text = ""; period = null }
+                    Modifier.weight(1f), R.string.diary_reset, outlined = true) {
+                    text = ""
+                    period = null
+                    resetViewport()
+                }
                 map -> mapState.SaveableStateProvider("map") {
                     DiaryMap(chronology.values.flatten(), mapKey, state.offline, actions.navigate,
                         Modifier.weight(1f)) { map = false }
                 }
-                else -> LazyColumn(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).weight(1f),
-                    state = listState,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    chronology.forEach { (month, records) ->
-                        item(key = "month/$month") { DiaryMonth(month, records.size) }
-                        items(records, key = { it.id.toString() }) { record ->
-                            DiaryCard(record, track(record), { actions.navigate(record.destination) }, cover)
-                        }
-                    }
-                }
+                wide -> WideDiaryTimeline(layout, chronology, listState, actions.navigate)
+                else -> PhoneTimeline(chronology, listState, actions, cover, track, Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+private val DiaryScreenState.showUnavailable: Boolean
+    get() = guest || records.isEmpty() && unavailable
+
+private fun showSearch(search: Boolean, text: String, period: String?) =
+    search || text.isNotEmpty() || period != null
+
+@Composable
+private fun PhoneTimeline(
+    chronology: Map<YearMonth?, List<DiaryRecord>>, listState: androidx.compose.foundation.lazy.LazyListState,
+    actions: DiaryActions, cover: @Composable (DiaryRecord, Modifier) -> Unit,
+    track: @Composable (DiaryRecord) -> String?, modifier: Modifier,
+) {
+    LazyColumn(
+        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        state = listState,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        chronology.forEach { (month, records) ->
+            item(key = "month/$month") { DiaryMonth(month, records.size) }
+            items(records, key = { it.id.toString() }) { record ->
+                DiaryCard(record, track(record), { actions.navigate(record.destination) }, cover)
             }
         }
     }
@@ -93,12 +132,12 @@ fun DiaryScreen(
 @Composable
 private fun DiaryHeader(guest: Boolean, actions: DiaryActions) {
     Row(
-        Modifier.fillMaxWidth().background(SoundScapeTheme.colors.surface),
+        Modifier.fillMaxWidth().height(56.dp).background(SoundScapeTheme.colors.surface).padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         DiaryIconButton(R.drawable.ic_ss03_chevron_left, R.string.diary_back, actions.back)
         Text(stringResource(R.string.profile_diary), Modifier.weight(1f), textAlign = TextAlign.Center,
-            style = MaterialTheme.typography.titleMedium, color = SoundScapeTheme.colors.text)
+            style = MaterialTheme.typography.labelLarge.copy(fontSize = 16.sp), color = SoundScapeTheme.colors.text)
         IconButton(onClick = { actions.navigate(DiaryDestination.Create) }, enabled = !guest) {
             if (!guest) DiaryIcon(R.drawable.ic_plus, R.string.diary_create)
         }
@@ -111,9 +150,9 @@ private fun DiaryUnavailable(state: DiaryScreenState, actions: DiaryActions, mod
         state.guest -> DiaryMessage(R.drawable.ic_lock, R.string.diary_guest, R.string.diary_guest_hint,
             modifier, R.string.diary_sign_in, action = actions.signIn)
         state.loading -> DiaryLoading(modifier)
-        state.offline -> DiaryMessage(R.drawable.ic_map_pin_off, R.string.diary_no_cache,
+        state.offline -> DiaryMessage(R.drawable.ic_offline, R.string.diary_no_cache,
             R.string.diary_no_cache_hint, modifier)
-        else -> DiaryMessage(R.drawable.ic_circle, R.string.diary_error, R.string.diary_error_hint,
+        else -> DiaryMessage(R.drawable.ic_alert, R.string.diary_error, R.string.diary_error_hint,
             modifier, R.string.diary_retry, action = actions.retry)
     }
 }
@@ -158,13 +197,16 @@ internal fun DiaryMessage(
             shape = MaterialTheme.shapes.large,
         ) {
             Column(
-                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                    .padding(horizontal = 18.dp, vertical = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(26.dp),
             ) {
                 if (icon != null) {
                     Surface(color = SoundScapeTheme.colors.primarySoft, shape = MaterialTheme.shapes.medium) {
-                        Box(Modifier.padding(16.dp)) { DiaryIcon(icon) }
+                        Box(Modifier.size(68.dp), contentAlignment = Alignment.Center) {
+                            DiaryIcon(icon, modifier = Modifier.size(24.dp))
+                        }
                     }
                 }
                 Text(stringResource(title), textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium)
@@ -183,14 +225,21 @@ internal fun DiaryMessage(
 }
 
 @Composable
-internal fun DiaryIcon(icon: Int, description: Int? = null, modifier: Modifier = Modifier.size(20.dp)) {
+internal fun DiaryIcon(
+    icon: Int, description: Int? = null, modifier: Modifier = Modifier.size(20.dp),
+    tint: Color = SoundScapeTheme.colors.primary,
+) {
     Icon(painterResource(icon), description?.let { stringResource(it) }, modifier,
-        tint = SoundScapeTheme.colors.primary)
+        tint = tint)
 }
 
 @Composable
 internal fun DiaryIconButton(icon: Int, description: Int, click: () -> Unit) {
-    IconButton(onClick = click) { DiaryIcon(icon, description) }
+    val navigation = description == R.string.diary_back || description == R.string.entry_actions
+    val colors = SoundScapeTheme.colors
+    IconButton(onClick = click) {
+        DiaryIcon(icon, description, tint = if (navigation) colors.text else colors.primary)
+    }
 }
 
 private const val LOADING_MONTH_WIDTH = 0.5f

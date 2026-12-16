@@ -39,6 +39,10 @@ abstract class DiaryDraftDao {
     @Query("SELECT fileName FROM content_draft_photos")
     abstract suspend fun genericPhotoFiles(): List<String>
 
+    /** Photo references kept by local edits of server entries. */
+    @Query("SELECT payload FROM entry_edits WHERE payload LIKE '%local-edit/%'")
+    abstract suspend fun editPhotoPayloads(): List<String>
+
     @Transaction
     open suspend fun snapshot(scope: String, id: String): DiaryDraftSnapshot? =
         header(scope, id)?.let { DiaryDraftSnapshot(it, tracks(scope, id), photos(scope, id)) }

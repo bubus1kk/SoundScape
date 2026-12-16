@@ -86,7 +86,7 @@ private fun EditorPickerNotice(state: EditorTrackSearch, offline: Boolean, brows
     when {
         state.loading -> EditorNotice(R.drawable.ic_ss03_loader_circle, R.string.playlist_editor_loading)
         state.failed && offline -> EditorNotice(R.drawable.ic_offline, R.string.playlist_editor_offline)
-        state.failed -> EditorNotice(R.drawable.ic_cloud_off, R.string.playlist_editor_load_error, error = true)
+        state.failed -> EditorNotice(R.drawable.ic_cloud_off, R.string.track_picker_error, error = true)
         (state.query.isNotBlank() || browse) && state.results.isEmpty() ->
             EditorNotice(R.drawable.ic_search, R.string.playlist_editor_no_results)
     }

@@ -4,6 +4,8 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import com.soundscape.app.core.data.offline.LocalContentPayload
+import com.soundscape.app.core.data.offline.decodeLocalPayload
 import com.soundscape.app.core.database.DiaryDraftDao
 import com.soundscape.app.core.database.DiaryDraftPhotoEntity
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -31,7 +33,7 @@ class DiaryDraftPhotoStore @Inject constructor(
     private var initialized = false
 
     internal suspend fun reconcile() {
-        val referenced = (dao.allPhotos().map { it.fileName } + dao.genericPhotoFiles()).toSet()
+        val referenced = (dao.allPhotos().map { it.fileName } + dao.genericPhotoFiles() + dao.editFiles()).toSet()
         check(directory.isDirectory || directory.mkdirs())
         directory.listFiles()?.filter { it.name !in referenced && it.name !in pending.values.map { p -> p.fileName } }
             ?.forEach { check(it.delete() || !it.exists()) }
@@ -127,8 +129,9 @@ class DiaryDraftPhotoStore @Inject constructor(
         mutex.withLock {
             initialize()
             val photo = dao.allPhotos().find { it.photoId == id.toString() } ?: pending[id]
-            photo?.let {
-                val file = File(directory, it.fileName)
+            val name = photo?.fileName ?: "$id.image".takeIf { it in dao.editFiles() }
+            name?.let {
+                val file = File(directory, it)
                 require(file.parentFile?.canonicalFile == directory.canonicalFile)
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeFile(file.path, bounds)
@@ -147,3 +150,11 @@ class DiaryDraftPhotoStore @Inject constructor(
         private const val THUMBNAIL_SIZE = 384
     }
 }
+
+private suspend fun DiaryDraftDao.editFiles() = editPhotoPayloads().flatMap { payload ->
+        (payload.decodeLocalPayload() as LocalContentPayload.Diary).photos
+            .filter { it.startsWith("local-edit/") }.map { it.substringAfterLast('/') + ".image" }
+    }
+
+suspend fun DiaryDraftPhotoStore.importDiaryImage(uri: Uri) =
+    import(uri, com.soundscape.app.core.data.MAX_UPLOAD_BYTES)

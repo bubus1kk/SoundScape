@@ -155,11 +155,7 @@ internal fun SoundScapeNavHost(
                 installWorkshopRoutes(controller, offline, generatorChrome = { generatorChrome = it },
                     previewFor = { state -> playback?.let { workshopPreview(state, it) } },
                     resultTabRequests = resultTabRequests)
-                composable("$DIARY_ROUTE/{entryId}") {
-                    DiaryEntryRoute(controller, snackbar, imageLoader, mapTilerKey, it)
-                }
-                installDiaryEditor(controller)
-                composable(DIARY_ROUTE) { DiaryRoute(controller, imageLoader, mapTilerKey) }
+                installDiaryRoutes(controller, imageLoader, layout, playback, snackbar, mapTilerKey)
                 installProfileWithChrome(controller, imageLoader, personalContent, layout, playback, snackbar)
                 installSettingsRoutes(controller, offline)
             }

@@ -1,0 +1,36 @@
+<resources>
+    <string name="d18_edit">Редактировать запись</string>
+    <string name="d18_new">Новая запись</string>
+    <string name="d18_save">Сохранить запись</string>
+    <string name="d18_delete">Удалить черновик?</string>
+    <string name="d18_title">Название записи *</string>
+    <string name="d18_title_hint">Например, Ночной Париж</string>
+    <string name="d18_place">Место *</string>
+    <string name="d18_place_hint">Выбрать место</string>
+    <string name="d18_date">Дата события *</string>
+    <string name="d18_date_hint">Указать дату</string>
+    <string name="d18_body">Текст воспоминания</string>
+    <string name="d18_body_hint">Расскажи, чем тебе запомнился этот момент…</string>
+    <string name="d18_optional">Необязательно</string>
+    <string name="d18_done">Готово</string>
+    <string name="d18_photos">Фотографии</string>
+    <string name="d18_add_photo">Добавить фотографию</string>
+    <string name="d18_music">Связанная музыка *</string>
+    <string name="d18_catalog">Добавить из каталога</string>
+    <string name="d18_pin">Музыкальная отметка</string>
+    <string name="d18_choose_pin">Не привязана</string>
+    <string name="d18_visibility">Видимость</string>
+    <string name="d18_private">Только мне</string>
+    <string name="d18_public">Всем</string>
+    <string name="d18_unlisted">По ссылке</string>
+    <string name="d18_no_pins">У вас пока нет отметок</string>
+    <string name="d18_more">Показать ещё</string>
+    <string name="d18_retry">Не удалось загрузить отметки. Повторить</string>
+    <string name="d18_none">Место не выбрано</string>
+    <string name="d18_gallery">Из галереи устройства</string>
+    <string name="d18_limit">Можно добавить до 10 фотографий</string>
+    <string name="d18_tracks">Композиции из каталога SoundScape</string>
+    <string name="d18_count">%1$d тр.</string>
+    <string name="d18_link">Необязательная связь</string>
+    <string name="d18_only">Запись доступна только тебе</string>
+</resources>

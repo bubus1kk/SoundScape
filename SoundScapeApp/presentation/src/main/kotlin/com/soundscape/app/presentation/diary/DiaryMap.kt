@@ -1,6 +1,9 @@
 package com.soundscape.app.presentation.diary
 
 import android.os.Bundle
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -65,11 +68,17 @@ private fun DiaryMapContent(
     val selected = markers.firstOrNull { it.id.toString() == selectedId }
     val record = records.firstOrNull { it.id == selected?.id }
     val restoreCamera = remember(apiKey, offline, attempt) { camera }
-    LaunchedEffect(ready, failed, attempt) {
-        if (!ready && !failed) {
-            delay(MAP_LOAD_TIMEOUT_MS)
-            failed = true
+    var framed by remember(apiKey, offline, attempt) { mutableStateOf(markers.takeIf { restoreCamera != null }) }
+    LaunchedEffect(ready, markers) {
+        if (ready && markers != framed) {
+            zoom.framePoints(markers.map(MapMarker::coordinates))
+            framed = markers
         }
+        if (selected == null) selectedId = null
+    }
+    if (!ready && !failed) LaunchedEffect(apiKey, offline, attempt) {
+        delay(MAP_LOAD_TIMEOUT_MS)
+        failed = true
     }
     if (failed) {
         DiaryMapUnavailable(offline, modifier, timeline) { attempt++ }
@@ -82,10 +91,7 @@ private fun DiaryMapContent(
                 initialState = restoreCamera,
                 callbacks = NativeMapCallbacks(
                     saveState = { camera = it },
-                    baseLoaded = {
-                        if (!ready && restoreCamera == null) zoom.framePoints(markers.map(MapMarker::coordinates))
-                        ready = true
-                    },
+                    baseLoaded = { ready = true },
                     baseFailed = { failed = true },
                     cameraMoving = {},
                     viewportReady = {},
@@ -116,11 +122,15 @@ private fun DiaryMapContent(
 private fun DiaryMapSelection(record: DiaryRecord, navigate: (DiaryDestination) -> Unit, modifier: Modifier) {
     Surface(modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large,
         color = SoundScapeTheme.colors.surface) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(record.title, style = MaterialTheme.typography.titleMedium, maxLines = 3)
+        Column(Modifier.padding(horizontal = 15.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(Modifier.align(Alignment.CenterHorizontally).size(36.dp, 4.dp)
+                .background(SoundScapeTheme.colors.outline, MaterialTheme.shapes.small))
+            Text(record.title.ifBlank { stringResource(R.string.diary_untitled) },
+                style = MaterialTheme.typography.titleMedium, maxLines = 3)
             Text(listOfNotNull(record.date?.format(diaryDate), record.location).joinToString(" · "),
-                style = MaterialTheme.typography.bodySmall)
-            Text(stringResource(record.visibility.label()), style = MaterialTheme.typography.labelSmall)
+                style = MaterialTheme.typography.bodySmall, color = SoundScapeTheme.colors.textMuted)
+            Row(verticalAlignment = Alignment.CenterVertically) { DiaryVisibility(record.visibility) }
             val label = if (record.saved) R.string.diary_open
             else R.string.diary_resume
             SoundScapeButton(stringResource(label), { navigate(record.destination) }, Modifier.fillMaxWidth())
@@ -133,7 +143,8 @@ private fun DiaryMapUnavailable(
     offline: Boolean, modifier: Modifier, timeline: () -> Unit, retry: (() -> Unit)? = null,
 ) {
     DiaryMessage(
-        R.drawable.ic_map_pin_off, if (offline) R.string.diary_map_offline else R.string.diary_map_error,
+        if (offline) R.drawable.ic_offline else R.drawable.ic_map_pin_off,
+        if (offline) R.string.diary_map_offline else R.string.diary_map_error,
         R.string.diary_map_error_hint, modifier,
         if (!offline && retry != null) R.string.diary_retry else R.string.diary_return_timeline,
         action = if (!offline && retry != null) retry else timeline,

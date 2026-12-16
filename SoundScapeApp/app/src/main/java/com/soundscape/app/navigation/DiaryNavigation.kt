@@ -21,6 +21,7 @@ import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTheme
 import com.soundscape.app.core.domain.model.DiaryDraft
+import com.soundscape.app.core.domain.model.DiaryDraftScope
 import com.soundscape.app.core.domain.model.DiaryEntry
 import com.soundscape.app.core.domain.model.DomainResult
 import com.soundscape.app.presentation.R
@@ -46,8 +47,8 @@ internal fun DiaryRoute(
     val owner = diaryOwner(account, identity)
     val snapshot = current?.takeIf { it.owner == owner && model.owns(it.owner) }
     val sessionBlocked = snapshot?.load?.error?.blocksDiary() == true
-    val drafts = if (sessionBlocked) emptyList() else snapshot?.localDrafts().orEmpty()
-    val ui = snapshot?.screenState(drafts) ?: DiaryScreenState(loading = owner != null, guest = owner == null)
+    val drafts = snapshot?.localDrafts().orEmpty()
+    val ui = snapshot?.screenState() ?: DiaryScreenState(loading = owner != null, guest = owner == null)
     val actions = DiaryActions(
         back = { controller.popBackStack() },
         signIn = { controller.openProfileRoute(ProfileNavigation.SignIn) },
@@ -57,7 +58,7 @@ internal fun DiaryRoute(
                 when (action) {
                     DiaryDestination.Create -> controller.openProfileRoute(OFFLINE_DIARY_ROUTE)
                     is DiaryDestination.ResumeDraft ->
-                        if (snapshot?.edits?.any { it.id == action.draftId } == true) {
+                        if (snapshot?.edits?.any { it.ownerId == owner.account && it.id == action.draftId } == true) {
                             controller.openProfileRoute(diaryEditorRoute(action.draftId))
                         } else controller.openProfileRoute("$OFFLINE_DIARY_ROUTE?draftId=${action.draftId}")
                     is DiaryDestination.Open -> controller.openProfileRoute("$DIARY_ROUTE/${action.entryId}")
@@ -69,7 +70,7 @@ internal fun DiaryRoute(
     )
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { model.refresh() }
     key(account, identity) {
-        DiaryScreen(ui, actions, mapKey, cover = { record, modifier ->
+        DiaryScreen(ui, actions, mapKey, layout = currentHomeLayout(), cover = { record, modifier ->
             if (owner != null) {
                 val draft = drafts.firstOrNull { it.id == record.id }
                 DiaryCover(model, owner, record, draft, imageLoader, ui.offline, modifier)
@@ -80,19 +81,24 @@ internal fun DiaryRoute(
     }
 }
 
-private fun DiarySnapshot.localDrafts() = (drafts as? DomainResult.Success)?.value.orEmpty()
+internal fun DiarySnapshot.localDrafts(): List<DiaryDraft> {
+    if (load.error?.blocksDiary() == true) return emptyList()
+    return (drafts as? DomainResult.Success)?.value.orEmpty()
+        .filter { it.scope == DiaryDraftScope.Account(owner.account) }
+}
 
-private fun DiarySnapshot.screenState(drafts: List<DiaryDraft>): DiaryScreenState {
-    val changes = if (load.error?.blocksDiary() == true) emptyList() else edits
-    val local = drafts.map { it.record() } + changes.map {
+internal fun DiarySnapshot.screenState(): DiaryScreenState {
+    if (load.error?.blocksDiary() == true) return DiaryScreenState(guest = true)
+    val changes = edits.filter { it.ownerId == owner.account }
+    val local = localDrafts().map { it.record() } + changes.map {
         it.record().copy(status = DiaryRecordStatus.Draft, saved = false)
     }
     return DiaryScreenState(
-        records = (local + load.entries.map { it.record() }).distinctBy(DiaryRecord::id),
+        records = (local + load.entries.filter { it.ownerId == owner.account }.map { it.record() })
+            .distinctBy(DiaryRecord::id),
         loading = load.loading,
         failed = load.error != null || this.drafts is DomainResult.Failure,
         offline = offline,
-        guest = load.error?.blocksDiary() == true,
     )
 }
 

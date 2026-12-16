@@ -93,15 +93,15 @@ internal fun EditorTracks(
                     style = SoundScapeTypography.bodySmall)
             }
         }
-        EditorTrackRows(form, enabled, actions, drag)
+        EditorTrackRows(ids, form.tracks, enabled, actions.move, actions.remove, drag)
     }
 }
 
 @Composable
-private fun EditorTrackRows(
-    form: PlaylistEditorForm, enabled: Boolean, actions: EditorActions, drag: JourneyDragState,
+internal fun EditorTrackRows(
+    ids: List<UUID>, tracks: Map<UUID, EditorTrack>, enabled: Boolean,
+    move: (Int, Int) -> Unit, remove: (Int) -> Unit, drag: JourneyDragState,
 ) {
-    val ids = form.input.trackIds
     // Older playlists can contain multiple occurrences of the same track.
     val order = remember(ids) {
         if (ids.distinct().size == ids.size) ids else ids.map { UUID.randomUUID() }
@@ -111,15 +111,15 @@ private fun EditorTrackRows(
     JourneyAutoScroll(drag)
     ids.forEachIndexed { index, id ->
         key(order[index]) {
-            val track = form.tracks[id]
+            val track = tracks[id]
             val title = track?.title ?: stringResource(R.string.playlist_editor_unknown_track)
             val handle = reorderHandle(
                 drag, order, index, title, gap, enabled && ids.size > 1,
-                move = { _, to -> actions.move(index, to) }, longPress = false,
+                move = { _, to -> move(index, to) }, longPress = false,
                 label = stringResource(R.string.playlist_editor_reorder, title),
             )
             EditorTrackRow(id, title, track, orderedRowMotion(drag, order, index), handle,
-                enabled && !drag.active) { actions.remove(index) }
+                enabled && !drag.active) { remove(index) }
         }
     }
 }

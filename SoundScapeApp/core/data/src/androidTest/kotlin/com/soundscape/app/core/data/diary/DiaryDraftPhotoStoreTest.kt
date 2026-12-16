@@ -3,6 +3,11 @@ package com.soundscape.app.core.data.diary
 import android.content.ContextWrapper
 import android.graphics.Bitmap
 import androidx.room.Room
+import com.soundscape.app.core.data.offline.encode
+import com.soundscape.app.core.data.offline.payload
+import com.soundscape.app.core.database.EntryEditEntity
+import com.soundscape.app.core.domain.model.DiaryInput
+import com.soundscape.app.core.domain.model.MediaReference
 import androidx.test.platform.app.InstrumentationRegistry
 import com.soundscape.app.core.database.SoundScapeDatabase
 import com.soundscape.app.core.domain.model.DiaryDraftInput
@@ -53,6 +58,22 @@ class DiaryDraftPhotoStoreTest {
         assertEquals(DomainResult.Success(Unit), repository.delete(DiaryDraftScope.DeviceLocal, draft, 1))
         assertTrue(File(folder, "diary-photos").listFiles()!!.isEmpty())
     }
+    @Test fun localEditRetainsItsPhotoAcrossRestartUntilRemoved() = runBlocking {
+        val owner = UUID.randomUUID().toString()
+        val entry = UUID.randomUUID().toString()
+        val key = UUID.randomUUID().toString()
+        val photo = store.importSource("image/png") { ByteArrayInputStream(png()) }
+        val ref = MediaReference("local-edit/$owner/$entry/$photo")
+        val input = DiaryInput("Title", java.time.LocalDate.now(), listOf(UUID.randomUUID()), photos = listOf(ref))
+        db.entryEditDao().save(EntryEditEntity(owner, entry, input.payload().encode(), 1, key))
+        store.release(listOf(photo))
+        store = DiaryDraftPhotoStore(context, db.diaryDraftDao())
+        assertTrue(store.thumbnail(photo) != null)
+        db.entryEditDao().delete(owner, entry, key)
+        store.release(emptyList())
+        assertTrue(File(folder, "diary-photos").listFiles()!!.isEmpty())
+    }
+
     @Test fun restartRemovesInterruptedAndUnreferencedFiles() = runBlocking {
         store.importSource("image/png") { ByteArrayInputStream(png()) }
         File(folder, "diary-photos/interrupted.part").writeText("partial")

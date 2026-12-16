@@ -166,6 +166,7 @@ private fun AccountMap(
         openAccountMapPanel(requested, model, random, actions.openCoordinatePicker, account) { panel = it }
     }
     NearbyCancellation(model.discovery)
+    NearbyBackHandler(nearby, modal, places.selected, model.discovery)
     MapViewportLayout(actions.layout, details = {
         AccountMapDetails(places, actions, music, actions.editOwnPin(ownLayer, account), openPanel)
     }) { viewport ->
@@ -177,7 +178,7 @@ private fun AccountMap(
             ShakeEffect(model.discovery, shakeBlock)
             MapControls(layer, actions.layout == HomeLayout.Landscape, actions.requestNearby, openPanel)
             if (!modal) MapContentOverlay(
-                status, places, nearby, random, actions, retry, model, offline, tilesMissing, markers.isEmpty(),
+                status, places, nearby, random, actions, retry, offline, tilesMissing, markers.isEmpty(),
                 retryTiles,
             )
         }
@@ -219,7 +220,7 @@ internal enum class ShakeBlock { Modal, OwnLayer, Nearby, RandomBusy, MapLoading
 private fun BoxScope.MapContentOverlay(
     status: BaseMapStatus, places: MapPlacesState, nearby: NearbyPlaces, random: RandomPlace,
     actions: MapDeviceActions, retryPlaces: () -> Unit,
-    model: MapViewModel, offline: Boolean, tilesMissing: Boolean, noMarkers: Boolean, retryTiles: () -> Unit,
+    offline: Boolean, tilesMissing: Boolean, noMarkers: Boolean, retryTiles: () -> Unit,
 ) {
     if (random == RandomPlace.Loading) {
         MapNotice(R.string.map_places_loading, R.drawable.ic_refresh_cw,
@@ -238,8 +239,9 @@ private fun BoxScope.MapContentOverlay(
                 retryTiles, retryPlaces,
             )
         }
-    } else {
-        NearbyPanel(nearby, actions.requestNearby, model.discovery::dismissNearby, model::select)
+    } else if (nearby is NearbyPlaces.Failed) {
+        MapNotice(nearby.error.nearbyMessage(), R.drawable.ic_alert,
+            Modifier.align(Alignment.TopStart).padding(start = 12.dp, end = 72.dp, top = 75.dp))
     }
 }
 

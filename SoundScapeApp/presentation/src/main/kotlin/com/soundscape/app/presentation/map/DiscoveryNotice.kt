@@ -49,9 +49,10 @@ internal fun discoveryNotice(
     }
 }
 
-/** A pending search or active results panel blocks Shake. */
+/** Markers alone do not interrupt Shake. */
 internal val NearbyPlaces.blocksShake: Boolean
-    get() = this != NearbyPlaces.Idle && discoveryNotice(this, RandomPlace.Idle) { true } == null
+    get() = this == NearbyPlaces.Loading ||
+        this is NearbyPlaces.Failed && discoveryNotice(this, RandomPlace.Idle) { true } == null
 
 @Composable
 internal fun BoxScope.MapDiscoveryNotice(notice: DiscoveryNotice) {

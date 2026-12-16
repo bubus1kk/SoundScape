@@ -24,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -114,6 +115,14 @@ class DiaryEntryScreenTest {
         assertEquals(2, deleted)
     }
 
+    @Test fun offlineEditTargetsCurrentIdAndDeleteIsDisabled() {
+        show(offline = true)
+        compose.onNodeWithContentDescription("Действия").performClick()
+        compose.onNodeWithText("Удалить запись").assertIsNotEnabled()
+        compose.onNodeWithText("Редактировать запись").performClick()
+        compose.runOnIdle { assertEquals(entry.id, edited) }
+    }
+
     @Test fun missingAndRetry() {
         ui.value = EntryUi(problem = EntryProblem.Missing)
         show()
@@ -171,12 +180,15 @@ class DiaryEntryScreenTest {
         }
     }
 
-    private fun show(mode: SoundScapeMode = SoundScapeMode.Light, play: (Track) -> Unit = { played.add(it) }) {
+    private var edited: UUID? = null
+
+    private fun show(mode: SoundScapeMode = SoundScapeMode.Light, offline: Boolean = false,
+        play: (Track) -> Unit = { played.add(it) }) {
         artists.setContent {
             SoundScapeTheme(ThemeOptions(mode = mode)) {
                 Surface(Modifier.safeDrawingPadding()) {
-                    DiaryEntryScreen(ui.value, EntryActions({}, { ui.value = EntryUi(entry) }, {}, {},
-                        { deleted++ }, {}, play), "", false,
+                    DiaryEntryScreen(ui.value, EntryActions({}, { ui.value = EntryUi(entry) }, {}, { edited = it.entryId },
+                        { deleted++ }, {}, play), "", offline,
                         photo = { index, modifier, _ ->
                             Box(modifier, contentAlignment = Alignment.Center) { Text("Фото ${index + 1}") }
                         }, track = { if (it == first.id) first else second })

@@ -11,8 +11,6 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
@@ -72,19 +70,12 @@ class DevicePermissionFlowTest {
 
         ActivityScenario.launch<MainActivity>(Intent(context, MainActivity::class.java)).use { scenario ->
             compose.onNodeWithText(context.getString(PresentationR.string.nav_map)).performClick()
-            val close = compose.onNodeWithText(context.getString(PresentationR.string.map_nearby_close))
+            val close = compose.onNodeWithText("Вернуться к карте")
             close.assertDoesNotExist()
             compose.onNodeWithContentDescription(context.getString(PresentationR.string.map_nearby)).performClick()
-            compose.waitUntil(20_000) { compose.onAllNodes(hasText(pin)).fetchSemanticsNodes().isNotEmpty() }
-            close.assertIsDisplayed()
-            val ordered = compose.onAllNodes(hasText(city) or hasText(pin)).fetchSemanticsNodes()
-            assertEquals(listOf(city, pin), ordered.map { it.config[SemanticsProperties.Text].single().text })
-            listOf("Private Pin", "Unlisted Pin", "Far City").forEach { title ->
-                compose.onNodeWithText("Integration Nearby $title").assertDoesNotExist()
-            }
-            compose.onNodeWithText(pin).performScrollTo().performClick()
-            val kind = hasText(context.getString(PresentationR.string.map_card_pin))
-            compose.waitUntil(15_000) { compose.onAllNodes(kind).fetchSemanticsNodes().isNotEmpty() }
+            close.assertDoesNotExist()
+            compose.onNodeWithText(city).assertDoesNotExist()
+            compose.onNodeWithText(pin).assertDoesNotExist()
             val point = LatLng(52.531, 13.41)
             var localMap: MapLibreMap? = null
             scenario.onActivity { activity ->
@@ -94,6 +85,26 @@ class DevicePermissionFlowTest {
                     localMap = it
                 }
             }
+            compose.waitUntil(20_000) {
+                compose.runOnUiThread {
+                    val map = localMap ?: return@runOnUiThread false
+                    map.queryRenderedFeatures(map.projection.toScreenLocation(point), "soundscape-places")
+                        .any { it.id() == pinId }
+                }
+            }
+            close.assertDoesNotExist()
+            scenario.onActivity { activity ->
+                val view = checkNotNull(findMapView(activity.window.decorView))
+                val xy = checkNotNull(localMap).projection.toScreenLocation(point)
+                val time = android.os.SystemClock.uptimeMillis()
+                listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP).forEach { action ->
+                    val event = android.view.MotionEvent.obtain(time, time, action, xy.x, xy.y, 0)
+                    view.dispatchTouchEvent(event)
+                    event.recycle()
+                }
+            }
+            val kind = hasText(context.getString(PresentationR.string.map_card_pin))
+            compose.waitUntil(15_000) { compose.onAllNodes(kind).fetchSemanticsNodes().isNotEmpty() }
             compose.waitUntil(10_000) {
                 compose.runOnUiThread {
                     val map = localMap ?: return@runOnUiThread false

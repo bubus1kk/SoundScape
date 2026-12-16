@@ -1,6 +1,7 @@
 package com.soundscape.app.navigation
 
 import androidx.lifecycle.ViewModel
+import com.soundscape.app.core.data.diary.importDiaryImage
 import androidx.lifecycle.viewModelScope
 import com.soundscape.app.core.domain.model.DiaryEntry
 import com.soundscape.app.core.domain.model.DiaryInput
@@ -48,6 +49,8 @@ internal class DiaryEntryViewModel @Inject constructor(
     private val catalog: TrackCatalog,
     private val edits: com.soundscape.app.core.data.offline.EntryDrafts,
     val player: PlaybackController,
+    val files: com.soundscape.app.core.data.diary.DiaryDraftPhotoStore,
+    private val publisher: com.soundscape.app.core.data.offline.DraftPublisher,
 ) : ViewModel() {
     val account = session.accountId
     val identity = session.signInIdentity
@@ -95,19 +98,47 @@ internal class DiaryEntryViewModel @Inject constructor(
 
     private fun canEdit(owner: DiaryOwner, entry: DiaryEntry): Boolean {
         val idle = !edit.value.busy && !edit.value.finished
-        return idle && owns(owner) && read.value?.entry == entry
+        return idle && owns(owner) && entry.ownerId == owner.account && read.value?.entry == entry
+    }
+
+    fun attachPhoto(owner: DiaryOwner, entry: DiaryEntry, input: DiaryInput, uri: android.net.Uri) {
+        if (!canEdit(owner, entry)) return
+        edit.value = DiaryEditStatus(busy = true)
+        viewModelScope.launch {
+            val result = try {
+                val id = files.importDiaryImage(uri)
+                try {
+                    if (!owns(owner)) return@launch
+                    val path = "local-edit/${owner.account}/${entry.id}/$id"
+                    val ref = com.soundscape.app.core.domain.model.MediaReference(path)
+                    val updated = input.copy(photos = input.photos + ref)
+                    edits.save(entry, updated, true)
+                } finally {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { files.release(listOf(id)) }
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                DomainResult.Failure(DomainError.Validation("photo", "invalid"))
+            }
+            val stored = edits.read(owner.account, entry.id)
+            if (owns(owner)) {
+                if (stored != null) read.value = EntryRead(stored)
+                edit.value = DiaryEditStatus(error = (result as? DomainResult.Failure)?.error)
+            }
+        }
     }
 
     fun saveEdit(owner: DiaryOwner, entry: DiaryEntry, input: DiaryInput, local: Boolean) {
         if (!canEdit(owner, entry)) return
-        val invalid = validateDiary(input) as? DomainResult.Failure
+        val invalid = if (local) null else validateDiary(input) as? DomainResult.Failure
         if (invalid != null) {
             edit.value = DiaryEditStatus(error = invalid.error)
             return
         }
         edit.value = DiaryEditStatus(busy = true)
         viewModelScope.launch {
-            val result = edits.save(entry, input, local)
+            val result = edits.save(entry, input, local, publisher)
             if (!owns(owner)) return@launch
             if (result is DomainResult.Failure) {
                 val stored = edits.read(owner.account, entry.id)

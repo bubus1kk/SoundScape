@@ -1,4 +1,7 @@
 <resources>
+    <string name="track_picker_error">Не удалось загрузить композиции</string>
+    <string name="diary_selection">Выбранная запись</string>
+    <string name="diary_personal">личная запись</string>
     <string name="diary_back">Назад</string>
     <string name="diary_create">Создать запись</string>
     <string name="diary_open">Открыть запись</string>
@@ -7,7 +10,7 @@
     <string name="diary_map">Карта записей</string>
     <string name="diary_caption">Воспоминания и музыка</string>
     <string name="diary_search">Поиск записей</string>
-    <string name="diary_search_hint">Поиск по месту или названию</string>
+    <string name="diary_search_hint">Место, дата или название</string>
     <string name="diary_clear">Очистить запрос</string>
     <string name="diary_period">Период</string>
     <string name="diary_all_dates">Все даты</string>
@@ -22,7 +25,8 @@
     <string name="diary_error">Не удалось загрузить дневник</string>
     <string name="diary_error_hint">Не получилось получить записи. Попробуй повторить запрос.</string>
     <string name="diary_retry">Повторить</string>
-    <string name="diary_offline">Нет подключения. Показаны записи из локального кеша.</string>
+    <string name="diary_offline">Нет подключения</string>
+    <string name="diary_cache_hint">Показаны записи из локального кеша</string>
     <string name="diary_no_cache">Нет сохранённых записей</string>
     <string name="diary_no_cache_hint">Без интернета доступны только записи, сохранённые на устройстве.</string>
     <string name="diary_guest">Войди, чтобы открыть дневник</string>
