@@ -82,7 +82,7 @@ internal class JourneyViewModel @Inject constructor(
     private val journeys: MusicJourneys,
     private val places: PlaceCards,
     private val pins: MusicPins,
-    reader: PlaylistReader,
+    private val reader: PlaylistReader,
     catalog: TrackCatalog,
     generator: PlaylistGenerator,
     search: GlobalSearchRepository,
@@ -95,6 +95,12 @@ internal class JourneyViewModel @Inject constructor(
     suspend fun restore() = session.restore()
 
     fun owns(owner: JourneyOwner) = owner.id == account.value && owner.identity == identity.value
+
+    suspend fun listPlaylist(owner: JourneyOwner, id: UUID): com.soundscape.app.core.domain.model.Playlist? {
+        if (!owns(owner)) return null
+        val result = reader.get(id)
+        return (result as? DomainResult.Success)?.value?.takeIf { owns(owner) }
+    }
 
     suspend fun list(owner: JourneyOwner, page: PageRequest): DomainResult<Page<MusicJourney>> {
         if (!owns(owner)) return DomainResult.Failure(DomainError.Unauthenticated)
@@ -131,17 +137,27 @@ private fun JourneyScreen(
     }
     val owner = account?.let { ownerId -> identity?.let { JourneyOwner(ownerId, it) } }
     val workspace = creating || id != null
-    if (restored && owner != null && workspace) {
+    if (!restored && id != null && !draft) {
+        JourneyDetailLoading()
+    } else if (restored && owner != null && workspace) {
         key(owner) { JourneyWorkspace(controller, model, owner, id, draft, playback) }
-    } else JourneyFrame(controller) {
+    } else JourneyFrame(controller, listScreen = !workspace) {
         when {
             !restored -> CircularProgressIndicator()
             owner == null -> SoundScapeButton(stringResource(R.string.journeys_sign_in),
                 { controller.openProfileRoute(ProfileNavigation.SignIn) })
             else -> key(owner.id, owner.identity) {
-                SoundScapeButton("Новое путешествие", { controller.navigate("$JOURNEYS_ROUTE/new") })
-                JourneyList(model, owner) {
-                    if (model.owns(owner)) controller.openProfileRoute("$JOURNEYS_ROUTE/$it")
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.weight(1f).fillMaxWidth()) {
+                        JourneyList(model, owner) {
+                            if (model.owns(owner)) controller.openProfileRoute("$JOURNEYS_ROUTE/$it")
+                        }
+                    }
+                    SoundScapeButton("Создать путешествие", { controller.navigate("$JOURNEYS_ROUTE/new") },
+                        Modifier.fillMaxWidth(), leadingIcon = {
+                            androidx.compose.material3.Icon(androidx.compose.ui.res.painterResource(
+                                com.soundscape.app.presentation.R.drawable.ic_plus), null)
+                        })
                 }
             }
         }
@@ -149,11 +165,17 @@ private fun JourneyScreen(
 }
 
 @Composable
-private fun JourneyFrame(controller: NavHostController, content: @Composable () -> Unit) {
-    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SoundScapeButton(stringResource(R.string.journeys_back), { controller.popBackStack() }, compact = true)
-        Text(stringResource(R.string.journeys_title), style = MaterialTheme.typography.headlineSmall)
-        content()
+private fun JourneyFrame(
+    controller: NavHostController, listScreen: Boolean = false,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+) {
+    if (listScreen) JourneyListFrame({ controller.popBackStack() }, content)
+    else {
+        Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            SoundScapeButton(stringResource(R.string.journeys_back), { controller.popBackStack() }, compact = true)
+            Text(stringResource(R.string.journeys_title), style = MaterialTheme.typography.headlineSmall)
+            content()
+        }
     }
 }
 
@@ -169,10 +191,10 @@ private fun JourneyList(model: JourneyViewModel, owner: JourneyOwner, open: (UUI
     when (val state = result) {
         null -> CircularProgressIndicator()
         is DomainResult.Failure -> JourneyError(state.error) { retry++ }
-        is DomainResult.Success -> LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        is DomainResult.Success -> LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (state.value.items.isEmpty()) item { Text(stringResource(R.string.journeys_empty)) }
             items(state.value.items, key = { it.id.toString() }) { journey ->
-                SoundScapeButton(journey.title, { open(journey.id) }, Modifier.fillMaxWidth())
+                JourneyListCard(journey, model, owner) { open(journey.id) }
             }
             if (offset > 0) item {
                 SoundScapeButton(stringResource(R.string.journeys_previous), { offset -= request.limit })

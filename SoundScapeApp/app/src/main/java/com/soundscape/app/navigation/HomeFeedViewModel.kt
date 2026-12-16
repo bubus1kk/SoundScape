@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
 
+private const val MIN_RECENT_ARTISTS = 3
 private const val HOME_RECENT_COUNT = 6
 private const val HOME_PLAYLIST_COUNT = 10
 
@@ -83,7 +84,7 @@ internal class HomeFeedViewModel @Inject constructor(
             }
             val known = (recent.value?.second as? DomainResult.Success)?.value.orEmpty()
                 .flatMap { it.credits }.filter { it.id != null }.distinctBy { it.id }
-            if (known.size >= 3) artists.value = known
+            if (known.size >= MIN_RECENT_ARTISTS) artists.value = known
             if (artists.value.isEmpty() && result is DomainResult.Success) {
                 val id = result.value.items.firstOrNull { it.visibility == Visibility.PUBLIC }?.id
                 if (id != null) {

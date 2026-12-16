@@ -9,17 +9,11 @@ import androidx.compose.ui.platform.LocalContext
 import com.soundscape.app.core.domain.model.ShareKind
 import com.soundscape.app.core.domain.model.ShareTarget
 import com.soundscape.app.core.domain.model.Visibility
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -29,6 +23,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
@@ -36,7 +31,10 @@ import com.soundscape.app.BuildConfig
 import com.soundscape.app.core.domain.model.DomainResult
 import com.soundscape.app.core.domain.model.PlaybackTrack
 import com.soundscape.app.core.domain.model.TrackAvailability
+import com.soundscape.app.core.domain.repository.SearchCategory
 import com.soundscape.app.core.domain.repository.SearchHit
+import com.soundscape.app.presentation.generation.LookupState
+import com.soundscape.app.presentation.generation.WorkshopLookupPanel
 import com.soundscape.app.playback.PlaybackViewModel
 import com.soundscape.app.presentation.journey.JourneyActions
 import com.soundscape.app.presentation.journey.JourneyContent
@@ -46,7 +44,7 @@ import java.util.UUID
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private const val SEARCH_DEBOUNCE_MS = 350L
+internal const val JOURNEY_SEARCH_DEBOUNCE_MS = 350L
 
 internal class JourneySession(val owner: JourneyOwner) {
     var form by mutableStateOf<JourneyForm?>(null)
@@ -101,7 +99,10 @@ internal fun JourneyWorkspace(
         back = { controller.popBackStack() },
         edit = { state.editing = true },
         change = { if (!state.busy) { state.form = it; state.notice = null } },
-        pick = { picker = it },
+        pick = { music ->
+            if (music) state.notice = null
+            picker = music
+        },
         generate = { confirm = true },
         save = { state.submit(model, scope, { editor.save(owner, form) }, ::done) },
         local = { state.submit(model, scope, { editor.local(owner, form) }) {
@@ -120,58 +121,56 @@ internal fun JourneyWorkspace(
         shuffle = { if (model.owns(owner)) playback?.shuffle() },
         share = journeyShare(model, state, form),
     ))
-    if (confirm) AlertDialog(onDismissRequest = { confirm = false }, title = { Text("Генерация по маршруту") },
-        text = { Text("Публичные места маршрута будут переданы генератору. " +
-            "Новая подборка заменит текущую в редакторе.") },
-        confirmButton = { TextButton({
+    if (confirm) com.soundscape.app.presentation.journey.JourneyGenerationSheet(form,
+        dismiss = { confirm = false }, proceed = {
             confirm = false
-            state.submit(model, scope, { editor.generate(owner, form) }) {
-                state.form = form.copy(tracks = it)
-                state.notice = "Подборка готова · ${it.size} из 10"
-            }
-        }) { Text("Сгенерировать") } },
-        dismissButton = { TextButton({ confirm = false }) { Text("Отмена") } })
+            controller.navigate(GENERATOR_ROUTE)
+        })
     picker?.let { music ->
-        JourneyPicker(editor, music, form, { picker = null }) { hit ->
-            picker = null
+        JourneyPicker(editor, music, form, state.busy, state.notice, { picker = null }) { hit ->
+            if (!music) picker = null
+            if (state.busy || form.includes(hit, music)) return@JourneyPicker
             state.submit(model, scope, { editor.add(form, hit) }) { state.form = it }
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun JourneyPicker(
-    editor: JourneyEditor, music: Boolean, form: JourneyForm, dismiss: () -> Unit, choose: (SearchHit) -> Unit,
+    editor: JourneyEditor, music: Boolean, form: JourneyForm, busy: Boolean, notice: String?,
+    dismiss: () -> Unit, choose: (SearchHit) -> Unit,
 ) {
+    if (music) {
+        JourneyMusicPicker(editor, form, busy, notice, dismiss, choose)
+        return
+    }
     var query by remember { mutableStateOf("") }
-    var result by remember { mutableStateOf<DomainResult<List<SearchHit>>?>(null) }
-    LaunchedEffect(query) {
-        result = null
+    var attempt by remember(query) { mutableStateOf(0) }
+    var result by remember(query, attempt) { mutableStateOf<DomainResult<List<SearchHit>>?>(null) }
+    LaunchedEffect(query, attempt) {
         if (query.isNotBlank()) {
-            delay(SEARCH_DEBOUNCE_MS)
-            result = editor.find(query, music)
+            delay(JOURNEY_SEARCH_DEBOUNCE_MS)
+            result = editor.find(query, false)
         }
     }
-    ModalBottomSheet(onDismissRequest = dismiss) {
-        Column(Modifier.padding(16.dp)) {
-            Text(if (music) "Музыка из каталога" else "Добавить место")
-            OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true,
-                label = { Text(if (music) "Название или исполнитель" else "Название места") })
-            when (val state = result) {
-                null -> if (query.isNotBlank()) CircularProgressIndicator()
-                is DomainResult.Failure -> Text(journeyFailure(state.error))
-                is DomainResult.Success -> LazyColumn {
-                    if (state.value.isEmpty()) item { Text("Ничего не найдено") }
-                    items(state.value) { hit ->
-                        val selected = form.includes(hit, music)
-                        Text(hit.title + (hit.subtitle?.let { " · $it" } ?: "") + if (selected) " · Добавлено" else "",
-                            Modifier.fillMaxWidth().clickable(enabled = !selected) { choose(hit) }.padding(16.dp))
-                    }
-                }
-            }
-        }
-    }
+    val search = result
+    WorkshopLookupPanel(
+        title = "Выбрать место",
+        category = SearchCategory.PLACE,
+        query = query,
+        change = { query = it },
+        lookup = LookupState(
+            items = (search as? DomainResult.Success)?.value.orEmpty().distinctBy { it.id },
+            loading = query.isNotBlank() && search == null,
+            error = (search as? DomainResult.Failure)?.error,
+        ),
+        offline = false,
+        dismiss = dismiss,
+        isSelected = { form.includes(it, false) },
+        retry = { attempt++ },
+        more = {},
+        onPick = choose,
+    )
 }
 
 @Composable
@@ -192,14 +191,25 @@ private fun LoadJourney(
             }
         }
     }
-    if (state.form == null) {
+    val error = state.notice
+    val loadingDetail = id != null && !draft && error == null
+    if (state.form == null && loadingDetail) {
+        JourneyDetailLoading()
+    } else if (state.form == null) {
         Column(Modifier.padding(16.dp)) {
             TextButton({ controller.popBackStack() }) { Text("Назад") }
-            if (state.notice == null) CircularProgressIndicator() else {
-                Text(state.notice.orEmpty())
+            if (error == null) CircularProgressIndicator() else {
+                Text(error)
                 TextButton({ attempt++ }) { Text("Повторить") }
             }
         }
+    }
+}
+
+@Composable
+internal fun JourneyDetailLoading() {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        CircularProgressIndicator()
     }
 }
 

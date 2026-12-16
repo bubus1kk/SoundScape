@@ -42,8 +42,9 @@ import java.util.UUID
 @Composable
 internal fun JourneyRows(
     form: JourneyForm, music: Boolean, editing: Boolean, busy: Boolean, scroll: ScrollState, actions: JourneyActions,
+    editorDrag: JourneyDragState? = null,
 ) {
-    val drag = remember(scroll) { JourneyDragState(scroll) }
+    val drag = editorDrag ?: remember(scroll) { JourneyDragState(scroll) }
     DisposableEffect(drag) { onDispose(drag::reset) }
     JourneyAutoScroll(drag)
     val ids = if (music) form.tracks.map { it.id } else form.stops.map { it.stop.id }
@@ -54,10 +55,11 @@ internal fun JourneyRows(
         actions.change(if (music) form.copy(tracks = form.tracks.reordered(from, to))
             else form.copy(stops = form.stops.reordered(from, to)))
     }
-    Column(Modifier.onGloballyPositioned {
+    val viewportModifier = if (editorDrag != null) Modifier else Modifier.onGloballyPositioned {
         drag.viewportTop = it.positionInWindow().y + scroll.value
         drag.viewportHeight = scroll.viewportSize
-    }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    }
+    Column(viewportModifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         order.forEachIndexed { index, id -> key(id) {
             val track = form.tracks.getOrNull(index).takeIf { music }
             val stop = form.stops.getOrNull(index).takeUnless { music }
@@ -81,6 +83,10 @@ private fun JourneyRow(
     track: com.soundscape.app.core.domain.model.Track?, stop: Waypoint?, editing: Boolean, busy: Boolean,
     play: () -> Unit, remove: () -> Unit,
 ) {
+    if (editing) {
+        JourneyEditorRow(modifier, handle, index, title, track, stop, busy, remove)
+        return
+    }
     var expanded by remember { mutableStateOf(false) }
     val playable = track?.availability == TrackAvailability.IN_APP
     Surface(modifier, shape = MaterialTheme.shapes.medium,

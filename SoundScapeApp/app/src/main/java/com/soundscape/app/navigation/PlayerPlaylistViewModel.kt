@@ -98,7 +98,9 @@ internal class PlayerPlaylistViewModel @Inject constructor(
                 for (list in mine) {
                     val read = reader.read(list.id)
                     when (val details = read.retainedAfter ?: read.result) {
-                        is DomainResult.Success -> membership[list.id] = details.value.items.any { it.track.id == picker.track.id }
+                        is DomainResult.Success -> membership[list.id] = details.value.items.any {
+                            it.track.id == picker.track.id
+                        }
                         is DomainResult.Failure -> return@runAction picker.failed(details.error)
                     }
                 }

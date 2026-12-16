@@ -27,6 +27,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.OkHttpClient
+import androidx.core.view.doOnLayout
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdate
@@ -52,6 +53,7 @@ internal fun MapLibreMapView(
     modifier: Modifier = Modifier,
     pickerStart: GeoPoint? = null,
     journey: List<GeoPoint> = emptyList(),
+    editorPreview: Boolean = false,
 ) {
     val owner = LocalLifecycleOwner.current
     val currentCallbacks = rememberUpdatedState(callbacks)
@@ -69,7 +71,7 @@ internal fun MapLibreMapView(
                 .tiltGesturesEnabled(false)
                 .camera(initialCamera(pickerStart, callbacks.pickerCenter != null))
             val view = MapView(context, options)
-            val binding = MapViewLifecycle(view, owner, markerColor, selectedColor, zoom, journey) {
+            val binding = MapViewLifecycle(view, owner, markerColor, selectedColor, zoom, journey, editorPreview) {
                 currentCallbacks.value
             }
             view.tag = binding
@@ -118,7 +120,7 @@ internal class MapZoomControls {
         if (target != start) current.animateCamera(CameraUpdateFactory.zoomTo(target), ZOOM_DURATION_MS)
     }
 
-    fun framePoints(points: List<GeoPoint>) {
+    fun framePoints(points: List<GeoPoint>, padding: Int = FRAME_PADDING_PX) {
         val current = map ?: return
         val coordinates = points.map { LatLng(it.latitude, it.longitude) }.distinct()
         when (coordinates.size) {
@@ -126,7 +128,6 @@ internal class MapZoomControls {
             1 -> current.moveCamera(CameraUpdateFactory.newLatLngZoom(coordinates.first(), DIARY_SINGLE_POINT_ZOOM))
             else -> {
                 val bounds = LatLngBounds.Builder().includes(coordinates).build()
-                val padding = FRAME_PADDING_PX
                 current.moveCamera(CameraUpdateFactory.newLatLngBounds(bounds, padding))
             }
         }
@@ -275,6 +276,7 @@ private class MapViewLifecycle(
     private val selectedColor: Int,
     private val zoom: MapZoomControls,
     private val journey: List<GeoPoint>,
+    private val editorPreview: Boolean,
     private val callbacks: () -> NativeMapCallbacks,
 ) : DefaultLifecycleObserver {
     private val context = view.context.applicationContext
@@ -299,7 +301,12 @@ private class MapViewLifecycle(
         callbacks().cameraMoving()
         if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) callbacks().pickerGesture()
     }
-    private val mapLoaded = MapView.OnDidFinishLoadingMapListener { callbacks().baseLoaded() }
+    private var baseReady = false
+    private var editorRouteFramed = false
+    private val mapLoaded = MapView.OnDidFinishLoadingMapListener {
+        baseReady = true
+        if (!editorPreview || editorRouteFramed) callbacks().baseLoaded()
+    }
     private val mapFailed = MapView.OnDidFailLoadingMapListener { callbacks().baseFailed() }
     private val click = MapLibreMap.OnMapClickListener { coordinate ->
         val current = map
@@ -321,7 +328,18 @@ private class MapViewLifecycle(
                 ready.addOnMapClickListener(click)
                 ready.setStyle(style) { loaded ->
                     if (!lifecycle.released) {
-                        if (callbacks().pickerCenter == null) {
+                        if (editorPreview && journey.isNotEmpty()) {
+                            loaded.addEditorRoute(journey, markerColor)
+                            ready.uiSettings.setAllGesturesEnabled(false)
+                            view.doOnLayout {
+                                if (!lifecycle.released && it.width > 0 && it.height > 0) {
+                                    val padding = (24 * density).toInt().coerceAtMost(minOf(it.width, it.height) / 4)
+                                    zoom.framePoints(journey, padding)
+                                    editorRouteFramed = true
+                                    if (baseReady) callbacks().baseLoaded()
+                                }
+                            }
+                        } else if (callbacks().pickerCenter == null) {
                             if (journey.isNotEmpty()) {
                                 loaded.addJourneyLine(journey, markerColor)
                                 zoom.framePoints(journey)

@@ -150,18 +150,30 @@ internal fun WorkshopLookup(
     onPick: (SearchHit) -> Unit,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
-    val spacing = SoundScapeTheme.spacing
     LaunchedEffect(category, query, offline) {
         if (offline) model.catalogActions.closeLookup() else model.catalogActions.lookup(category, query)
     }
     DisposableEffect(Unit) { onDispose { model.catalogActions.closeLookup() } }
+    WorkshopLookupPanel(title, category, query, { query = it }, state.lookup, offline, dismiss,
+        isSelected = { it.id in selected },
+        retry = { model.catalogActions.lookup(category, query, retry = true) },
+        more = { model.catalogActions.lookup(category, query, more = true) }, onPick = onPick)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun WorkshopLookupPanel(
+    title: String, category: SearchCategory, query: String, change: (String) -> Unit,
+    lookup: LookupState, offline: Boolean, dismiss: () -> Unit, isSelected: (SearchHit) -> Boolean,
+    retry: () -> Unit, more: () -> Unit, onPick: (SearchHit) -> Unit,
+) {
+    val spacing = SoundScapeTheme.spacing
     ModalBottomSheet(onDismissRequest = dismiss, containerColor = SoundScapeTheme.colors.surface) {
         Column(Modifier.fillMaxWidth().heightIn(min = 300.dp, max = 520.dp).imePadding()
             .padding(horizontal = spacing.space16), verticalArrangement = Arrangement.spacedBy(spacing.space12)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
-            WorkshopField(query, { query = it }, if (category == SearchCategory.TRACK)
+            WorkshopField(query, change, if (category == SearchCategory.TRACK)
                 "Поиск по названию или исполнителю" else "Название места", MAX_LOOKUP_LENGTH, !offline)
-            val lookup = state.lookup
             LazyColumn(Modifier.weight(1f)) {
                 when {
                     offline ->
@@ -175,16 +187,16 @@ internal fun WorkshopLookup(
                     lookup.loading && lookup.items.isEmpty() -> item { Text("Загрузка…") }
                     lookup.error != null -> item {
                         Text(lookup.error.message())
-                        TextButton({ model.catalogActions.lookup(category, query, retry = true) }) { Text("Повторить") }
+                        TextButton(retry) { Text("Повторить") }
                     }
                     query.isNotBlank() && lookup.items.isEmpty() -> item { Text("Ничего не найдено") }
                 }
                 items(lookup.items, key = { it.id.toString() }) { hit ->
-                    WorkshopLookupRow(hit, hit.id in selected, offline, onPick)
+                    WorkshopLookupRow(hit, isSelected(hit), offline, onPick)
                 }
                 if (lookup.hasMore && !offline) item {
                     TextButton(
-                        { model.catalogActions.lookup(category, query, more = true) },
+                        more,
                         enabled = !lookup.loading,
                     ) {
                         Text("Показать ещё")

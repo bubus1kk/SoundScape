@@ -28,14 +28,20 @@ import com.soundscape.app.core.domain.model.GeoPoint
 import com.soundscape.app.presentation.journey.Waypoint
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.layers.LineLayer
+import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.layers.PropertyFactory.lineColor
 import org.maplibre.android.style.layers.PropertyFactory.lineDasharray
 import org.maplibre.android.style.layers.PropertyFactory.lineWidth
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.LineString
+import org.maplibre.geojson.Feature
+import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.Point
 
 private const val ROUTE_WIDTH = 3f
+private const val EDITOR_ROUTE_OUTLINE_WIDTH = 6f
+private const val EDITOR_STOP_RADIUS = 6f
 
 internal fun Style.addJourneyLine(points: List<GeoPoint>, color: Int) {
     if (points.size < 2) return
@@ -46,9 +52,9 @@ internal fun Style.addJourneyLine(points: List<GeoPoint>, color: Int) {
 }
 
 @Composable
-internal fun JourneyMap(stops: List<Waypoint>, apiKey: String, modifier: Modifier) {
+internal fun JourneyMap(stops: List<Waypoint>, apiKey: String, modifier: Modifier, editorPreview: Boolean = false) {
     val pins = stops.mapNotNull { item -> item.point?.let { MapMarker(item.stop.id, it) } }
-    key(pins, apiKey) {
+    key(pins, apiKey, editorPreview) {
         var failed by remember { mutableStateOf(false) }
         val incomplete = pins.size != stops.size || pins.isEmpty()
         if (incomplete) {
@@ -59,10 +65,26 @@ internal fun JourneyMap(stops: List<Waypoint>, apiKey: String, modifier: Modifie
             val events = NativeMapCallbacks({}, { ready = true }, { failed = true }, {}, {}, {})
             if (apiKey.isNotBlank() && !failed) MapLibreMapView(apiKey, null, events, pins, null,
                 SoundScapeTheme.colors.primary.toArgb(), zoom, Modifier.fillMaxSize(),
-                journey = pins.map { it.coordinates })
+                journey = pins.map { it.coordinates }, editorPreview = editorPreview)
             if (ready && !failed) MapAttribution() else RouteDiagram(pins.map { it.coordinates })
         }
     }
+}
+
+internal fun Style.addEditorRoute(points: List<GeoPoint>, color: Int) {
+    val coordinates = points.map { Point.fromLngLat(it.longitude, it.latitude) }
+    if (coordinates.size >= 2) {
+        addSource(GeoJsonSource("editor-route-line", LineString.fromLngLats(coordinates)))
+        addLayer(LineLayer("editor-route-outline", "editor-route-line").withProperties(
+            lineColor(android.graphics.Color.WHITE), lineWidth(EDITOR_ROUTE_OUTLINE_WIDTH)))
+        addLayer(LineLayer("editor-route-path", "editor-route-line").withProperties(
+            lineColor(color), lineWidth(ROUTE_WIDTH)))
+    }
+    addSource(GeoJsonSource("editor-route-stops", FeatureCollection.fromFeatures(
+        coordinates.map { Feature.fromGeometry(it) })))
+    addLayer(CircleLayer("editor-route-dots", "editor-route-stops").withProperties(
+        PropertyFactory.circleRadius(EDITOR_STOP_RADIUS), PropertyFactory.circleColor(color),
+        PropertyFactory.circleStrokeColor(android.graphics.Color.WHITE), PropertyFactory.circleStrokeWidth(2f)))
 }
 
 private const val MERCATOR_LIMIT = 85.05112878

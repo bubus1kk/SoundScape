@@ -17,7 +17,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -33,11 +32,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.soundscape.app.core.designsystem.ui.components.SoundScapeButton
-import com.soundscape.app.core.designsystem.ui.components.SoundScapeButtonVariant
 import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTheme
 import com.soundscape.app.core.domain.model.JourneyRouteStatus
 import com.soundscape.app.core.domain.model.TrackAvailability
-import com.soundscape.app.core.domain.model.Visibility
 import com.soundscape.app.presentation.R
 import com.soundscape.app.presentation.map.JourneyMap
 import java.util.UUID
@@ -62,6 +59,10 @@ data class JourneyActions(
 fun JourneyContent(
     form: JourneyForm, editing: Boolean, busy: Boolean, notice: String?, apiKey: String, actions: JourneyActions,
 ) {
+    if (editing) {
+        JourneyEditorContent(form, busy, notice, apiKey, actions)
+        return
+    }
     val scroll = key(editing) { rememberScrollState() }
     val colors = SoundScapeTheme.colors
     Column(Modifier.fillMaxSize().background(colors.background), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -69,31 +70,22 @@ fun JourneyContent(
             IconButton(actions.back, enabled = !busy) {
                 Icon(painterResource(R.drawable.ic_ss03_chevron_left), "Назад")
             }
-            Text(when {
-                !editing -> "Музыкальное путешествие"
-                form.revision == null -> "Новое путешествие"
-                else -> "Редактировать путешествие"
-            }, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-            if (!editing) JourneyMenu(actions, busy)
+            Text("Музыкальное путешествие", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            JourneyMenu(actions, busy)
 
         }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         notice?.let { Text(it, Modifier.padding(8.dp), color = colors.primary) }
         Column(Modifier.widthIn(max = 680.dp).weight(1f).fillMaxWidth().verticalScroll(scroll).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Overview(form, editing, busy, apiKey, actions)
-            JourneyRows(form, false, editing, busy, scroll, actions)
+            Overview(form, false, busy, apiKey, actions)
+            JourneyRows(form, false, false, busy, scroll, actions)
             Heading("Музыка путешествия", form.tracks.size)
-            if (editing) Durations(form, true)
             if (form.playlistUnavailable) Text("Плейлист недоступен. Проверьте сеть и откройте его снова.")
-            JourneyRows(form, true, editing, busy, scroll, actions)
-            if (editing) EditorOptions(form, busy, actions) else {
-                form.playlist?.let { TextButton({ actions.playlist(it) }) { Text("Открыть плейлист") } }
-                ConfirmDelete(actions, busy)
-            }
+            JourneyRows(form, true, false, busy, scroll, actions)
+            form.playlist?.let { TextButton({ actions.playlist(it) }) { Text("Открыть плейлист") } }
+            ConfirmDelete(actions, busy)
         }
-        if (editing) SoundScapeButton(if (form.revision == null) "Сохранить путешествие" else "Сохранить изменения",
-            actions.save, Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(12.dp), enabled = !busy && form.valid)
     }
 }
 
@@ -105,41 +97,6 @@ private fun JourneyMenu(actions: JourneyActions, busy: Boolean) {
         }
     }
     TextButton(actions.edit, enabled = !busy) { Text("Изменить") }
-}
-
-@Composable
-private fun EditorFields(form: JourneyForm, busy: Boolean, change: (JourneyForm) -> Unit) {
-    OutlinedTextField(form.title, { change(form.copy(title = it)) }, Modifier.fillMaxWidth(), enabled = !busy,
-        label = { Text("Название путешествия *") }, singleLine = true, isError = form.title.length > 150)
-    OutlinedTextField(form.description, { change(form.copy(description = it)) }, Modifier.fillMaxWidth(),
-        enabled = !busy, label = { Text("Описание") }, minLines = 3, isError = form.description.length > 2000,
-        supportingText = { Text("${form.description.length}/2000") })
-}
-
-@Composable
-private fun EditorOptions(form: JourneyForm, busy: Boolean, actions: JourneyActions) {
-    SoundScapeButton("Сгенерировать по маршруту", actions.generate, Modifier.fillMaxWidth(),
-        SoundScapeButtonVariant.Secondary, enabled = !busy && form.preview.canGenerate &&
-            form.stops.all { it.isPublic } && !form.playlistUnavailable)
-    if (!form.preview.canGenerate) Text("Для генерации нужны минимум два публичных места.")
-    Text("Видимость", style = MaterialTheme.typography.titleMedium)
-    Row {
-        Visibility.entries.forEach { option ->
-            TextButton({ actions.change(form.copy(visibility = option)) },
-                enabled = !busy && form.visibility != option) {
-                Text(when (option) {
-                    Visibility.PRIVATE -> "Только я"
-                    Visibility.PUBLIC -> "Публично"
-                    Visibility.UNLISTED -> "По ссылке"
-                })
-            }
-        }
-    }
-    if (form.visibility == Visibility.PUBLIC) Text("Новый плейлист тоже будет публичным.")
-    if (form.visibility == Visibility.UNLISTED) Text("Для новой подборки выберите «Только я» или «Публично».")
-    if (form.visibility != Visibility.PRIVATE && form.stops.any { !it.isPublic }) Text("Есть закрытые остановки.")
-    SoundScapeButton("Сохранить черновик на устройстве", actions.local, Modifier.fillMaxWidth(),
-        SoundScapeButtonVariant.Outlined, enabled = !busy)
 }
 
 @Composable
@@ -196,8 +153,8 @@ private fun Heading(label: String, count: Int) {
 }
 
 @Composable
-private fun Overview(form: JourneyForm, editing: Boolean, busy: Boolean, apiKey: String, actions: JourneyActions) {
-    if (editing) EditorFields(form, busy, actions.change) else {
+internal fun Overview(form: JourneyForm, editing: Boolean, busy: Boolean, apiKey: String, actions: JourneyActions) {
+    if (editing) JourneyEditorFields(form, busy, actions.change) else {
         JourneyMap(form.stops, apiKey, Modifier.fillMaxWidth().height(192.dp).clip(MaterialTheme.shapes.medium))
         Text(form.title, style = MaterialTheme.typography.headlineSmall)
         if (form.description.isNotBlank()) Text(form.description)
@@ -206,14 +163,17 @@ private fun Overview(form: JourneyForm, editing: Boolean, busy: Boolean, apiKey:
     }
     if (form.savedRoute?.status == JourneyRouteStatus.NEEDS_EDIT && !editing ||
         form.stops.any { it.point == null }) Text("Некоторые остановки недоступны. Измените маршрут.")
-    Heading(if (editing) "Маршрут" else "Остановки маршрута", form.stops.size)
+    if (editing) JourneyEditorHeading("Маршрут", journeyEditorQuantity(form.stops.size,
+        "остановка", "остановки", "остановок"))
+    else Heading("Остановки маршрута", form.stops.size)
     if (editing) {
         Text(form.stops.mapIndexed { i, stop -> "${i + 1}. ${stop.title}" }.joinToString(" → ")
             .ifEmpty { "Добавьте минимум два места" },
             Modifier.fillMaxWidth().background(SoundScapeTheme.colors.primarySoft,
                 MaterialTheme.shapes.medium).padding(14.dp))
         if (form.stops.size >= 2 && form.stops.all { it.point != null }) {
-            JourneyMap(form.stops, apiKey, Modifier.fillMaxWidth().height(152.dp).clip(MaterialTheme.shapes.medium))
+            JourneyMap(form.stops, apiKey, Modifier.fillMaxWidth().height(240.dp).clip(MaterialTheme.shapes.medium),
+                editorPreview = true)
         }
     }
 }

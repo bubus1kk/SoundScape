@@ -44,7 +44,8 @@ internal fun SearchPlaybackAction(hit: SearchHit, playback: SearchPlayback?, act
             playback == SearchPlayback.Playing -> R.drawable.ic_pause
             else -> R.drawable.ic_play
         }
-        Icon(painterResource(icon), stringResource(label), tint = com.soundscape.app.core.designsystem.ui.theme.SoundScapeTheme.colors.primary)
+        Icon(painterResource(icon), stringResource(label),
+            tint = com.soundscape.app.core.designsystem.ui.theme.SoundScapeTheme.colors.primary)
     }
     if (actions.enqueue != null) SearchQueueMenu { actions.enqueue.invoke(hit, it) }
 }
