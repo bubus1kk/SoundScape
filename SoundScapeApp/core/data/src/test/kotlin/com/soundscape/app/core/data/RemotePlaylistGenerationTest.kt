@@ -127,6 +127,7 @@ class RemotePlaylistGenerationTest {
                 Triple(403, "DENIED", DomainError.Forbidden),
                 Triple(409, "VERSION_CONFLICT", DomainError.VersionConflict),
                 Triple(422, "NO_CANDIDATES", DomainError.NoCandidates),
+                Triple(422, "NO_VERIFIED_INSTRUMENTALS", DomainError.Validation("prompt", "no_verified_instrumentals")),
                 Triple(429, "RATE_LIMIT", DomainError.RateLimited()),
                 Triple(502, "PROVIDER_ERROR", DomainError.Server),
                 Triple(502, "PROVIDER_UNAVAILABLE", DomainError.SourceUnavailable()),

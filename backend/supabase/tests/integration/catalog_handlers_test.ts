@@ -38,6 +38,7 @@ for (const keyKind of ['current', 'legacy'] as const) Deno.test(`catalog and Edg
     duration: 130, permalink: '/stab/' + prefix + '-' + index, genre: fixtureGenre,
     mood: 'Fixture mood ' + prefix, is_streamable: index !== 2, access: { stream: index !== 2 },
   }));
+  let downloads = 0;
   let loseNetwork = false;
   let malformedStream = false;
   let malformedMetadata = false;
@@ -82,6 +83,10 @@ for (const keyKind of ['current', 'legacy'] as const) Deno.test(`catalog and Edg
       }
       const track = tracks.find(track => url.pathname.startsWith('/v1/tracks/' + track.id));
       if (!track || track === tracks[3]) return Promise.resolve(new Response(null, { status: 404 }));
+      if (url.pathname.endsWith('/download')) {
+        downloads++;
+        return new Response(null, {status:302, headers:{location:providerUrl + '-file'}});
+      }
       if (url.pathname.endsWith('/stream')) {
         peakProbes = Math.max(peakProbes, ++activeProbes);
         try {
@@ -93,7 +98,7 @@ for (const keyKind of ['current', 'legacy'] as const) Deno.test(`catalog and Edg
       }
       return Response.json({ data: malformedMetadata ? null : track });
     }
-    if (url.href === providerUrl) {
+    if (url.href === providerUrl || url.href === providerUrl + '-file') {
       const bytes = malformedStream ? 'invalid data' : 'ID3\0\0\0\0\0\0\0\0\0';
       return new Response(bytes, { status: 206, headers: mediaHeaders });
     }
@@ -200,6 +205,30 @@ for (const keyKind of ['current', 'legacy'] as const) Deno.test(`catalog and Edg
     assert.equal(source.availability, 'IN_APP');
     assert.equal(source.cacheAllowed, false);
     assert.equal(source.downloadAllowed, false);
+    const review = async (can_cache: boolean, can_download: boolean) => {
+      const updated = await adminRest('track_sources?track_id=eq.' + first.items[0].id, {
+        method:'PATCH', body:JSON.stringify({can_cache,can_download}),
+      });
+      assert.equal(updated.status,204);
+    };
+    const downloadRequest = {trackId:first.items[0].id, download:true};
+    await review(true,true);
+    const refused = await invoke(resolveTrack,downloadRequest);
+    assert.equal(refused.cacheAllowed,true);
+    assert.equal(refused.downloadAllowed,false);
+    assert.equal(downloads,0);
+    Object.assign(tracks[0],{is_downloadable:true,is_download_gated:false,access:{stream:true,download:true}});
+    await review(false,true);
+    const playback = await invoke(resolveTrack,{trackId:first.items[0].id});
+    assert.equal(playback.cacheAllowed,false);
+    assert.equal(playback.downloadAllowed,true);
+    assert.equal(playback.downloadUrl,undefined);
+    assert.equal(downloads,0);
+    const permitted = await invoke(resolveTrack,downloadRequest);
+    assert.equal(permitted.downloadUrl,providerUrl+'-file');
+    assert.equal(permitted.downloadAllowed,true);
+    assert.equal(downloads,1);
+    await review(false,false);
     assert.equal((await invoke(resolveTrack, { trackId: third.items[0].id })).availability, 'EXTERNAL_ONLY');
     await invoke(resolveTrack, { trackId: crypto.randomUUID() }, 404);
     loseNetwork = true;
@@ -236,7 +265,7 @@ for (const keyKind of ['current', 'legacy'] as const) Deno.test(`catalog and Edg
     emptyProviderSearch=true;
     const refreshed=await invoke(searchTracks,{query:title+' Alpha',onlyInApp:true});
     assert.deepEqual(refreshed.items.map((item:{id:string})=>item.id),[first.items[0].id]);
-    assert.ok(Date.parse((await readVerdict()).verified_at)>Date.parse(staleAt));
+    assert.equal(Date.parse((await readVerdict()).verified_at),Date.parse(staleAt));
     emptyProviderSearch=false;
 
     const strictQuery={query:title,onlyInApp:true,limit:1};
@@ -246,7 +275,8 @@ for (const keyKind of ['current', 'legacy'] as const) Deno.test(`catalog and Edg
     await markStale();
     loseMetadata=true;
     const short=await invoke(searchTracks,strictQuery);
-    assert.deepEqual(short.items,[]);
+    assert.equal(short.items[0].id,first.items[0].id);
+    await invoke(resolveTrack,{trackId:first.items[0].id},503);
     assert.equal(short.hasMore,true);
     const next=await invoke(search,{...strictQuery,categories:['TRACK'],offset:1});
     assert.equal(next.items[0].id,second.items[0].id);
@@ -255,14 +285,17 @@ for (const keyKind of ['current', 'legacy'] as const) Deno.test(`catalog and Edg
     loseMetadata=false;
     rateLimited=true;
     const previous=await readVerdict();
-    assert.deepEqual((await invoke(searchTracks,strictQuery)).items,[]);
+    assert.equal((await invoke(searchTracks,strictQuery)).items[0].id,first.items[0].id);
     assert.deepEqual(await readVerdict(),previous);
     rateLimited=false;
     const probesBefore=metadataRequests;
     const candidates=await Promise.all([
       invoke(searchTracks,strictQuery),invoke(search,{...strictQuery,categories:['TRACK']}),
     ]);
-    assert.equal(metadataRequests-probesBefore,1,'the DB lease deduplicates the probe');
+    assert.equal(metadataRequests-probesBefore,0,'search does not revalidate by age');
+    await invoke(resolveTrack,{trackId:first.items[0].id});
+    assert.equal(metadataRequests-probesBefore,1,'Play still resolves the stream');
+    assert.ok(Date.parse((await readVerdict()).verified_at)>Date.parse(staleAt));
     assert.ok(candidates.some(page=>page.items[0]?.id===first.items[0].id));
     assert.equal((await invoke(searchTracks,strictQuery)).items[0].id,first.items[0].id);
     assert.equal((await invoke(searchTracks,{...strictQuery,offset:1})).items[0].id,second.items[0].id);
@@ -276,7 +309,8 @@ for (const keyKind of ['current', 'legacy'] as const) Deno.test(`catalog and Edg
     assert.equal(generated.title,'Ночные огни');
     assert.equal(generated.items[0].reason,'Совпал жанр «'+fixtureGenre+'» по данным каталога.');
     assert.equal((modelInput?.intent as {kind:string}).kind,'ATMOSPHERE');
-    assert.equal(generated.items.length, 1);
+    assert.equal(generated.items.length, 2);
+    assert.deepEqual(generated.warnings, []);
     assert.equal(generated.items[0].availability, 'IN_APP');
     assert.deepEqual(new Set(generationTitles), new Set([first.items[0].title, second.items[0].title]));
 
@@ -420,6 +454,7 @@ for (const keyKind of ['current', 'legacy'] as const) Deno.test(`catalog and Edg
     await markStale();
     tracks[0].is_streamable=false;
     tracks[0].access.stream=false;
+    assert.equal((await invoke(resolveTrack,{trackId:first.items[0].id})).availability,'EXTERNAL_ONLY');
     assert.deepEqual((await invoke(searchTracks,strictQuery)).items,[]);
     assert.equal((await readVerdict()).can_stream,false);
     assert.equal((await invoke(searchTracks,{...strictQuery,offset:1})).items[0].id,second.items[0].id);
@@ -432,6 +467,11 @@ for (const keyKind of ['current', 'legacy'] as const) Deno.test(`catalog and Edg
     const nextCategory=await invoke(search,{...strictQuery,offset:2});
     assert.equal(nextCategory.items[0].category,'PLACE');
     assert.equal(nextCategory.items[0].id,publicPlace);
+    tracks[1].id='Removed'+prefix;
+    const removed=await edgeRequest(resolveTrack,{trackId:second.items[0].id});
+    assert.ok(removed.status>=400);
+    await removed.body?.cancel();
+    assert.deepEqual((await invoke(searchTracks,{...strictQuery,offset:1})).items,[]);
   } finally {
     globalThis.fetch = realFetch;
   }

@@ -6,7 +6,6 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.soundscape.app.core.data.NetworkErrorMapper
 import com.soundscape.app.core.data.RemoteCall
 import com.soundscape.app.core.data.RemoteAccountRepository
-import com.soundscape.app.core.data.RemoteMediaWriter
 import com.soundscape.app.core.data.RemoteMusicDiary
 import com.soundscape.app.core.data.RemoteMusicJourneys
 import com.soundscape.app.core.data.RemoteMusicPins
@@ -26,31 +25,32 @@ import com.soundscape.app.core.domain.model.AccountDeletionStatus
 import com.soundscape.app.core.domain.model.DiaryDraftInput
 import com.soundscape.app.core.domain.model.DiaryDraftPhoto
 import com.soundscape.app.core.domain.model.DiaryDraftScope
+import com.soundscape.app.core.domain.model.DiaryEntry
 import com.soundscape.app.core.domain.model.DiaryInput
+import com.soundscape.app.core.domain.model.DiaryQuery
 import com.soundscape.app.core.domain.model.DomainError
 import com.soundscape.app.core.domain.model.DomainResult
 import com.soundscape.app.core.domain.model.GeoPoint
 import com.soundscape.app.core.domain.model.JourneyInput
 import com.soundscape.app.core.domain.model.JourneyStop
 import com.soundscape.app.core.domain.model.JourneyStopKind
+import com.soundscape.app.core.domain.model.ListeningEvent
 import com.soundscape.app.core.domain.model.LocalAccountScope
-import com.soundscape.app.core.domain.model.LocalContentInput
 import com.soundscape.app.core.domain.model.PlaylistInput
 import com.soundscape.app.core.domain.model.MusicPinInput
 import com.soundscape.app.core.domain.model.MutationIdentity
-import com.soundscape.app.core.domain.model.OfflineEdit
+import com.soundscape.app.core.data.RemotePlaylistLibrary
+import com.soundscape.app.core.network.PlaylistLibraryApi
+import com.soundscape.app.core.network.PlaylistGenerationApi
 import com.soundscape.app.core.domain.model.PageRequest
 import com.soundscape.app.core.domain.model.ShareKind
 import com.soundscape.app.core.domain.model.SocialKind
 import com.soundscape.app.core.domain.model.SocialTarget
-import com.soundscape.app.core.domain.model.SyncOperation
-import com.soundscape.app.core.domain.model.SyncOperationState
 import com.soundscape.app.core.domain.model.Visibility
 import com.soundscape.app.core.network.ApiCredentialsInterceptor
 import com.soundscape.app.core.network.ConnectivityChecker
 import com.soundscape.app.core.network.DiaryApi
 import com.soundscape.app.core.network.JourneyApi
-import com.soundscape.app.core.network.MediaWriteApi
 import com.soundscape.app.core.network.NetworkConfig
 import com.soundscape.app.core.network.PinApi
 import com.soundscape.app.core.network.PlaylistsApi
@@ -60,31 +60,24 @@ import com.soundscape.app.core.network.SocialApi
 import dagger.Lazy
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.io.InterruptedIOException
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.util.UUID
-import java.util.Base64
-import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.ResponseBody.Companion.toResponseBody
-import okio.Buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -97,8 +90,39 @@ import retrofit2.converter.kotlinx.serialization.asConverterFactory
 private const val LOCAL_HOST = "10.0.2.2"
 private const val LOCAL_PORT = 56421
 
-/** Opt-in test against the isolated AVD gateway and its independent Supabase accounts. */
 class LocalOfflineDeliveryTest {
+    @Test
+    fun recentRecordingsAreDistinctReactiveAndScopedToTheCurrentPartition() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val database = Room.inMemoryDatabaseBuilder(context, SoundScapeDatabase::class.java).build()
+        try {
+            val repository = RoomListeningHistory(database.listeningHistoryDao())
+            val account = LocalAccountScope.Account(UUID.randomUUID())
+            val first = UUID.randomUUID()
+            val second = UUID.randomUUID()
+            val guest = UUID.randomUUID()
+            suspend fun record(scope: LocalAccountScope, track: UUID, time: Long) {
+                repository.record(scope, ListeningEvent(UUID.randomUUID(), track, Instant.ofEpochMilli(time)))
+            }
+            record(account, first, 1)
+            record(account, second, 2)
+            record(LocalAccountScope.Guest, guest, 4)
+            val initial = CompletableDeferred<DomainResult<List<UUID>>>()
+            val observed = async {
+                withTimeout(5_000) {
+                    repository.recentTracks(account, 2)
+                        .onEach { initial.complete(it) }.drop(1).first()
+                }
+            }
+            assertEquals(DomainResult.Success(listOf(second, first)), withTimeout(5_000) { initial.await() })
+            record(account, first, 3)
+            assertEquals(DomainResult.Success(listOf(first, second)), observed.await())
+            assertEquals(DomainResult.Success(listOf(guest)), repository.recentTracks(LocalAccountScope.Guest, 2).first())
+        } finally {
+            database.close()
+        }
+    }
+
     private val arguments = InstrumentationRegistry.getArguments()
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val name = "real-offline-${UUID.randomUUID()}.db"
@@ -111,166 +135,76 @@ class LocalOfflineDeliveryTest {
         context.deleteDatabase(name)
     }
 
-    @Test fun preparedReplaySurvivesRoomReopenAndAccountSwitchOnRealBackend() = runBlocking {
+    @Test fun diaryListUsesAuthorizedRowsAndRetainsOnlyTheCurrentAccountsOfflinePage() = runBlocking {
         val fixture = fixture()
-        val a = fixture.signIn("a")
-        val room = open()
-        val draftId = UUID.randomUUID()
-        val payload = LocalContentInput.Playlist(PlaylistInput("Offline replay $draftId", Visibility.PRIVATE,
-            listOf(UUID.fromString(configuration.getValue("track")))))
-        val draft = RoomContentDrafts(room, clock).save(LocalAccountScope.Account(a), draftId, payload, null, null).value()
-        val outbox = RoomSyncOutbox(room, clock)
-        val operation = fixture.engine(room, outbox).submit(draft).value()
-        fixture.drop("save_playlist")
-        assertNotNull(fixture.engine(room, outbox).drain(a).value())
-        assertTrue(outbox.observe(a).first().single().state is SyncOperationState.Retryable)
-        val prepared = room.syncOperationDao().get(a.toString(), operation.identity.idempotencyKey.toString())?.preparedPayload
-        assertNotNull(prepared)
-        assertEquals(1L, fixture.playlist.get(draftId).value().revision)
-
-        fixture.session.signOut()
-        val b = fixture.signIn("b")
-        assertTrue(a != b)
-        assertEquals(null, fixture.engine(room, outbox).drain(a).value())
-        assertTrue(fixture.playlist.get(draftId) is DomainResult.Failure)
-        assertTrue(outbox.observe(b).first().isEmpty())
-        assertTrue(RoomContentDrafts(room, clock).observe(LocalAccountScope.Account(b)).first().isEmpty())
-
-        fixture.session.signOut()
-        assertEquals(a, fixture.signIn("a"))
-        room.close()
-        val restored = open()
-        clock.advance()
-        val resumed = RoomSyncOutbox(restored, clock)
-        assertEquals(null, fixture.engine(restored, resumed).drain(a).value())
-        assertEquals(1L, fixture.playlist.get(draftId).value().revision)
-        val finished = restored.syncOperationDao().get(a.toString(), operation.identity.idempotencyKey.toString())
-        assertEquals(COMPLETED, finished?.status)
-        assertEquals(prepared, finished?.preparedPayload)
-    }
-
-    @Test fun delayedCommittedResponseCannotCrossAccountSwitchOrLoseThePreparedBody() = runBlocking {
-        val fixture = fixture()
-        val a = fixture.signIn("a")
-        val room = open()
-        val drafts = RoomContentDrafts(room, clock)
-        val outbox = RoomSyncOutbox(room, clock)
+        val account = fixture.signIn("a")
+        val diary = fixture.diaryWithCache(fixture.metadata(open()))
         val id = UUID.randomUUID()
-        val input = LocalContentInput.Playlist(PlaylistInput("Race $id", Visibility.PRIVATE,
-            listOf(UUID.fromString(configuration.getValue("track")))))
-        val draft = drafts.save(LocalAccountScope.Account(a), id, input, null, null).value()
-        val engine = fixture.engine(room, outbox)
-        val operation = engine.submit(draft).value()
-        val key = operation.identity.idempotencyKey.toString()
-        val gate = fixture.delayPlaylistReply()
-        val running = async { engine.drain(a) }
-        val b = try {
-            assertTrue(withContext(Dispatchers.IO) { gate.committed.await(15, TimeUnit.SECONDS) })
-            assertTrue(outbox.observe(a).first().single().state is SyncOperationState.Running)
+        val location = "SS16 fixture $id"
+        val date = LocalDate.of(2026, 10, 14)
+        val query = DiaryQuery(from = date, until = date, locationQuery = location)
+        val track = UUID.fromString(configuration.getValue("track"))
+        val point = GeoPoint.create(48.85, 2.35).value()
+        val saved = diary.create(id, DiaryInput("SS16 fixture", date, listOf(track),
+            locationName = location, coordinates = point)).value()
+        try {
+            fun assertOwn(rows: List<DiaryEntry>) {
+                val row = rows.single()
+                assertEquals(id, row.id)
+                assertEquals(account, row.ownerId)
+                assertEquals(point, row.coordinates)
+                assertEquals(Visibility.PRIVATE, row.visibility)
+                assertTrue(row.photos.isEmpty())
+            }
+            assertOwn(diary.list(query).value().items)
+            assertTrue(diary.list(query.copy(mapOnly = true)).value().items.any { it.id == id })
+            assertTrue(diary.list(query.copy(from = date.plusDays(1), until = null)).value().items.isEmpty())
+            fixture.offline = true
+            assertOwn(diary.list(query).value().items)
+            fixture.offline = false
             fixture.session.signOut()
-            val other = fixture.signIn("b")
-            assertTrue(outbox.observe(other).first().isEmpty())
-            assertTrue(drafts.observe(LocalAccountScope.Account(other)).first().isEmpty())
-            assertTrue(fixture.playlist.get(id) is DomainResult.Failure)
-            assertEquals(null, engine.drain(other).value())
-            running.cancel()
-            other
+            fixture.signIn("b")
+            assertTrue(diary.list(query).value().items.isEmpty())
+            fixture.offline = true
+            assertTrue(diary.list(query).value().items.isEmpty())
         } finally {
-            gate.release.countDown()
+            fixture.offline = false
+            fixture.session.signOut()
+            fixture.signIn("a")
+            diary.delete(MutationIdentity(account, id, UUID.randomUUID(), saved.revision)).value()
         }
-        running.join()
-        assertEquals(b, fixture.session.accountId.value)
-        val pending = checkNotNull(room.syncOperationDao().get(a.toString(), key))
-        assertEquals(PENDING, pending.status)
-        val frozen = checkNotNull(pending.preparedPayload)
-        assertEquals(listOf(a), fixture.playlistRequests.map { it.first })
-        fixture.session.signOut()
-        assertEquals(a, fixture.signIn("a"))
-        assertEquals(null, engine.drain(a).value())
-        val completed = checkNotNull(room.syncOperationDao().get(a.toString(), key))
-        assertEquals(COMPLETED, completed.status)
-        assertEquals(frozen, completed.preparedPayload)
-        assertEquals(listOf(a to frozen, a to frozen), fixture.playlistRequests.toList())
-        assertEquals(1L, fixture.playlist.get(id).value().revision)
     }
 
-    @Test fun privateDiaryPhotoIsPreparedBeforeParentRequestAndReplayedWithoutDuplication() = runBlocking {
+    @Test fun diaryEntryScopesOfflineDetailAndDeliversOnlyMatchingRevision() = runBlocking {
         val fixture = fixture()
-        val a = fixture.signIn("a")
+        val account = fixture.signIn("a")
         val room = open()
-        val draftId = UUID.randomUUID()
-        val files = DiaryDraftPhotoStore(context, room.diaryDraftDao())
-        val bytes = ByteArrayOutputStream().use { output ->
-            val bitmap = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888)
-            try { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) } finally { bitmap.recycle() }
-            output.toByteArray()
-        }
-        val photo = files.importSource("image/png") { bytes.inputStream() }
-        val scope = DiaryDraftScope.Account(a)
-        val repository = RoomDiaryDraftRepository(room.diaryDraftDao(), files, clock)
-        val draft = repository.save(scope, draftId, DiaryDraftInput("Diary attachment",
-            LocalDate.of(2026, 11, 29), "Fixture city",
-            trackIds = listOf(UUID.fromString(configuration.getValue("track"))),
-            photos = listOf(DiaryDraftPhoto(photo))), null).value()
-        val outbox = RoomSyncOutbox(room, clock)
-        val engine = fixture.engine(room, outbox, files)
-        val operation = engine.submitDiary(draft).value()
-
-        fixture.drop("save_travel_event")
-        assertNotNull(engine.drain(a).value())
-        val key = operation.identity.idempotencyKey.toString()
-        val staged = checkNotNull(room.syncOperationDao().get(a.toString(), key))
-        assertTrue(checkNotNull(staged.preparedPayload).contains("users/$a/$photo.png"))
-        assertTrue(checkNotNull(staged.uploadedMedia).contains(photo.toString()))
-        assertEquals(1, fixture.diary.get(draftId).value().photos.size)
-        clock.advance()
-        assertEquals(null, engine.drain(a).value())
-        val synced = fixture.diary.get(draftId).value()
-        assertEquals(1L, synced.revision)
-        assertEquals(listOf("users/$a/$photo.png"), synced.photos.map { it.value })
-        val replacement = files.importSource("image/png") { bytes.inputStream() }
-        val prior = checkNotNull(repository.get(scope, draftId).value())
-        val updated = repository.save(scope, draftId, prior.input.copy(
-            photos = listOf(DiaryDraftPhoto(replacement)),
-        ), prior.revision).value()
-        engine.submitDiary(updated).value()
-
-        fixture.blockUpload("$replacement.png")
-        assertNotNull(engine.drain(a).value())
-        assertTrue(outbox.observe(a).first().single().state is SyncOperationState.Retryable)
-        assertEquals(1L, fixture.diary.get(draftId).value().revision)
-        assertEquals(synced.photos, fixture.diary.get(draftId).value().photos)
-
-        fixture.blockUpload(null)
-        clock.advance()
-        assertEquals(null, engine.drain(a).value())
-        val finalized = fixture.diary.get(draftId).value()
-        assertEquals(2L, finalized.revision)
-        assertEquals(listOf("users/$a/$replacement.png"), finalized.photos.map { it.value })
-        if (arguments.getString("offlineEdge") == "true") {
-            assertCleanup(fixture, engine, a, photo, replacement)
-        }
-        val unqueued = checkNotNull(repository.get(scope, draftId).value())
-        repository.delete(scope, draftId, unqueued.revision).value()
-    }
-
-    private suspend fun assertCleanup(
-        fixture: Fixture, engine: OfflineSyncEngine, owner: UUID, detached: UUID, current: UUID,
-    ) {
-        assertTrue(fixture.imageAvailable(owner, detached))
-        assertTrue(fixture.imageAvailable(owner, current))
+        val diary = fixture.diaryWithCache(fixture.metadata(room))
+        val id = UUID.randomUUID()
+        val input = DiaryInput("SS17 fixture", LocalDate.of(2026, 9, 22),
+            listOf(UUID.fromString(configuration.getValue("track"))), locationName = "Fixture City")
+        val saved = diary.create(id, input).value()
+        assertEquals(saved, diary.get(id).value())
+        fixture.offline = true
+        assertEquals(saved, diary.get(id).value())
+        fixture.offline = false
         fixture.session.signOut()
-        val other = fixture.signIn("b")
-        assertTrue(!fixture.imageAvailable(owner, detached))
-        assertTrue(!fixture.imageAvailable(owner, current))
-        assertEquals(0, engine.cleanupAttachments(other).value())
+        fixture.signIn("b")
+        fixture.offline = true
+        assertTrue(diary.get(id) is DomainResult.Failure)
+        fixture.offline = false
+        val denied = diary.get(id) as DomainResult.Failure
+        assertTrue(denied.error == DomainError.NotFound || denied.error == DomainError.Forbidden)
         fixture.session.signOut()
-        assertEquals(owner, fixture.signIn("a"))
-        assertEquals(1, engine.cleanupAttachments(owner).value())
-        assertTrue(!fixture.imageAvailable(owner, detached))
-        assertTrue(fixture.imageAvailable(owner, current))
-        assertEquals(0, engine.cleanupAttachments(owner).value())
-        assertTrue(fixture.imageAvailable(owner, current))
+        fixture.signIn("a")
+        fun deletion(revision: Long) = MutationIdentity(account, id, UUID.randomUUID(), revision)
+        val edited = diary.update(id, saved.revision, input.copy(title = "SS17 updated")).value()
+        assertTrue(diary.delete(deletion(saved.revision)) is DomainResult.Failure)
+        assertEquals(edited, diary.get(id).value())
+        diary.delete(deletion(edited.revision)).value()
+        assertTrue(diary.get(id) is DomainResult.Failure)
+        fixture.offline = true
+        assertTrue(diary.get(id) is DomainResult.Failure)
     }
 
     @Test fun serverDenialEvictsPreviouslyPublicContentAndSavedPlaylistLink() = runBlocking {
@@ -282,21 +216,15 @@ class LocalOfflineDeliveryTest {
         val social = fixture.social(metadata)
         val page = PageRequest(limit = 50)
         val link = items.first()
-        val writerRoom = Room.inMemoryDatabaseBuilder(context, SoundScapeDatabase::class.java).build()
-        try {
-            val writer = fixture.mutations(fixture.metadata(writerRoom))
-            items.forEach { item -> writer.sendFixture(a, item.id, item.publicEdit, null) }
-            fixture.session.signOut()
-            fixture.signIn("b")
-            items.forEach { assertTrue(fixture.read(it, metadata) is DomainResult.Success) }
-            social.set(SocialTarget(SocialKind.SAVED_PLAYLIST, link.id), true).value()
-            assertEquals(1, social.savedPlaylists(page).value().items.size)
-            fixture.session.signOut()
-            fixture.signIn("a")
-            items.forEach { item -> writer.sendFixture(a, item.id, item.revokeEdit, 1) }
-        } finally {
-            writerRoom.close()
-        }
+        items.forEach { item -> fixture.sendFixture(a, item, null) }
+        fixture.session.signOut()
+        fixture.signIn("b")
+        items.forEach { assertTrue(fixture.read(it, metadata) is DomainResult.Success) }
+        social.set(SocialTarget(SocialKind.SAVED_PLAYLIST, link.id), true).value()
+        assertEquals(1, social.savedPlaylists(page).value().items.size)
+        fixture.session.signOut()
+        fixture.signIn("a")
+        items.forEach { item -> fixture.sendFixture(a, item, 1) }
         fixture.session.signOut()
         fixture.signIn("b")
         fixture.offline = true
@@ -326,9 +254,7 @@ class LocalOfflineDeliveryTest {
         val diaryId = UUID.randomUUID()
         val input = DiaryDraftInput("Local retained diary", LocalDate.of(2026, 11, 29), "Fixture city",
             trackIds = listOf(track), photos = listOf(DiaryDraftPhoto(photo)))
-        val aDraft = drafts.save(DiaryDraftScope.Account(a), diaryId, input, null).value()
-        val outbox = RoomSyncOutbox(room, clock)
-        fixture.engine(room, outbox, files).submitDiary(aDraft).value()
+        drafts.save(DiaryDraftScope.Account(a), diaryId, input, null).value()
         seedAccountPartition(room, a, track)
         fixture.session.signOut()
         val b = fixture.signIn("b")
@@ -336,7 +262,6 @@ class LocalOfflineDeliveryTest {
         assertTrue(drafts.get(DiaryDraftScope.Account(b), diaryId).value() == null)
         fixture.session.signOut()
         assertEquals(a, fixture.signIn("delete"))
-        assertTrue(outbox.observe(a).first().isNotEmpty())
         assertTrue(files.directory.listFiles().orEmpty().any { it.name.contains(photo.toString()) })
 
         val retired = mutableListOf<UUID>()
@@ -345,7 +270,6 @@ class LocalOfflineDeliveryTest {
         assertEquals(AccountDeletionStatus.PENDING, account.deleteAccount().value())
         assertEquals(null, fixture.session.accountId.value)
         assertTrue(retired.isEmpty())
-        assertTrue(outbox.observe(a).first().isNotEmpty())
         assertNotNull(drafts.get(DiaryDraftScope.Account(a), diaryId).value())
         fixture.pendingDeletion = false
         assertEquals(a, fixture.signIn("delete"))
@@ -353,7 +277,6 @@ class LocalOfflineDeliveryTest {
         assertEquals(listOf(a), retired)
         assertEquals(null, fixture.session.accountId.value)
         assertEquals(null, drafts.get(DiaryDraftScope.Account(a), diaryId).value())
-        assertTrue(outbox.observe(a).first().isEmpty())
         assertTrue(files.directory.listFiles().orEmpty().none { it.name.contains(photo.toString()) })
         assertEquals(null, room.listeningHistoryDao().enabled(a.toString()).first())
         assertTrue(room.listeningHistoryDao().list(a.toString(), 10, 0).isEmpty())
@@ -386,16 +309,11 @@ class LocalOfflineDeliveryTest {
             .map { JourneyStop(UUID.fromString(it), JourneyStopKind.PLACE) }
         val journey = JourneyInput("Revocation journey", Visibility.PUBLIC, stops)
         return listOf(
-            RevokedContent(OfflineEdit.Playlist(playlist), OfflineEdit.Playlist(playlist.copy(visibility = Visibility.PRIVATE))),
-            RevokedContent(OfflineEdit.Pin(pin), OfflineEdit.Pin(pin.copy(visibility = Visibility.PRIVATE))),
-            RevokedContent(OfflineEdit.Diary(diary), OfflineEdit.Diary(diary.copy(visibility = Visibility.PRIVATE))),
-            RevokedContent(OfflineEdit.Journey(journey), OfflineEdit.Delete(ShareKind.JOURNEY)),
+            RevokedContent(ShareKind.PLAYLIST, playlist, playlist.copy(visibility = Visibility.PRIVATE)),
+            RevokedContent(ShareKind.MUSIC_PIN, pin, pin.copy(visibility = Visibility.PRIVATE)),
+            RevokedContent(ShareKind.TRAVEL_EVENT, diary, diary.copy(visibility = Visibility.PRIVATE)),
+            RevokedContent(ShareKind.JOURNEY, journey, null),
         )
-    }
-
-    private suspend fun PreparedContentMutations.sendFixture(owner: UUID, id: UUID, edit: OfflineEdit, rev: Long?) {
-        val operation = SyncOperation(MutationIdentity(owner, id, UUID.randomUUID(), rev), edit)
-        send(operation, prepare(operation).value()).value()
     }
 
     private fun fixture(): Fixture {
@@ -413,12 +331,7 @@ class LocalOfflineDeliveryTest {
     private inner class Fixture(key: String) {
         private val config = NetworkConfig("https://$LOCAL_HOST:$LOCAL_PORT/", key)
         private val json = Json { ignoreUnknownKeys = true }
-        private val remaining = AtomicInteger()
-        @Volatile private var target: String? = null
-        @Volatile private var blockedUpload: String? = null
-        @Volatile private var delayedReply: ReplyGate? = null
         @Volatile var pendingDeletion = false
-        val playlistRequests = CopyOnWriteArrayList<Pair<UUID, String>>()
         private val client = OkHttpClient.Builder().retryOnConnectionFailure(false)
             .followRedirects(false).followSslRedirects(false)
             .addInterceptor(ApiCredentialsInterceptor(config) { error("Expected an explicit credential") })
@@ -431,20 +344,10 @@ class LocalOfflineDeliveryTest {
                         .code(202).message("Accepted")
                         .body("""{"status":"PENDING"}""".toResponseBody("application/json".toMediaType())).build()
                 }
-                if (original.method == "POST" && targetName == blockedUpload) {
-                    throw InterruptedIOException("Controlled upload failure before sending")
-                }
-                val request = original.newBuilder().url(original.url.newBuilder().scheme("http").build()).build()
-                if (targetName == "save_playlist") recordPlaylistRequest(original)
-                val response = chain.proceed(request)
-                if (targetName == "save_playlist" && response.isSuccessful) holdPlaylistReply()
-                if (response.isSuccessful && targetName == target &&
-                    remaining.getAndUpdate { (it - 1).coerceAtLeast(0) } > 0
-                ) {
-                    response.close()
-                    throw InterruptedIOException("Controlled response loss after the server committed")
-                }
-                response
+                val destination = original.url.newBuilder().scheme("http")
+                if (arguments.getString("offlineLocalReverse") == "true") destination.host("127.0.0.1")
+                val request = original.newBuilder().url(destination.build()).build()
+                chain.proceed(request)
             }.build()
         private val retrofit = Retrofit.Builder().baseUrl(config.url).client(client)
             .addConverterFactory(json.asConverterFactory("application/json".toMediaType())).build()
@@ -461,52 +364,23 @@ class LocalOfflineDeliveryTest {
             remote, state, authorization)
         val playlist = RemotePlaylistReader(Lazy { retrofit.create(PlaylistsApi::class.java) }, remote, session)
         val diary = RemoteMusicDiary(Lazy { retrofit.create(DiaryApi::class.java) }, session, remote)
-        private val writer = RemoteMediaWriter(Lazy { retrofit.create(MediaWriteApi::class.java) },
-            remote, authorization, state) { null }
-
+        val pins = RemoteMusicPins(Lazy { retrofit.create(PinApi::class.java) }, session, remote)
         suspend fun signIn(actor: String): UUID = session.signIn(
             configuration.getValue("email_$actor"),
             configuration.getValue("password_$actor"),
         ).value().id
 
-        fun drop(rpc: String) { target = rpc; remaining.set(2) }
-        fun blockUpload(filename: String?) { blockedUpload = filename }
-        fun delayPlaylistReply() = ReplyGate().also { delayedReply = it }
-
-        private fun recordPlaylistRequest(request: okhttp3.Request) {
-            val token = checkNotNull(request.header("Authorization")).substringAfter("Bearer ")
-            val claims = Json.parseToJsonElement(Base64.getUrlDecoder().decode(token.split('.')[1]).decodeToString())
-            val owner = UUID.fromString(claims.jsonObject.getValue("sub").jsonPrimitive.content)
-            val body = Buffer().also { checkNotNull(request.body).writeTo(it) }.readUtf8()
-            playlistRequests += owner to body
-        }
-
-        private fun holdPlaylistReply() {
-            val gate = delayedReply ?: return
-            delayedReply = null
-            gate.committed.countDown()
-            check(gate.release.await(25, TimeUnit.SECONDS))
-        }
-
-        suspend fun imageAvailable(owner: UUID, photo: UUID): Boolean {
-            val result = state.withSession { current ->
-                authorization.request(current, retryAuth = false) { credential ->
-                    val api = retrofit.create(MediaWriteApi::class.java)
-                    remote.execute({ api.readOwned(owner.toString(), "$photo.png", credential) }) { it.close() }
-                }
-            }
-            return result is DomainResult.Success
-        }
+        fun diaryWithCache(metadata: OfflineMetadata) =
+            RemoteMusicDiary(Lazy { retrofit.create(DiaryApi::class.java) }, session, remote, metadata)
 
         fun metadata(room: SoundScapeDatabase) = OfflineMetadata(room, session, json, clock)
-        fun mutations(metadata: OfflineMetadata) = PreparedContentMutations(retrofit, session, remote, json, metadata)
         fun social(metadata: OfflineMetadata) = RemoteSocial(Lazy { retrofit.create(SocialApi::class.java) },
             session, remote, metadata)
         fun account(room: SoundScapeDatabase, files: DiaryDraftPhotoStore, playback: DeletedAccountPlayback) =
             RemoteAccountRepository(authApi, remote, session, json, authorization,
                 OfflineAccountData(room, metadata(room), files, playback))
 
-        suspend fun read(item: RevokedContent, metadata: OfflineMetadata): DomainResult<*> = when (item.publicEdit.kind()) {
+        suspend fun read(item: RevokedContent, metadata: OfflineMetadata): DomainResult<*> = when (item.kind) {
             ShareKind.PLAYLIST -> RemotePlaylistReader(Lazy { retrofit.create(PlaylistsApi::class.java) },
                 remote, session, metadata).get(item.id)
             ShareKind.MUSIC_PIN -> RemoteMusicPins(Lazy { retrofit.create(PinApi::class.java) },
@@ -518,14 +392,19 @@ class LocalOfflineDeliveryTest {
             ShareKind.PROFILE -> error("No profile fixture")
         }
 
-        fun engine(
-            room: SoundScapeDatabase,
-            outbox: RoomSyncOutbox,
-            files: DiaryDraftPhotoStore = DiaryDraftPhotoStore(context, room.diaryDraftDao()),
-        ): OfflineSyncEngine {
-            val metadata = OfflineMetadata(room, session, json, clock)
-            return OfflineSyncEngine(session, outbox, PreparedContentMutations(retrofit, session, remote, json, metadata),
-                QueuedContentPhotos(files, writer, outbox))
+        suspend fun sendFixture(owner: UUID, item: RevokedContent, revision: Long?) {
+            val identity = MutationIdentity(owner, item.id, UUID.randomUUID(), revision)
+            when (val input = if (revision == null) item.publicEdit else item.revokeEdit) {
+                is PlaylistInput -> RemotePlaylistLibrary(Lazy { retrofit.create(PlaylistLibraryApi::class.java) },
+                    Lazy { retrofit.create(PlaylistGenerationApi::class.java) }, playlist, remote, session)
+                    .save(identity, input).value()
+                is MusicPinInput -> pins.save(identity, input).value()
+                is DiaryInput -> diary.save(identity, input).value()
+                else -> {
+                    val journeys = RemoteMusicJourneys(Lazy { retrofit.create(JourneyApi::class.java) }, session, remote)
+                    if (input is JourneyInput) journeys.save(identity, input).value() else journeys.delete(identity).value()
+                }
+            }
         }
     }
 
@@ -534,13 +413,8 @@ class LocalOfflineDeliveryTest {
         is DomainResult.Failure -> throw AssertionError("Expected a successful local fixture call, got $error")
     }
 
-    private class ReplyGate {
-        val committed = CountDownLatch(1)
-        val release = CountDownLatch(1)
-    }
-
     private data class RevokedContent(
-        val publicEdit: OfflineEdit, val revokeEdit: OfflineEdit, val id: UUID = UUID.randomUUID(),
+        val kind: ShareKind, val publicEdit: Any, val revokeEdit: Any?, val id: UUID = UUID.randomUUID(),
     )
 
     private class FixtureClock : Clock() {
@@ -548,6 +422,5 @@ class LocalOfflineDeliveryTest {
         override fun instant(): Instant = time
         override fun getZone(): ZoneId = ZoneOffset.UTC
         override fun withZone(zone: ZoneId): Clock = Clock.fixed(time, zone)
-        fun advance() { time = time.plusSeconds(120) }
     }
 }

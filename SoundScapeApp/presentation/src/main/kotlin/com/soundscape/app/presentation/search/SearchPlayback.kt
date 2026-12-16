@@ -19,7 +19,6 @@ import com.soundscape.app.core.domain.repository.SearchCategory
 import com.soundscape.app.core.domain.repository.SearchHit
 import com.soundscape.app.presentation.R
 
-/** Playback actions shown for the active search result. */
 enum class SearchPlayback { Loading, Playing, Ready, Failed, External }
 
 internal data class SearchTrackActions(

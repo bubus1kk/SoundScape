@@ -127,7 +127,7 @@ class MediaSessionQueueTest {
         error("Timed out waiting for $label")
     }
 
-    private class Guest : ProfileSession {
+    internal class Guest : ProfileSession {
         override val accountId = MutableStateFlow<UUID?>(null)
         override suspend fun restore() = Unit
         override suspend fun signOut() = Unit

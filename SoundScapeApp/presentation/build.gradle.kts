@@ -17,6 +17,7 @@ android {
     }
     buildFeatures { compose = true }
     lint { abortOnError = true }
+    testOptions.unitTests.isIncludeAndroidResources = true
 }
 
 detekt {
@@ -61,4 +62,7 @@ dependencies {
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
     testImplementation(libs.junit)
+    testImplementation("org.robolectric:robolectric:4.16.1")
+    testImplementation(libs.androidx.compose.ui.test.junit4)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
 }

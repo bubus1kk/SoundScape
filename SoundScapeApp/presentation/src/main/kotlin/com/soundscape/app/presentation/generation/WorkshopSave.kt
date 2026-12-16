@@ -8,6 +8,8 @@ import com.soundscape.app.core.domain.repository.PlaylistRepository
 import com.soundscape.app.core.domain.repository.ProfileSession
 import com.soundscape.app.core.domain.repository.TrackMetadata
 import com.soundscape.app.core.domain.usecase.SavePlaylistUseCase
+import com.soundscape.app.presentation.haptics.HapticEffect
+import com.soundscape.app.presentation.haptics.HapticFeedbackController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
@@ -20,6 +22,7 @@ internal class WorkshopSave(
     private val mutable: MutableStateFlow<WorkshopState>,
     private val scope: CoroutineScope,
     private val storeDraft: (WorkshopDraft) -> Unit,
+    private val haptics: HapticFeedbackController,
 ) {
     private val savePlaylist = SavePlaylistUseCase(session, playlists)
 
@@ -60,7 +63,6 @@ internal class WorkshopSave(
         }
     }
 
-    // An absent first revision is the only lookup outcome that allows another save attempt.
     private suspend fun reconcile(draft: WorkshopDraft, input: PlaylistInput): Boolean =
         when (val check = playlists.get(draft.id)) {
             is DomainResult.Success -> {
@@ -81,7 +83,7 @@ internal class WorkshopSave(
         mutable.update { it.copy(saveError = error) }
     }
 
-    private fun confirm(draft: WorkshopDraft, playlist: Playlist) {
+    private suspend fun confirm(draft: WorkshopDraft, playlist: Playlist) {
         if (playlist.ownerId != draft.owner || playlist.isEditorial) {
             rejected(draft, DomainError.VersionConflict)
             return
@@ -96,6 +98,7 @@ internal class WorkshopSave(
                 EditableTrack(it.track.id, reasons[it.track.id], it.track.availability)
             }, revision = playlist.revision, confirmed = true, uncertain = false))
         mutable.update { it.copy(metadata = it.metadata + metadata, saveError = null) }
+        if (session.accountId.value == draft.owner) haptics.play(HapticEffect.Success)
     }
 }
 

@@ -22,6 +22,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import com.soundscape.app.presentation.media.artistLinks
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,6 +40,7 @@ import com.soundscape.app.core.domain.repository.SearchPlaceKind
 import com.soundscape.app.core.domain.repository.SearchFilters
 import com.soundscape.app.core.domain.repository.SearchHit
 import com.soundscape.app.presentation.R
+import com.soundscape.app.presentation.media.TrackArtwork
 import java.util.UUID
 
 private const val SEARCH_SKELETON_ROWS = 5
@@ -219,7 +221,8 @@ private fun SearchResultImage(hit: SearchHit, image: @Composable (SearchHit, Mod
                 else -> R.drawable.ic_user
             }
         )
-        if (!hit.coverPath.isNullOrBlank()) image(hit, Modifier.matchParentSize())
+        if (hit.category == SearchCategory.TRACK) TrackArtwork(hit.id, Modifier.matchParentSize(), shape)
+        else if (!hit.coverPath.isNullOrBlank()) image(hit, Modifier.matchParentSize())
     }
 }
 
@@ -233,7 +236,7 @@ private fun SearchResult(
 ) {
     val spacing = SoundScapeTheme.spacing
     val colors = SoundScapeTheme.colors
-    val opens = hit.category == SearchCategory.USER ||
+    val opens = hit.category in setOf(SearchCategory.USER, SearchCategory.ARTIST) ||
         (hit.category == SearchCategory.PLACE && hit.placeKind == SearchPlaceKind.PLACE)
     Surface(shape = MaterialTheme.shapes.small, color = colors.surface) {
         Row(
@@ -253,7 +256,8 @@ private fun SearchResult(
                     overflow = TextOverflow.Ellipsis,
                 )
                 hit.subtitle?.takeIf(String::isNotBlank)?.let {
-                    Text(it, color = colors.textMuted, style = MaterialTheme.typography.bodySmall,
+                    val track = hit.id.takeIf { hit.category == SearchCategory.TRACK }
+                    Text(artistLinks(track, it), color = colors.textMuted, style = MaterialTheme.typography.bodySmall,
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 when (hit.availability) {
@@ -274,7 +278,7 @@ private fun SearchResult(
             }
             SearchPlaybackAction(hit, playback, actions)
             if (hit.category == SearchCategory.PLAYLIST) {
-                TextButton({ openResult(hit) }) { Text(stringResource(R.string.search_play_track)) }
+                TextButton({ openResult(hit) }) { Text(stringResource(R.string.playlist_viewer_open)) }
             }
             if (opens) SearchIcon(R.drawable.ic_chevron_right)
         }

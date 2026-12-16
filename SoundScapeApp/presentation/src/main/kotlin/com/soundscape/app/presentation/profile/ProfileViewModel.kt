@@ -3,15 +3,16 @@ package com.soundscape.app.presentation.profile
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.soundscape.app.core.domain.model.AvatarChange
 import com.soundscape.app.core.domain.model.DomainError
 import com.soundscape.app.core.domain.model.DomainResult
+import com.soundscape.app.core.domain.model.MediaReference
+import com.soundscape.app.core.domain.model.ProfileEdit
 import com.soundscape.app.core.domain.model.ProfileMaterial
 import com.soundscape.app.core.domain.model.PublicProfile
 import com.soundscape.app.core.domain.model.UserProfile
-import com.soundscape.app.core.domain.model.profileNameError
-import com.soundscape.app.core.domain.repository.ProfileRepository
-import com.soundscape.app.core.domain.repository.ProfileSession
-import com.soundscape.app.core.domain.usecase.SignInUseCase
+import com.soundscape.app.core.domain.model.hasGeneratedName
+import com.soundscape.app.core.domain.usecase.ProfileUseCases
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.util.UUID
 import javax.inject.Inject
@@ -22,6 +23,9 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+
+private const val SAVE_TIMEOUT_MS = 60_000L
 
 sealed interface ProfileLoad<out T> {
     data object Loading : ProfileLoad<Nothing>
@@ -32,7 +36,12 @@ sealed interface ProfileLoad<out T> {
     data class Content<T>(val data: T, val offline: Boolean = false) : ProfileLoad<T>
 }
 
-data class ProfileDraft(val name: String, val bio: String, val avatar: String? = null)
+data class ProfileDraft(
+    val name: String,
+    val bio: String,
+    val avatar: String? = null,
+    val remove: Boolean = false,
+)
 
 data class ProfileEditorState(
     val profile: UserProfile,
@@ -42,16 +51,16 @@ data class ProfileEditorState(
     val error: DomainError? = null,
     val saved: Boolean = false,
 ) {
-    val hasUnsupportedChanges get() = draft.bio != profile.bio.orEmpty() || draft.avatar != null
-    val dirty get() = hasUnsupportedChanges || draft.name != profile.displayName
+    val hasPhoto get() = draft.avatar != null || (profile.hasAvatar && !draft.remove)
+    val dirty get() = draft.bio != profile.bio.orEmpty() || draft.avatar != null ||
+        draft.remove || draft.name != profile.displayName
 }
 
 @HiltViewModel
 @Suppress("TooManyFunctions")
 class ProfileViewModel @Inject constructor(
     private val savedState: SavedStateHandle,
-    private val session: ProfileSession,
-    private val repository: ProfileRepository,
+    private val actions: ProfileUseCases,
 ) : ViewModel() {
     private val publicArgument = savedState.get<String>("profileId")
     private val materialArgument = savedState.get<String>("materialId")
@@ -63,21 +72,17 @@ class ProfileViewModel @Inject constructor(
     private val mutablePublic = MutableStateFlow<ProfileLoad<PublicProfile>>(ProfileLoad.Loading)
     private val mutableMaterial = MutableStateFlow<ProfileLoad<ProfileMaterial>>(ProfileLoad.Loading)
     private val mutableEditor = MutableStateFlow<ProfileEditorState?>(null)
-    private val mutableSignIn = MutableStateFlow<DomainResult<UserProfile>?>(null)
-    private val mutableSigningIn = MutableStateFlow(false)
     private var saveJob: Job? = null
 
     val own = mutableOwn.asStateFlow()
     val public = mutablePublic.asStateFlow()
     val material = mutableMaterial.asStateFlow()
     val editor = mutableEditor.asStateFlow()
-    val signInResult = mutableSignIn.asStateFlow()
-    val signingIn = mutableSigningIn.asStateFlow()
 
     init {
         viewModelScope.launch {
-            session.restore()
-            combine(session.accountId, repository.offline, revision) { id, offline, _ -> id to offline }
+            actions.restore()
+            combine(actions.accountId, actions.offline, revision) { id, offline, _ -> id to offline }
                 .collectLatest { (id, offline) ->
                     val target = publicId
                     when {
@@ -94,7 +99,28 @@ class ProfileViewModel @Inject constructor(
         }
     }
 
+    val accountId = actions.accountId
+    val signInIdentity = actions.signInIdentity
+
+    suspend fun loadPrivateEmail(profile: UserProfile, identity: UUID): String? {
+        fun ownsProfile() = accountId.value == profile.id && signInIdentity.value == identity
+        if (!profile.hasGeneratedName() || !ownsProfile()) return null
+        val email = (actions.privateEmail(profile.id) as? DomainResult.Success)?.value
+        return email?.takeIf { ownsProfile() }
+    }
+
     fun reload() { revision.update { it + 1 } }
+
+    fun showSavedProfile() {
+        val owner = accountId.value ?: return
+        viewModelScope.launch {
+            val saved = actions.cachedOwn(owner)
+            if (owner == accountId.value) {
+                if (saved != null) mutableOwn.value = ProfileLoad.Content(saved, actions.isOffline())
+                reload()
+            }
+        }
+    }
 
     private suspend fun loadOwn(id: UUID?, offline: Boolean) {
         if (savedState.get<String>("draftAccount") != id?.toString()) clearDraft()
@@ -109,9 +135,9 @@ class ProfileViewModel @Inject constructor(
             mutableEditor.value = null
             mutableOwn.value = ProfileLoad.Loading
         }
-        val result = if (offline) offlineState(repository.cachedOwn(id))
-        else state(repository.own(id), public = false) { repository.cachedOwn(id) }
-        if (session.accountId.value != id) return
+        val result = if (offline) offlineState(actions.cachedOwn(id))
+        else state(actions.own(id), public = false) { actions.cachedOwn(id) }
+        if (actions.accountId.value != id) return
         mutableOwn.value = result
         if (result is ProfileLoad.Content) {
             val profile = result.data
@@ -130,14 +156,14 @@ class ProfileViewModel @Inject constructor(
 
     private suspend fun loadPublic(id: UUID, offline: Boolean) {
         if (!offline && mutablePublic.value !is ProfileLoad.Content) mutablePublic.value = ProfileLoad.Loading
-        mutablePublic.value = if (offline) offlineState(repository.cachedPublic(id))
-        else state(repository.public(id), public = true) { repository.cachedPublic(id) }
+        mutablePublic.value = if (offline) offlineState(actions.cachedPublic(id))
+        else state(actions.public(id), public = true) { actions.cachedPublic(id) }
     }
 
     private suspend fun loadMaterial(owner: UUID, id: UUID) {
         if (mutableMaterial.value !is ProfileLoad.Content) mutableMaterial.value = ProfileLoad.Loading
-        mutableMaterial.value = state(repository.publicMaterial(owner, id, playlist), public = true) {
-            val snapshot = repository.cachedPublic(owner)
+        mutableMaterial.value = state(actions.publicMaterial(owner, id, playlist), public = true) {
+            val snapshot = actions.cachedPublic(owner)
             val list = if (playlist) snapshot?.playlists else snapshot?.pins
             list?.firstOrNull { it.id == id }
         }
@@ -160,39 +186,51 @@ class ProfileViewModel @Inject constructor(
 
     fun editName(value: String) = changeDraft { it.copy(name = value) }
     fun editBio(value: String) = changeDraft { it.copy(bio = value) }
-    fun editAvatar(value: String?) = changeDraft { it.copy(avatar = value) }
+    fun beginAvatarSelection() {
+        savedState["pickerOwner"] = mutableEditor.value?.profile?.id?.toString()
+    }
+
+    fun finishAvatarSelection(uri: String?) {
+        val owner = savedState.remove<String>("pickerOwner") ?: return
+        if (uri != null && owner == actions.accountId.value?.toString()) editAvatar(uri)
+    }
+
+    fun editAvatar(value: String?) = changeDraft {
+        it.copy(avatar = value, remove = value == null && mutableEditor.value?.profile?.hasAvatar == true)
+    }
 
     private fun changeDraft(transform: (ProfileDraft) -> ProfileDraft) {
         val current = mutableEditor.value ?: return
-        if (current.saving || session.accountId.value != current.profile.id) return
+        if (current.saving || actions.accountId.value != current.profile.id) return
         val draft = transform(current.draft)
         savedState["draftAccount"] = current.profile.id.toString()
         savedState["draftName"] = draft.name
         savedState["draftBio"] = draft.bio
         savedState["draftAvatar"] = draft.avatar
+        savedState["draftRemove"] = draft.remove
         mutableEditor.value = current.copy(draft = draft, error = null)
     }
 
     @Suppress("ReturnCount")
     fun save() {
         val current = mutableEditor.value ?: return
-        if (current.saving || current.offline || repository.isOffline()) return
-        if (session.accountId.value != current.profile.id) return
-        val error = profileNameError(current.draft.name) ?: if (current.hasUnsupportedChanges)
-            DomainError.Validation("profile", "unsupported_fields") else null
-        if (error != null) {
-            mutableEditor.value = current.copy(error = error)
-            return
-        }
+        if (current.saving || current.offline || actions.isOffline()) return
+        if (actions.accountId.value != current.profile.id) return
         if (!current.dirty) return
         mutableEditor.value = current.copy(saving = true, error = null)
         saveJob = viewModelScope.launch {
-            val result = repository.rename(current.profile.id, current.draft.name.trim())
-            if (session.accountId.value != current.profile.id) return@launch
+            val draft = current.draft
+            val change = if (draft.remove) AvatarChange.Remove else AvatarChange.Keep
+            val edit = ProfileEdit(draft.name, change, draft.bio.takeIf { it != current.profile.bio.orEmpty() })
+            val result = withTimeoutOrNull(SAVE_TIMEOUT_MS) {
+                actions.save(current.profile.id, edit, draft.avatar?.let(::MediaReference))
+            } ?: DomainResult.Failure(DomainError.Timeout)
+            if (actions.accountId.value != current.profile.id) return@launch
             mutableEditor.update { editor ->
                 editor?.let {
                     when (result) {
                         is DomainResult.Success -> {
+                            mutableOwn.value = ProfileLoad.Content(result.value)
                             clearDraft()
                             ProfileEditorState(result.value, restoredDraft(result.value), offline = false, saved = true)
                         }
@@ -207,13 +245,16 @@ class ProfileViewModel @Inject constructor(
         savedState.get<String>("draftName") ?: profile.displayName,
         savedState.get<String>("draftBio") ?: profile.bio.orEmpty(),
         savedState.get<String>("draftAvatar"),
+        savedState.get<Boolean>("draftRemove") == true,
     )
 
     private fun clearDraft() {
+        savedState.remove<String>("pickerOwner")
         savedState.remove<String>("draftAccount")
         savedState.remove<String>("draftName")
         savedState.remove<String>("draftBio")
         savedState.remove<String>("draftAvatar")
+        savedState.remove<Boolean>("draftRemove")
     }
 
     fun signOut(onComplete: () -> Unit) {
@@ -221,21 +262,8 @@ class ProfileViewModel @Inject constructor(
         mutableEditor.value = null
         clearDraft()
         viewModelScope.launch {
-            session.signOut()
+            actions.signOut()
             onComplete()
-        }
-    }
-
-    fun signIn(email: String, password: String) {
-        if (mutableSigningIn.value) return
-        mutableSigningIn.value = true
-        mutableSignIn.value = null
-        viewModelScope.launch {
-            try {
-                mutableSignIn.value = SignInUseCase(session)(email.trim(), password)
-            } finally {
-                mutableSigningIn.value = false
-            }
         }
     }
 

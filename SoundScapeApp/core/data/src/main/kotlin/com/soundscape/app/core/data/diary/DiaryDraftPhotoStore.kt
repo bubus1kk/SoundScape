@@ -4,6 +4,8 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import com.soundscape.app.core.data.offline.LocalContentPayload
+import com.soundscape.app.core.data.offline.decodeLocalPayload
 import com.soundscape.app.core.database.DiaryDraftDao
 import com.soundscape.app.core.database.DiaryDraftPhotoEntity
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -31,7 +33,7 @@ class DiaryDraftPhotoStore @Inject constructor(
     private var initialized = false
 
     internal suspend fun reconcile() {
-        val referenced = (dao.allPhotos().map { it.fileName } + dao.genericPhotoFiles()).toSet()
+        val referenced = (dao.allPhotos().map { it.fileName } + dao.genericPhotoFiles() + dao.editFiles()).toSet()
         check(directory.isDirectory || directory.mkdirs())
         directory.listFiles()?.filter { it.name !in referenced && it.name !in pending.values.map { p -> p.fileName } }
             ?.forEach { check(it.delete() || !it.exists()) }
@@ -40,20 +42,20 @@ class DiaryDraftPhotoStore @Inject constructor(
 
     private suspend fun initialize() { if (!initialized) reconcile() }
 
-    suspend fun import(uri: Uri): UUID = importSafely(
+    suspend fun import(uri: Uri, maxBytes: Long = MAX_BYTES): UUID = importSafely(
         mime = { context.contentResolver.getType(uri) },
-        open = { context.contentResolver.openInputStream(uri) })
+        open = { context.contentResolver.openInputStream(uri) }, maxBytes = maxBytes)
 
     internal suspend fun importSource(mime: String?, onCreated: suspend (UUID) -> Unit = {},
         open: () -> java.io.InputStream?): UUID = importSafely({ mime }, open, onCreated)
 
     @Suppress("TooGenericExceptionCaught")
     private suspend fun importSafely(mime: () -> String?, open: () -> java.io.InputStream?,
-        onCreated: suspend (UUID) -> Unit = {}): UUID {
+        onCreated: suspend (UUID) -> Unit = {}, maxBytes: Long = MAX_BYTES): UUID {
         var created: UUID? = null
         try {
             return withContext(Dispatchers.IO) {
-                copySource(mime(), open) { id -> created = id; onCreated(id) }
+                copySource(mime(), open, maxBytes) { id -> created = id; onCreated(id) }
             }
         } catch (error: Exception) {
             withContext(NonCancellable) {
@@ -64,7 +66,7 @@ class DiaryDraftPhotoStore @Inject constructor(
         }
     }
 
-    private suspend fun copySource(mime: String?, open: () -> java.io.InputStream?,
+    private suspend fun copySource(mime: String?, open: () -> java.io.InputStream?, maxBytes: Long,
         onCreated: suspend (UUID) -> Unit): UUID {
         return mutex.withLock {
             initialize()
@@ -82,7 +84,7 @@ class DiaryDraftPhotoStore @Inject constructor(
                             val count = input.read(buffer)
                             if (count < 0) break
                             bytes += count
-                            require(bytes <= MAX_BYTES)
+                            require(bytes <= maxBytes)
                             output.write(buffer, 0, count)
                         }
                         output.fd.sync()
@@ -127,8 +129,9 @@ class DiaryDraftPhotoStore @Inject constructor(
         mutex.withLock {
             initialize()
             val photo = dao.allPhotos().find { it.photoId == id.toString() } ?: pending[id]
-            photo?.let {
-                val file = File(directory, it.fileName)
+            val name = photo?.fileName ?: "$id.image".takeIf { it in dao.editFiles() }
+            name?.let {
+                val file = File(directory, it)
                 require(file.parentFile?.canonicalFile == directory.canonicalFile)
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeFile(file.path, bounds)
@@ -147,3 +150,11 @@ class DiaryDraftPhotoStore @Inject constructor(
         private const val THUMBNAIL_SIZE = 384
     }
 }
+
+private suspend fun DiaryDraftDao.editFiles() = editPhotoPayloads().flatMap { payload ->
+        (payload.decodeLocalPayload() as LocalContentPayload.Diary).photos
+            .filter { it.startsWith("local-edit/") }.map { it.substringAfterLast('/') + ".image" }
+    }
+
+suspend fun DiaryDraftPhotoStore.importDiaryImage(uri: Uri) =
+    import(uri, com.soundscape.app.core.data.MAX_UPLOAD_BYTES)

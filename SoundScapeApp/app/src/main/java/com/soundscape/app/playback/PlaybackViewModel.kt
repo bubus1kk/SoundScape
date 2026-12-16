@@ -22,6 +22,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -32,11 +33,19 @@ internal class PlaybackViewModel @Inject constructor(
     private val playback: PlaybackController,
     private val playlists: PlaylistReader,
     private val profile: ProfileSession,
+    private val origins: PlaylistPlaybackOrigins,
 ) : ViewModel() {
     val state = playback.state
     private val failed = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val playlistFailures = failed.asSharedFlow()
     private var playlist: Job? = null
+    val origin = combine(state, origins.source, profile.signInIdentity) { playback, source, identity ->
+        source?.forOccurrence(playback.queue.currentId, identity)
+    }.distinctUntilChanged()
+
+    val currentPlaylistOrigin get() =
+        origins.source.value?.forOccurrence(state.value.queue.currentId, profile.signInIdentity.value)
+
     val searchState = state.map { current ->
         current.queue.current?.trackId?.let { it to current.searchStatus() }
     }.distinctUntilChanged()
@@ -66,10 +75,18 @@ internal class PlaybackViewModel @Inject constructor(
             val result = playlists.get(id)
             ensureActive()
             if (identity != profile.signInIdentity.value) return@launch
-            val tracks = (result as? DomainResult.Success)?.value?.items.orEmpty().map { item ->
+            val source = (result as? DomainResult.Success)?.value
+            val tracks = source?.items.orEmpty().map { item ->
                 with(item.track) { PlaybackTrack(this.id, title, artist) }
             }
-            if (tracks.isEmpty()) failed.tryEmit(Unit) else playback.play(tracks)
+            if (source == null || tracks.isEmpty()) {
+                failed.tryEmit(Unit)
+            } else {
+                val entries = tracks.map { QueueEntry(UUID.randomUUID(), it.id) }
+                origins.record(source.id, source.title, entries, identity)
+                playback.playQueue(entries, tracks.associateBy(PlaybackTrack::id), entries.first().id,
+                    shuffle = state.value.queue.shuffleOrder != null)
+            }
         }
     }
 
@@ -87,7 +104,13 @@ internal class PlaybackViewModel @Inject constructor(
         playlist?.cancel()
         viewModelScope.launch { if (forward) playback.next() else playback.previous() }
     }
-    fun seek(positionMs: Long) { viewModelScope.launch { playback.seek(positionMs.milliseconds) } }
+    fun seek(positionMs: Long, occurrence: UUID? = null) {
+        viewModelScope.launch {
+            if (occurrence == null || state.value.queue.currentId == occurrence) {
+                playback.seek(positionMs.milliseconds)
+            }
+        }
+    }
     fun select(id: UUID) {
         playlist?.cancel()
         viewModelScope.launch { playback.select(id) }

@@ -2,7 +2,6 @@ package com.soundscape.app.presentation.generation
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,7 +13,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.soundscape.app.core.designsystem.ui.components.SoundScapeButton
@@ -136,12 +134,10 @@ internal fun PlaceGeneratorForm(state: WorkshopState, model: PlaylistWorkshopVie
 internal fun JourneyGeneratorForm(
     state: WorkshopState,
     model: PlaylistWorkshopViewModel,
-    reorderStops: Boolean,
+    drag: JourneyDragState,
     choosePlace: () -> Unit,
-    toggleReordering: () -> Unit,
 ) {
     val form = state.form
-    val spacing = SoundScapeTheme.spacing
     val colors = SoundScapeTheme.colors
     WorkshopHeading("Музыка по маршруту", "Выбери не менее двух мест. Порядок влияет на подборку.")
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -152,78 +148,15 @@ internal fun JourneyGeneratorForm(
             style = MaterialTheme.typography.labelMedium,
         )
     }
-    JourneyStops(state, model, reorderStops)
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(spacing.space12),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        SoundScapeButton(
-            "Добавить место",
-            choosePlace,
-            Modifier.weight(1f),
-            variant = SoundScapeButtonVariant.Secondary,
-            enabled = !state.generating && form.stops.size < MAX_JOURNEY_STOPS,
-            leadingIcon = { WorkshopIcon(R.drawable.ic_plus) },
-        )
-        Surface(
-            onClick = toggleReordering,
-            enabled = !state.generating && form.stops.size > 1,
-            shape = MaterialTheme.shapes.medium,
-            color = colors.primarySoft,
-        ) {
-            Box(
-                Modifier.size(spacing.space48),
-                contentAlignment = Alignment.Center,
-            ) {
-                WorkshopIcon(
-                    R.drawable.ic_arrow_down_up,
-                    "Изменить порядок остановок",
-                )
-            }
-        }
-    }
+    JourneyStops(state, model, drag)
+    SoundScapeButton(
+        "Добавить место",
+        choosePlace,
+        Modifier.fillMaxWidth(),
+        variant = SoundScapeButtonVariant.Secondary,
+        enabled = !state.generating && !drag.active && form.stops.size < MAX_JOURNEY_STOPS,
+        leadingIcon = { WorkshopIcon(R.drawable.ic_plus) },
+    )
     if (form.stops.size < 2)
         GeneratorValidation("Добавь ещё минимум одно место")
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(spacing.space4),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        WorkshopIcon(R.drawable.ic_info)
-        Text("Продолжительность — по трекам, не по времени поездки.",
-            color = colors.textMuted, style = MaterialTheme.typography.labelSmall)
-    }
-}
-
-@Composable
-private fun JourneyStops(state: WorkshopState, model: PlaylistWorkshopViewModel, reorderStops: Boolean) {
-    val form = state.form
-    val spacing = SoundScapeTheme.spacing
-    Column(verticalArrangement = Arrangement.spacedBy(spacing.space8)) {
-        form.stops.forEachIndexed { index, stop ->
-            key(stop.id) {
-                GeneratorStop(
-                    index,
-                    form.stops.size,
-                    stop.title,
-                    !state.generating,
-                    reorderStops,
-                    move = { to ->
-                        model.form {
-                            it.copy(stops = it.stops.reordered(index, to))
-                        }
-                    },
-                    remove = {
-                        model.form {
-                            it.copy(
-                                stops =
-                                    it.stops.filterNot { item ->
-                                        item.id == stop.id
-                                    }
-                            )
-                        }
-                    },
-                )
-            }
-        }
-    }
 }

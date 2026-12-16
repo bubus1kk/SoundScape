@@ -27,13 +27,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 
-/** Drives the Hilt singleton controller, service player and cache with a generated local recording. */
 @OptIn(UnstableApi::class)
 class PlaybackCacheFailureAcceptanceTest {
     @Test fun globalPlayerRecoversAfterTheCacheDirectoryBecomesWritable() = runBlocking {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         assumeTrue(InstrumentationRegistry.getArguments().getString("globalCacheFailure") == "true")
-        check(BuildConfig.SUPABASE_URL == "https://10.0.2.2:56431/" && BuildConfig.MAPTILER_API_KEY.isBlank())
+        check(BuildConfig.SUPABASE_URL in setOf("https://10.0.2.2:56431/", "https://soundscape-device-fixture.invalid/"))
+        check(BuildConfig.MAPTILER_API_KEY.isBlank())
         val app = instrumentation.targetContext.applicationContext as SoundScapeApplication
         val graph = EntryPointAccessors.fromApplication(app, OfflineAcceptanceResources::class.java)
         val cache = EntryPointAccessors.fromApplication(app, PlaybackResources::class.java).audioCache()
@@ -62,6 +62,7 @@ class PlaybackCacheFailureAcceptanceTest {
                                     state.status == PlaybackStatus.PLAYING && state.position > 100.milliseconds)
                         }
                     }
+                    assertEquals(PlaybackStatus.PLAYING, playback.state.value.status)
                     assertNull(cache.offlineSource(next.trackId, null))
                     playback.pause()
                 } finally {

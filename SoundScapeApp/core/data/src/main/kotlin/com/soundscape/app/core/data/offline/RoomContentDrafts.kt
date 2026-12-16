@@ -21,7 +21,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-/** Durable per-partition editor snapshots with optimistic local revisions. */
 internal class RoomContentDrafts @Inject constructor(
     private val database: SoundScapeDatabase,
     private val clock: Clock,
@@ -92,6 +91,6 @@ internal class RoomContentDrafts @Inject constructor(
 
     private fun ContentDraftEntity.toDomain(scope: LocalAccountScope) = LocalContentDraft(
         UUID.fromString(id), scope, payload.decodeLocalPayload().toDraft(), Instant.ofEpochMilli(updatedAt),
-        revision, serverRevision, syncKey?.let(UUID::fromString), syncedLocalRevision,
+        revision, serverRevision, publishedRevision, requestKey?.let(UUID::fromString),
     )
 }

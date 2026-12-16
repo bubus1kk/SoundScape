@@ -1,11 +1,8 @@
 package com.soundscape.app.core.domain.model
 
 import java.util.UUID
-/** Place and pin identifiers are distinct in an ordered route. */
 enum class JourneyStopKind { PLACE, PIN }
-/** One reference in an ordered journey. */
 data class JourneyStop(val id: UUID, val kind: JourneyStopKind)
-/** A stored journey, including recoverable incomplete routes. */
 data class MusicJourney(
     val id: UUID,
     val ownerId: UUID,
@@ -15,8 +12,8 @@ data class MusicJourney(
     val revision: Long,
     val playlistId: UUID? = null,
     val route: JourneyRoute? = null,
+    val description: String? = null,
 ) {
-    /** Checks the journey snapshot without discarding editable incomplete routes. */
     fun validate(): DomainResult<Unit> = validateTitle(title).flatMap {
         val incomplete = stops.size < MIN_JOURNEY_STOPS && route?.status != JourneyRouteStatus.NEEDS_EDIT
         when {

@@ -52,7 +52,6 @@ internal const val PLACE_EVENT_ID = "com.soundscape.app.GEOFENCE_PLACE"
 internal fun Context.canMonitorPlaces() = hasLocationServices() &&
     DevicePermission.Precise.granted(this) && DevicePermission.Background.granted(this) && canNotifyPlaces()
 
-/** Maintains the platform registrations and the persistent list of accepted request IDs. */
 @Singleton
 internal class AndroidGeofences @Inject constructor(
     @ApplicationContext private val context: Context,
@@ -95,7 +94,6 @@ internal class AndroidGeofences @Inject constructor(
         else DomainResult.Success(Unit)
     }
 
-    /** Reads only fresh public targets owned by the current app session. */
     suspend fun rememberedPlaces(): List<MusicPlace> = withContext(Dispatchers.IO) {
         session.restore()
         if (prefs.getString(KEY_ACCOUNT, null) != session.accountId.value?.toString().orEmpty() ||
@@ -103,14 +101,12 @@ internal class AndroidGeofences @Inject constructor(
         else readZones().map { MusicPlace(it.placeId, "", it.point, kind = it.kind) }
     }
 
-    /** Marks a platform error without discarding still-current public targets. */
     suspend fun invalidateRegistration() = transact {
         context.geofencePendingIntent(PendingIntent.FLAG_NO_CREATE)?.cancel()
         count.value = 0
         DomainResult.Success(Unit)
     }
 
-    /** Reinstalls the saved, unexpired zones after Android removes the registration at boot. */
     suspend fun restoreAfterBoot() = transact {
         session.restore()
         val now = System.currentTimeMillis()
@@ -124,7 +120,6 @@ internal class AndroidGeofences @Inject constructor(
         DomainResult.Success(Unit)
     }
 
-    /** Accepts a fresh ENTER event from a current registration, with one persisted global cooldown. */
     suspend fun takeEntry(requests: List<String>, notify: (UUID, MapPlaceKind) -> Unit) = transact {
         session.restore()
         val now = System.currentTimeMillis()
@@ -146,7 +141,6 @@ internal class AndroidGeofences @Inject constructor(
         DomainResult.Success(Unit)
     }
 
-    /** Drops locally visible authorization immediately, even when Android has already revoked permission. */
     private suspend fun clear() {
         check(prefs.edit().remove(KEY_ZONES).remove(KEY_ACCOUNT).remove(KEY_REVISION).remove(KEY_VERIFIED_AT).commit())
         expiry?.cancel()
@@ -156,9 +150,7 @@ internal class AndroidGeofences @Inject constructor(
         try {
             withTimeoutOrNull(PLATFORM_TIMEOUT_MS) { client.removeGeofences(callback).awaitResult() }
         } catch (_: SecurityException) {
-            // A revoked permission can prevent removal. Cancelling the callback drops the platform registrations.
         } catch (_: ApiException) {
-            // Play Services can remove registrations when the matching PendingIntent is cancelled.
         } finally {
             callback.cancel()
         }

@@ -24,7 +24,7 @@ internal fun DiaryDraftSnapshot.toDomain(): DiaryDraft {
             photos.map { DiaryDraftPhoto(UUID.fromString(it.photoId)) },
             draft.musicPinId?.let(UUID::fromString), Visibility.valueOf(draft.visibility)),
         Instant.ofEpochMilli(draft.createdAt), Instant.ofEpochMilli(draft.updatedAt), draft.revision,
-        draft.serverRevision, draft.syncKey?.let(UUID::fromString))
+        draft.serverRevision)
 }
 
 internal fun DiaryDraftScope.storageKey(): String = when (this) {

@@ -3,7 +3,6 @@ package com.soundscape.app.core.domain.model
 import java.time.LocalDate
 import java.util.UUID
 
-/** A dated musical memory with independent visibility and optional map coordinates. */
 data class DiaryEntry(
     val id: UUID,
     val ownerId: UUID,
@@ -18,7 +17,6 @@ data class DiaryEntry(
     val musicPinId: UUID? = null,
     val body: String? = null,
 ) {
-    /** Checks the stored entry, including its location and attachments. */
     fun validate(): DomainResult<Unit> = validateTitle(title).flatMap {
         when {
             revision < 1 -> invalid("revision", "positive")

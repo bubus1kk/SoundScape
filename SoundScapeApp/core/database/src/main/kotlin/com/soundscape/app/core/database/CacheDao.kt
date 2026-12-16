@@ -12,7 +12,6 @@ import kotlinx.coroutines.flow.Flow
 @Suppress("TooManyFunctions")
 @Dao
 abstract class CacheDao {
-    /** Reads catalog metadata with the newest successful public search timestamp. */
     @Query(
         """SELECT track.*, page.fetchedAt AS refreshedAt FROM cached_tracks track
             JOIN track_page_items item ON item.scope = track.scope AND item.id = track.id

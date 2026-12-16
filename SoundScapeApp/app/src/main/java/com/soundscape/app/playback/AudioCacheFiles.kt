@@ -12,19 +12,18 @@ import java.io.File
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
-/** Owns the private spans, metadata policy and reader lifetimes for the single app cache. */
 @UnstableApi
 internal class AudioCacheFiles(context: Context) {
     private val readers = ConcurrentHashMap<String, Int>()
     private val invalidated = ConcurrentHashMap.newKeySet<String>()
     private val retired = ConcurrentHashMap.newKeySet<String>()
-    private val evictor = AudioCacheEvictor(AudioCacheLimit.MB_500.bytes, readers::containsKey)
+    private val evictor = AudioCacheEvictor(AudioCacheLimit.GB_2.bytes, readers::containsKey)
     val cache by lazy {
         val physical = SimpleCache(File(context.cacheDir, "allowed-audio"), evictor,
             StandaloneDatabaseProvider(context))
         physical.keys.filter { physical.getContentMetadata(it).get(REVOKED, 0L) != 0L }.forEach { key ->
-            physical.applyContentMetadataMutations(key, ContentMetadataMutations().remove(REVOKED))
             physical.removeResource(key)
+            physical.applyContentMetadataMutations(key, ContentMetadataMutations().remove(REVOKED))
         }
         object : Cache by physical {
             override fun applyContentMetadataMutations(key: String, mutations: ContentMetadataMutations) {
@@ -59,8 +58,8 @@ internal class AudioCacheFiles(context: Context) {
     }
 
     private fun remove(key: String) {
-        cache.applyContentMetadataMutations(key, ContentMetadataMutations().remove(REVOKED))
         cache.removeResource(key)
+        cache.applyContentMetadataMutations(key, ContentMetadataMutations().remove(REVOKED))
         invalidated.remove(key)
     }
 

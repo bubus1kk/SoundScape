@@ -18,6 +18,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -64,6 +65,22 @@ class DataStoreSettingsRepositoryTest {
         open()
         assertEquals(changed, repository.preferences.first())
         assertEquals(ThemeMode.DARK, repository.settings.first().mode)
+    }
+
+    @Test fun hapticsChangesAreAtomicAndIndependentFromShake() = runTest {
+        val initial = DiscoveryPreferences(true, GeofenceRadius.M500, shakeEnabled = false, hapticsEnabled = false)
+        repository.update(initial)
+        val results = coroutineScope {
+            listOf(
+                async { repository.setHapticsEnabled(true) },
+                async { repository.setHapticsEnabled(true) },
+            ).map { it.await() }
+        }
+        assertEquals(1, results.count { it == DomainResult.Success(true) })
+        assertEquals(1, results.count { it == DomainResult.Success(false) })
+        job.cancelAndJoin()
+        open()
+        assertEquals(initial.copy(hapticsEnabled = true), repository.preferences.first())
     }
 
     @Test fun persistsEveryOptionAcrossReopen() = runTest {

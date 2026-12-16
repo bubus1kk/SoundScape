@@ -1,6 +1,5 @@
 package com.soundscape.app.presentation.map
 
-/** Camera limits shared by the zoom controls and the route to a selected place. */
 internal class MapZoomRange(private val min: Double, private val max: Double) {
     fun step(current: Double, delta: Double) = (current + delta).coerceIn(min, max)
     fun canZoomIn(current: Double) = current < max - ZOOM_EPSILON

@@ -10,13 +10,11 @@ import com.soundscape.app.core.domain.repository.PlaybackStarter
 import java.time.Clock
 import java.util.UUID
 
-/** Resolves a track and only starts playback for an in-app source. */
 class PlayTrackUseCase(
     private val resolver: PlaybackSourceResolver,
     private val player: PlaybackStarter,
     private val clock: Clock = Clock.systemUTC(),
 ) {
-    /** Opens an in-app source or returns the external action to the caller. */
     suspend operator fun invoke(trackId: UUID): DomainResult<PlayTrackResult> =
         resolver.resolve(trackId).flatMap { source ->
             if (source.trackId != trackId) {

@@ -38,7 +38,6 @@ internal fun Context.hasLocationServices(): Boolean =
     GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(this) == ConnectionResult.SUCCESS &&
         getSystemService(LocationManager::class.java)?.let(LocationManagerCompat::isLocationEnabled) == true
 
-/** Obtains a single foreground fix, bounded by age and acquisition time. */
 internal class FusedDeviceLocation @Inject constructor(
     @ApplicationContext private val context: Context,
 ) : LocationProvider {

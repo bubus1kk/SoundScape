@@ -24,7 +24,6 @@ object SettingsModule {
     @Provides @Singleton
     fun repository(implementation: DataStoreSettingsRepository): SettingsRepository = implementation
 
-    /** Shares the existing DataStore for device preferences. */
     @Provides
     fun discoverySettings(implementation: DataStoreSettingsRepository): DiscoverySettings = implementation
 }

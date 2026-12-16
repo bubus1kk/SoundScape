@@ -24,7 +24,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-/** Refreshes zones from an explicit nearby request and verifies remembered places on foreground entry. */
 @Singleton
 internal class DeviceZones @Inject constructor(
     @ApplicationContext private val context: Context,
@@ -39,7 +38,6 @@ internal class DeviceZones @Inject constructor(
     private val lock = Mutex()
     val registrationCount = platform.registrationCount
 
-    /** Queries Nearby only on the explicit refresh action in device settings. */
     suspend fun refreshFromLocation(): DomainResult<Unit> = lock.withLock {
         val starting = settings.preferences.first()
         if (!eligible(starting)) return@withLock apply(starting, emptyList())
@@ -55,7 +53,6 @@ internal class DeviceZones @Inject constructor(
         }
     }
 
-    /** Revalidates public target IDs without collecting a new location fix. */
     suspend fun reconcile(): DomainResult<Unit> = withContext(Dispatchers.IO) {
         lock.withLock { reconcileLocked() }
     }

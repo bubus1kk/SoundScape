@@ -53,6 +53,7 @@ internal fun JourneyInput.toDto(id: UUID, mutation: MutationIdentity?) = SaveJou
     id.toString(), title, visibility.name,
     stops.mapIndexed { index, stop -> JourneyStopDto(stop.kind.name, stop.id.toString(), index + 1) },
     playlistId?.toString(), mutation?.idempotencyKey?.toString(), mutation?.expectedRevision,
+    description, newTrackIds?.map(UUID::toString),
 )
 
 internal fun MusicPinDto.toDomain(expected: UUID? = null) = MusicPin(
@@ -85,7 +86,7 @@ internal fun JourneyDto.toDomain(expected: UUID? = null): MusicJourney {
         id.toUuid(expected), ownerId.toUuid(), title, Visibility.valueOf(visibility),
         ordered.map { JourneyStop(it.id.toUuid(), JourneyStopKind.valueOf(it.kind)) },
         revision, playlistId?.toUuid(),
-        JourneyRoute.fromMilliseconds(durationMs, inAppDurationMs, status, canGenerate),
+        JourneyRoute.fromMilliseconds(durationMs, inAppDurationMs, status, canGenerate), description,
     ).also { require(it.validate() is DomainResult.Success) }
 }
 

@@ -77,3 +77,14 @@ Deno.test('HTTP success with a non-audio body, gated and missing sources cannot 
     if (contentHosts !== undefined) Deno.env.set('AUDIUS_CONTENT_HOSTS', contentHosts);
   }
 });
+
+Deno.test('Public downloads require positive metadata and no gates or conditions', () => {
+  const grant = { ...sample, is_downloadable: true, is_download_gated: false, access: {stream:true, download:true} };
+  const allowed = audiusMetadata(grant);
+  assert.ok('track' in allowed && allowed.track.publicDownload);
+  for (const change of [{is_stream_gated:true}, {is_download_gated:true}, {is_downloadable:false},
+    {download_conditions:{purchase:true}}, {access:{download:false}}, {access:{stream:true}}]) {
+    const result = audiusMetadata({...grant,...change});
+    assert.ok('track' in result && !result.track.publicDownload);
+  }
+});

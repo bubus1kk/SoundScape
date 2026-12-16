@@ -33,10 +33,10 @@ SELECT ok(jsonb_array_length(public.edge_catalog_search_page(repeat('f',64),0,2,
   SELECT jsonb_agg(to_jsonb(s)) FROM public.edge_search_catalog('BE01 blue alley','{}','{}',true,'{}',0,2) s
 )))=1,'fresh result can be snapshotted');
 UPDATE public.track_sources SET verified_at=now()-interval '1 hour' WHERE provider_track_id='Be01B';
-SELECT is((SELECT count(*) FROM public.edge_search_catalog('BE01 blue alley','{}','{}',false,'{}',0,2)),0::bigint,
-  'stale claim is excluded without reclassification');
-SELECT is(public.edge_catalog_search_page(repeat('f',64),0,2),'[]'::jsonb,
-  'reading a snapshot never returns an expired stream claim');
+SELECT is((SELECT count(*) FROM public.edge_search_catalog('BE01 blue alley','{}','{}',true,'{}',0,2)),1::bigint,
+  'an hour does not revoke confirmed playback');
+SELECT is(jsonb_array_length(public.edge_catalog_search_page(repeat('f',64),0,2)),1,
+  'snapshot keeps a previously confirmed stream');
 
 SELECT * FROM finish();
 ROLLBACK;

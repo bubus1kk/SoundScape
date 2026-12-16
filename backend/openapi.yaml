@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: SoundScape — серверные HTTP-контракты
-  version: 1.5.2
+  version: 1.8.0
   description: |
     Контракт HTTP API SoundScape (Supabase/PostgreSQL/PostGIS/Auth/Storage/Edge). Спецификация включает локальные изменения BE-02. Доступность каждой операции в облаке зависит от применённых миграций и развёрнутых функций.
 
@@ -352,9 +352,9 @@ paths:
   /auth/v1/recover:
     post:
       tags: [Auth]
-      summary: Отправить ссылку для восстановления пароля
+      summary: Запросить письмо с кодом восстановления пароля
       operationId: recoverPassword
-      description: Ответ сохраняет приватность существования аккаунта.
+      description: Android использует этот же запрос для повторной отправки. HTTP 200 означает обработку запроса и не подтверждает наличие аккаунта или доставку письма.
       security: [{PublishableKey: []}]
       parameters:
       - {in: query, name: redirect_to, schema: {type: string, format: uri}}
@@ -365,14 +365,29 @@ paths:
         '401': {$ref: '#/components/responses/AuthError'}
         '403': {$ref: '#/components/responses/AuthError'}
         '422': {$ref: '#/components/responses/AuthError'}
-        '429': {$ref: '#/components/responses/AuthError'}
+        '429':
+          description: Превышен лимит отправки
+          headers: {Retry-After: {schema: {type: string}}}
+          content: {application/json: {schema: {$ref: '#/components/schemas/AuthProblem'}}}
         '500': {$ref: '#/components/responses/AuthError'}
+  /auth/v1/resend:
+    post:
+      tags: [Auth]
+      operationId: resendSignup
+      summary: Повторить отправку кода регистрации
+      security: [{PublishableKey: []}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ResendSignup'}}}}
+      responses:
+        '200': {description: 'Запрос принят, доставка не гарантирована'}
+        '400': {$ref: '#/components/responses/AuthError'}
+        '422': {$ref: '#/components/responses/AuthError'}
+        '429': {description: Ограничение отправки, headers: {Retry-After: {schema: {type: string}}}}
   /auth/v1/verify:
     post:
       tags: [Auth]
       summary: Подтвердить email или код восстановления
       operationId: verifyAuthOtp
-      description: В почтовом сценарии Android может получить токены через разрешённый redirect.
+      description: Android передаёт email и шестизначный token без token_hash. Для регистрации используется type=email, для восстановления type=recovery. Ошибка 403 otp_expired также возможна при неверном или использованном коде.
       security: [{PublishableKey: []}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/AuthVerify'}}}}
       responses:
@@ -406,7 +421,7 @@ paths:
       tags: [Auth]
       summary: Завершить сессию Supabase Auth
       operationId: logout
-      description: После завершения локальный клиент удаляет сохранённые токены.
+      description: Для завершения восстановления Android передаёт scope=local и access token, полученный при проверке recovery OTP.
       security: [{PublishableKey: [], UserJwt: []}]
       parameters:
       - {in: query, name: scope, schema: {type: string, enum: [global, local, others], default: global}}
@@ -432,12 +447,17 @@ paths:
       tags: [Auth]
       summary: Задать пароль в сессии восстановления
       operationId: updateAuthPassword
+      description: Android передаёт access token из ответа на проверку recovery OTP. Минимальная длина пароля 8 символов. Среди ошибок проверки пароля возможны weak_password и same_password.
       security: [{PublishableKey: [], UserJwt: []}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/AuthNewPassword'}}}}
       responses:
         '200': {description: Успешный ответ, content: {application/json: {schema: {$ref: '#/components/schemas/AuthUser'}}}}
+        '400': {$ref: '#/components/responses/AuthError'}
         '401': {$ref: '#/components/responses/AuthError'}
+        '403': {$ref: '#/components/responses/AuthError'}
         '422': {$ref: '#/components/responses/AuthError'}
+        '429': {$ref: '#/components/responses/AuthError'}
+        '500': {$ref: '#/components/responses/AuthError'}
   /storage/v1/object/soundscape-media/{objectPath}:
     parameters:
     - {in: path, name: objectPath, required: true, schema: {type: string}, description: 'Путь users/<uid>/<filename> или редакционный путь. Для загрузки editorial/covers/* используйте v1-editorial-cover.'}
@@ -498,6 +518,24 @@ paths:
         '400': {$ref: '#/components/responses/RpcError'}
         '401': {$ref: '#/components/responses/RpcError'}
         '403': {$ref: '#/components/responses/RpcError'}
+        '429': {$ref: '#/components/responses/RpcError'}
+        '500': {$ref: '#/components/responses/RpcError'}
+  /rest/v1/rpc/get_discovery_candidates:
+    post:
+      tags: [Geography]
+      summary: Получить кандидатов для случайного поиска на карте
+      operationId: getDiscoveryCandidates
+      description: |
+        Гость и авторизованный пользователь получают одну публичную выборку. Опубликованный редакционный город доступен без плейлиста. Прочий опубликованный город должен иметь доступную редакционную подборку. Публичная отметка должна иметь связанный трек с верифицированным источником. Сначала возвращаются редакционные города, затем остальные кандидаты в стабильном порядке. Случайный выбор выполняет Android-клиент.
+        Передайте placeId для перепроверки сохранённого кандидата. Если место больше не соответствует правилам, items пуст. Приватные отметки исключаются для всех пользователей, включая владельца. Неопубликованные города исключаются.
+      security: [{PublishableKey: []}, {PublishableKey: [], UserJwt: []}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/DiscoveryCandidatesRequest'}}}}
+      responses:
+        '200': {description: Страница пригодных кандидатов, content: {application/json: {schema: {$ref: '#/components/schemas/DiscoveryCandidatesPage'}}}}
+        '400': {$ref: '#/components/responses/RpcError'}
+        '401': {$ref: '#/components/responses/RpcError'}
+        '403': {$ref: '#/components/responses/RpcError'}
+        '404': {$ref: '#/components/responses/RpcError'}
         '429': {$ref: '#/components/responses/RpcError'}
         '500': {$ref: '#/components/responses/RpcError'}
   /rest/v1/rpc/list_playlists:
@@ -667,7 +705,14 @@ paths:
       tags: [Catalog]
       summary: Получить актуальный допустимый аудиоисточник
       operationId: resolveTrack
-      description: Проверяет текущие метаданные Audius, ограничения доступа и начальные байты официального аудиопотока. Возвращает временный URL для Media3 либо точную внешнюю ссылку для доступной страницы композиции. Кэширование и скачивание отключены для Audius.
+      description: |
+        Проверяет текущие метаданные Audius, ограничения доступа и начальные байты официального потока.
+        Для IN_APP разрешения на кеш и на скачивание устанавливаются отдельно для каждой записи.
+        По умолчанию оба закрыты. Обычный запрос не обращается к методу скачивания провайдера.
+        По явной команде пользователя download=true запрашивает отдельный MP3, если есть разрешение
+        на скачивание и автор открыл публичный доступ к файлу без дополнительных условий.
+        Успешный ответ может содержать только поток или внешнюю ссылку. Отсутствие downloadUrl
+        исключает экспорт, в том числе из кеша. Временные ссылки нельзя записывать в логи или сохранять.
       security: [{PublishableKey: []}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ResolveTrackRequest'}}}}
       responses:
@@ -1075,6 +1120,27 @@ components:
         offset: {type: integer, minimum: 0}
         hasMore: {type: boolean}
       required: [items, limit, offset, hasMore]
+    DiscoveryCandidate:
+      allOf:
+        - $ref: '#/components/schemas/PlaceSummary'
+        - type: object
+          properties:
+            isEditorialCity: {type: boolean, description: Город входит в публичный редакционный реестр.}
+            discoveryTrackIds:
+              type: array
+              nullable: true
+              maxItems: 12
+              description: До 12 треков отметки с верифицированными источниками в порядке позиции. Для города значение null.
+              items: {type: string, format: uuid}
+          required: [isEditorialCity, discoveryTrackIds]
+    DiscoveryCandidatesPage:
+      allOf:
+        - $ref: '#/components/schemas/PlacePage'
+        - type: object
+          properties:
+            items:
+              type: array
+              items: {$ref: '#/components/schemas/DiscoveryCandidate'}
     TrackView:
       type: object
       properties:
@@ -1237,6 +1303,7 @@ components:
     JourneyDetail:
       type: object
       properties:
+        description: {type: string, nullable: true, maxLength: 2000}
         durationMs: {type: integer, format: int64, minimum: 0}
         inAppDurationMs: {type: integer, format: int64, minimum: 0}
         routeStatus: {type: string, enum: [READY, NEEDS_EDIT], description: При менее чем двух доступных остановках маршрут виден владельцу для редактирования.}
@@ -1283,10 +1350,29 @@ components:
         streamUrl: {type: string, format: uri, nullable: true}
         streamExpiresAt: {type: string, format: date-time, nullable: true}
         externalUrl: {type: string, format: uri, nullable: true}
-        cacheAllowed: {type: boolean}
-        downloadAllowed: {type: boolean}
+        cacheAllowed:
+          type: boolean
+          description: Разрешает автоматический кеш потока. Офлайн доступна только полная запись до отзыва или вытеснения.
+        cacheVariant:
+          type: string
+          description: Идентификатор записи провайдера для разделения фрагментов в кеше. Выдаётся при разрешённом кеше Audius.
+        downloadAllowed:
+          type: boolean
+          description: |
+            При обычном разрешении источника указывает на возможность запроса файла.
+            При download=true подтверждает наличие проверенного отдельного адреса MP3.
+        downloadUrl:
+          type: string
+          format: uri
+          pattern: '^https://'
+          description: Адрес отдельного MP3 только при download=true и downloadAllowed=true. Отличается от streamUrl.
+        downloadExpiresAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: Срок ссылки на MP3, если его удалось определить. Не продлевает срок потока.
       required: [trackId, availability, provider, cacheAllowed, downloadAllowed]
-      description: streamUrl выдаётся только для IN_APP, externalUrl — для EXTERNAL_ONLY; временный URL нельзя сохранять постоянно.
+      description: Для IN_APP выдаётся streamUrl. Для EXTERNAL_ONLY выдаётся externalUrl, оба разрешения равны false.
     ShareResult:
       type: object
       properties:
@@ -1307,6 +1393,13 @@ components:
         success: {type: boolean}
         id: {type: string, format: uuid}
       required: [success, id]
+    DiscoveryCandidatesRequest:
+      type: object
+      properties:
+        limit: {type: integer, minimum: 1, maximum: 100}
+        offset: {type: integer, minimum: 0}
+        placeId: {type: string, format: uuid, nullable: true, description: ID кандидата для перепроверки.}
+      required: [limit, offset]
     VisiblePlacesRequest:
       type: object
       properties:
@@ -1448,6 +1541,8 @@ components:
     SaveJourneyRequest:
       type: object
       properties:
+        description: {type: string, nullable: true, maxLength: 2000}
+        newTrackIds: {type: array, minItems: 1, maxItems: 100, items: {type: string, format: uuid}}
         idempotencyKey: {$ref: '#/components/schemas/IdempotencyKey'}
         id: {type: string, description: 'Необязательный стабильный UUID, генерируемый Android до первой отправки. При обновлении обязателен вместе с expectedRevision.', format: uuid}
         title: {type: string, minLength: 1, maxLength: 150}
@@ -1490,6 +1585,10 @@ components:
       type: object
       properties:
         trackId: {type: string, format: uuid, description: Канонический 36-символьный UUID каталога. Допускаются исторические значения PostgreSQL.}
+        download:
+          type: boolean
+          default: false
+          description: Запросить отдельную ссылку на MP3 по явному действию пользователя.
       required: [trackId]
     GeneratePlaylistRequest:
       type: object
@@ -1685,8 +1784,10 @@ components:
         profileId: {type: string, format: uuid}
     OwnProfile:
       type: object
-      required: [id, username, role, avatarPath, createdAt]
+      required: [id, username, role, avatarPath, createdAt, bio, avatarVersion]
       properties:
+        bio: {type: string, nullable: true, maxLength: 300, description: "Пустая строка или null удаляет описание. Пропущенное поле сохраняет прежнее значение."}
+        avatarVersion: {type: string, nullable: true, description: Версия для кеша изображения}
         id: {type: string, format: uuid}
         username: {type: string}
         role: {type: string, enum: [USER, EDITOR, ADMIN]}
@@ -1694,14 +1795,17 @@ components:
         createdAt: {type: string, format: date-time}
     PublicProfile:
       type: object
-      required: [id, username, hasAvatar]
+      required: [id, username, hasAvatar, bio, avatarVersion]
       properties:
+        bio: {type: string, nullable: true, maxLength: 300, description: "Пустая строка или null удаляет описание. Пропущенное поле сохраняет прежнее значение."}
+        avatarVersion: {type: string, nullable: true, description: Версия для кеша изображения}
         id: {type: string, format: uuid}
         username: {type: string}
         hasAvatar: {type: boolean}
     UpdateMyProfile:
       type: object
       properties:
+        bio: {type: string, nullable: true, maxLength: 300, description: "Пустая строка или null удаляет описание. Пропущенное поле сохраняет прежнее значение."}
         username: {type: string, minLength: 1, maxLength: 40}
         avatarPath: {type: string, nullable: true}
       minProperties: 1
@@ -1818,6 +1922,13 @@ components:
         properties:
           auth_code: {type: string, writeOnly: true}
           code_verifier: {type: string, writeOnly: true}
+    ResendSignup:
+      type: object
+      required: [type, email]
+      additionalProperties: false
+      properties:
+        type: {type: string, enum: [signup]}
+        email: {type: string, format: email}
     AuthVerify:
       type: object
       required: [type]
@@ -1828,7 +1939,18 @@ components:
         token_hash: {type: string, writeOnly: true}
       oneOf:
       - required: [email, token]
+        not: {required: [token_hash]}
+        properties:
+          type: {enum: [email, recovery]}
+        allOf:
+        - anyOf:
+          - properties: {type: {enum: [recovery]}}
+          - properties: {token: {type: string, pattern: '^[0-9]{6}$'}}
       - required: [token_hash]
+        not:
+          anyOf:
+          - required: [email]
+          - required: [token]
     AuthUser:
       type: object
       required: [id]
@@ -1838,11 +1960,11 @@ components:
         email_confirmed_at: {type: string, format: date-time}
     AuthSession:
       type: object
-      required: [access_token, refresh_token, user]
+      required: [access_token, refresh_token, expires_in, user]
       properties:
-        access_token: {type: string}
-        refresh_token: {type: string}
-        expires_in: {type: integer, minimum: 0}
+        access_token: {type: string, minLength: 1}
+        refresh_token: {type: string, minLength: 1}
+        expires_in: {type: integer, minimum: 1}
         token_type: {type: string}
         user: {$ref: '#/components/schemas/AuthUser'}
     AuthSignup:

@@ -69,7 +69,6 @@ internal class PlaybackStore @Inject constructor(@ApplicationContext context: Co
         }
     }
 
-    /** Deletes the matching snapshot and fences writes already queued by the player. */
     @Synchronized
     fun purge(account: UUID) {
         retired.add(account)

@@ -8,6 +8,7 @@ import com.soundscape.app.core.domain.model.GenerationResultIssue
 import com.soundscape.app.core.domain.model.GenerationRequest
 import com.soundscape.app.core.domain.model.PlaylistInput
 import com.soundscape.app.core.domain.model.TrackAvailability
+import com.soundscape.app.core.domain.model.artistLabel
 import com.soundscape.app.core.domain.repository.PlaylistGenerator
 import com.soundscape.app.core.domain.repository.TrackMetadata
 import com.soundscape.app.core.domain.repository.TrackMetadataReader
@@ -50,9 +51,8 @@ class RemotePlaylistGeneration @Inject constructor(
             rows.map { row ->
                 val id = parseGeneratedId(row.id)
                 require(id in ids && row.durationMs > 0 && row.title.isNotBlank())
-                val artists = row.credits.sortedBy { it.order }.mapNotNull { it.artists?.name }
-                    .distinct().joinToString(", ").ifBlank { null }
-                TrackMetadata(id, row.title, artists, row.durationMs)
+                val credits = orderedCredits(row.credits)
+                TrackMetadata(id, row.title, credits.artistLabel(), row.durationMs, credits)
             }
         }
     }

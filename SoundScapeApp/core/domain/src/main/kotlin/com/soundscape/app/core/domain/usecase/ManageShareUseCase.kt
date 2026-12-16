@@ -16,9 +16,7 @@ import java.util.UUID
 private const val MIN_SHARE_TOKEN_LENGTH = 32
 private const val MAX_SHARE_TOKEN_LENGTH = 256
 
-/** Validates link commands and asks the server to enforce object access. */
 class ManageShareUseCase(private val shares: ShareRepository, private val clock: Clock = Clock.systemUTC()) {
-    /** Creates an expiring or non-expiring link for a shareable object. */
     suspend fun create(target: ShareTarget, expiresAt: Instant? = null): DomainResult<CreatedShare> {
         return when {
             target.kind == ShareKind.PROFILE -> invalid("kind", "unsupported_link_target")
@@ -27,10 +25,8 @@ class ManageShareUseCase(private val shares: ShareRepository, private val clock:
         }
     }
 
-    /** Revokes a managed link. */
     suspend fun revoke(shareId: UUID): DomainResult<Unit> = shares.revoke(shareId)
 
-    /** Opens only through server resolution, even for a known UUID. */
     suspend fun open(lookup: ShareLookup): DomainResult<OpenedShare> {
         val token = when (lookup) {
             is ShareLookup.Token -> lookup.value

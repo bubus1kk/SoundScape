@@ -10,10 +10,13 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.platform.app.InstrumentationRegistry
 import coil3.BitmapImage
 import coil3.ImageLoader
@@ -37,7 +40,7 @@ import com.soundscape.app.core.network.ConnectivityChecker
 import com.soundscape.app.core.network.MediaApi
 import com.soundscape.app.core.network.NetworkConfig
 import com.soundscape.app.core.network.NetworkModule
-import com.soundscape.app.media.EditorialMediaImagesModule
+import com.soundscape.app.media.createEditorialMediaImageLoader
 import com.soundscape.app.media.CityPhoto
 import com.soundscape.app.media.MediaImageException
 import com.soundscape.app.presentation.home.HomeScreen
@@ -135,6 +138,7 @@ class EditorialMediaImagesTest {
                     }
                 }
             }
+            revealCities()
             val placeholder = photoPixel(noCover.id)
             assertEquals(0, server.requestCount)
             server.enqueue(MockResponse().setResponseCode(404))
@@ -178,6 +182,7 @@ class EditorialMediaImagesTest {
                     }
                 }
             }
+            revealCities()
             val row = compose.onNodeWithTag("home-city-list")
             row.performScrollToIndex(cities.lastIndex)
             row.performScrollToIndex(0)
@@ -188,6 +193,51 @@ class EditorialMediaImagesTest {
             compose.waitUntil(5_000) { photoPixel(first.id) == Color.RED }
             compose.onNodeWithText(first.title).assertIsDisplayed()
         }
+    }
+
+    @Test
+    fun diaryPhotoRetriesWithFreshIdentityAndRendersDecodedBytes() = runBlocking {
+        withLoader { _, server, loader ->
+            val event = UUID.randomUUID()
+            val photo = UUID.randomUUID()
+            val identity = mutableStateOf(true)
+            var loads = 0
+            server.enqueue(MockResponse().setResponseCode(503))
+            server.enqueue(imageResponse(image(Bitmap.CompressFormat.PNG, Color.BLUE), "image/png"))
+            compose.setContent {
+                SoundScapeTheme {
+                    com.soundscape.app.navigation.EntryPhoto(loader, 0,
+                        androidx.compose.ui.Modifier, true, { identity.value }) {
+                        loads++
+                        listOf(MediaImageRequest(MediaObjectType.EVENT, event, photo))
+                    }
+                }
+            }
+            compose.waitUntil(20_000) {
+                compose.onAllNodes(androidx.compose.ui.test.hasText("Повторить")).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Повторить").performClick()
+            val matcher = androidx.compose.ui.test.hasContentDescription("Фотографии")
+            compose.waitUntil(20_000) {
+                server.requestCount == 2 && compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() &&
+                    compose.onAllNodes(androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(
+                        androidx.compose.ui.semantics.SemanticsProperties.ProgressBarRangeInfo))
+                        .fetchSemanticsNodes().isEmpty()
+            }
+            val bitmap = compose.onNode(matcher).captureToImage().toPixelMap()
+            assertEquals(Color.BLUE, bitmap[bitmap.width / 2, bitmap.height / 2].toArgb())
+            assertEquals(2, loads)
+            repeat(2) {
+                val body = server.takeRequest().body.readUtf8()
+                assertTrue(body.contains(photo.toString()) && body.contains(event.toString()))
+            }
+            identity.value = false
+            compose.onNode(matcher).assertDoesNotExist()
+        }
+    }
+
+    private fun revealCities() {
+        compose.onNodeWithTag("home-feed").performScrollToNode(hasTestTag("home-city-list"))
     }
 
     private fun city(index: Int) = MapPlace(
@@ -223,7 +273,7 @@ class EditorialMediaImagesTest {
             val reader = RemoteMediaReader(Lazy { api }, RemoteCall(
                 config, ConnectivityChecker { false }, NetworkErrorMapper(json),
             ))
-            val loader = EditorialMediaImagesModule.imageLoader(context, reader)
+            val loader = createEditorialMediaImageLoader(context, reader)
             try {
                 block(context, server, loader)
             } finally {

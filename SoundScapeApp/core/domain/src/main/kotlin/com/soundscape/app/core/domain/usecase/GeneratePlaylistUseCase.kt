@@ -15,9 +15,7 @@ private const val MAX_GENERATION_TRACKS = 50
 private const val MAX_GENERATION_FACETS = 20
 private const val MAX_GENERATION_PROMPT = 1000
 
-/** Validates input and returns an unsaved generation result from the server. */
 class GeneratePlaylistUseCase(private val auth: AuthRepository, private val generator: PlaylistGenerator) {
-    /** Requests and checks a preview without invoking playlist storage. */
     suspend operator fun invoke(request: GenerationRequest): DomainResult<GeneratedPlaylistDraft> =
         validateFilters(request.options)
             .flatMap { validateMode(request) }

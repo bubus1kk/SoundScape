@@ -19,7 +19,6 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 
-/** Routes an explicit discovery-card playback action through the shared controller. */
 @HiltViewModel
 internal class DiscoveryPlayback @Inject constructor(
     private val playback: PlaybackController,
@@ -30,17 +29,24 @@ internal class DiscoveryPlayback @Inject constructor(
     val failures = failed.asSharedFlow()
     private var action: Job? = null
 
-    /** Plays a selected recording or opens its currently verified external URI. */
     fun play(track: Track, open: (URI) -> Unit) {
         action?.cancel()
         action = viewModelScope.launch {
             if (track.availability == TrackAvailability.IN_APP) {
-                val result = playback.play(listOf(PlaybackTrack(track.id, track.title, track.artist)))
-                if (result is DomainResult.Failure) failed.tryEmit(Unit)
+                playInApp(PlaybackTrack(track.id, track.title, track.artist))
             } else {
                 openVerified(track, open)
             }
         }
+    }
+
+    fun playRecent(track: PlaybackTrack) {
+        action?.cancel()
+        action = viewModelScope.launch { playInApp(track) }
+    }
+
+    private suspend fun playInApp(track: PlaybackTrack) {
+        if (playback.play(listOf(track)) is DomainResult.Failure) failed.tryEmit(Unit)
     }
 
     private suspend fun openVerified(track: Track, open: (URI) -> Unit) {

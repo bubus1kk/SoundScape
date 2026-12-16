@@ -6,6 +6,8 @@ import com.soundscape.app.core.domain.model.DiscoveryPreferences
 import com.soundscape.app.core.domain.model.Track
 import com.soundscape.app.core.domain.model.TrackAvailability
 import com.soundscape.app.core.domain.repository.DiscoveryDeviceAccess
+import com.soundscape.app.core.domain.repository.DiscoverySettings
+import com.soundscape.app.presentation.haptics.HapticEffect
 import com.soundscape.app.core.domain.repository.ShakeGestureSource
 import com.soundscape.app.core.domain.repository.MusicPlaceRepository
 import com.soundscape.app.core.domain.repository.RandomSource
@@ -14,6 +16,7 @@ import com.soundscape.app.core.domain.usecase.GetNearbyPlacesUseCase
 import com.soundscape.app.core.domain.usecase.ShakeDiscoveryUseCase
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import com.soundscape.app.core.domain.model.CachedPage
 import com.soundscape.app.core.domain.model.CachedPageState
@@ -236,10 +239,12 @@ class MapViewModelTest {
         val city = place(MapPlaceKind.CITY)
         source.candidates = { DomainResult.Success(Page(listOf(city), false)) }
         val model = model(source)
-        val accepted = mutableListOf<Unit>()
+        val accepted = mutableListOf<HapticEffect>()
         motion.tryEmit(Unit)
         val disabled = backgroundScope.launch {
-            model.discovery.collectShakes(DiscoveryPreferences(shakeEnabled = false)) { accepted += Unit }
+            model.discovery.collectShakes(DiscoveryPreferences(shakeEnabled = false)) {
+                accepted += HapticEffect.Medium
+            }
         }
         runCurrent()
         motion.tryEmit(Unit)
@@ -248,14 +253,14 @@ class MapViewModelTest {
         assertTrue(disabled.isCompleted)
 
         val active = backgroundScope.launch {
-            model.discovery.collectShakes(DiscoveryPreferences()) { accepted += Unit }
+            model.discovery.collectShakes(DiscoveryPreferences()) { accepted += HapticEffect.Medium }
         }
         runCurrent()
         motion.tryEmit(Unit)
         runCurrent()
         motion.tryEmit(Unit)
         runCurrent()
-        assertEquals(1, accepted.size)
+        assertEquals(listOf(HapticEffect.Medium), accepted)
         assertEquals(1, source.discoveryReads)
         active.cancel()
         val flight = model.discovery.randomPlace.value as RandomPlace.Flight
@@ -263,6 +268,48 @@ class MapViewModelTest {
         motion.tryEmit(Unit)
         runCurrent()
         assertEquals(1, source.discoveryReads)
+    }
+
+    @Test fun shakeUsesCurrentSettingsAndConfirmsBeforeFailedRandomSearchCompletes() = runTest(dispatcher) {
+        val waiting = CompletableDeferred<DomainResult<Page<MapPlace>>>()
+        val source = Source().apply { candidates = { waiting.await() } }
+        val savedPreferences = MutableStateFlow(DiscoveryPreferences(shakeEnabled = false, hapticsEnabled = false))
+        val settings = object : DiscoverySettings {
+            override val preferences = savedPreferences
+            override suspend fun update(preferences: DiscoveryPreferences) = error("Unexpected update")
+            override suspend fun setHapticsEnabled(enabled: Boolean) = error("Unexpected update")
+        }
+        val device = MutableStateFlow(DeviceAccess.UNAVAILABLE)
+        val model = model(source, settings = settings, shakeAccess = device)
+        var allowed = true
+        var accepted = 0
+        backgroundScope.launch {
+            model.discovery.collectShakes(DiscoveryPreferences(), { allowed }) { accepted++ }
+        }
+        runCurrent()
+        motion.emit(Unit)
+        runCurrent()
+        savedPreferences.value = savedPreferences.value.copy(shakeEnabled = true)
+        motion.emit(Unit)
+        runCurrent()
+        device.value = DeviceAccess.AVAILABLE
+        allowed = false
+        motion.emit(Unit)
+        runCurrent()
+        assertEquals(0, accepted)
+        assertEquals(0, source.discoveryReads)
+
+        allowed = true
+        motion.emit(Unit)
+        runCurrent()
+        assertEquals(1, accepted)
+        assertEquals(RandomPlace.Loading, model.discovery.randomPlace.value)
+        waiting.complete(DomainResult.Failure(DomainError.Server))
+        runCurrent()
+        assertEquals(RandomPlace.Failed, model.discovery.randomPlace.value)
+        model.discovery.dismissRandomNotice()
+        assertEquals(RandomPlace.Idle, model.discovery.randomPlace.value)
+        assertEquals(1, accepted)
     }
 
     @Test fun deniedLocationDoesNotReachNearbyRepositoryAndPreservesManualMap() = runTest(dispatcher) {
@@ -278,6 +325,82 @@ class MapViewModelTest {
         assertEquals(1, source.reads.size)
     }
 
+    @Test fun shakeResumesAfterNearbyShowsTheEmptyResultBanner() = runTest(dispatcher) {
+        val source = Source()
+        val fix = CompletableDeferred<DomainResult<GeoPoint>>()
+        val model = model(source, location = { fix.await() })
+        var accepted = 0
+        backgroundScope.launch { model.discovery.collectShakes(DiscoveryPreferences()) { accepted++ } }
+        model.loadNearby()
+        runCurrent()
+        motion.emit(Unit)
+        runCurrent()
+        assertEquals(0, accepted)
+        assertEquals(NearbyPlaces.Loading, model.discovery.nearbyPlaces.value)
+
+        fix.complete(GeoPoint.create(10.0, 10.0))
+        runCurrent()
+        assertEquals(NearbyPlaces.Results(emptyList(), false), model.discovery.nearbyPlaces.value)
+        motion.emit(Unit)
+        runCurrent()
+        assertEquals(1, accepted)
+        assertEquals(NearbyPlaces.Idle, model.discovery.nearbyPlaces.value)
+        assertEquals(RandomPlace.Empty, model.discovery.randomPlace.value)
+    }
+
+    @Test fun editorialFlightAndCardDoNotWaitForMusicOnEitherEntryPoint() = runTest(dispatcher) {
+        val city = place(MapPlaceKind.CITY).copy(isEditorialCity = true)
+        val link = CompletableDeferred<DomainResult<List<Track>>>()
+        val source = Source().apply {
+            candidates = { DomainResult.Success(Page(listOf(city), false)) }
+            linked = { link.await() }
+        }
+        val model = model(source)
+        model.discovery.chooseRandomPlace()
+        runCurrent()
+        val flight = model.discovery.randomPlace.value as RandomPlace.Flight
+        assertNull(flight.track)
+        model.discovery.finishRandomFlight(flight, arrived = true)
+        assertEquals(city, model.state.value.selected)
+        assertNull(model.discovery.music.state.value?.result)
+        link.complete(DomainResult.Success(emptyList()))
+        runCurrent()
+        assertEquals(DomainResult.Success<Track?>(null), model.discovery.music.state.value?.result)
+
+        model.select(null)
+        source.linked = { kotlinx.coroutines.awaitCancellation() }
+        var pulses = 0
+        backgroundScope.launch { model.discovery.collectShakes(DiscoveryPreferences()) { pulses++ } }
+        runCurrent()
+        motion.emit(Unit)
+        runCurrent()
+        val shakeFlight = model.discovery.randomPlace.value as RandomPlace.Flight
+        model.discovery.finishRandomFlight(shakeFlight, arrived = true)
+        assertEquals(city, model.state.value.selected)
+        assertEquals(1, pulses)
+        advanceTimeBy(15_001)
+        runCurrent()
+        assertEquals(DomainResult.Failure(DomainError.Timeout), model.discovery.music.state.value?.result)
+        assertEquals(city, model.state.value.selected)
+    }
+
+    @Test fun failedMusicAndLateResultsDoNotCloseOrReplaceEditorialCards() = runTest(dispatcher) {
+        val city = place(MapPlaceKind.CITY).copy(isEditorialCity = true)
+        val source = Source().apply {
+            candidates = { DomainResult.Success(Page(listOf(city), false)) }
+            linked = { DomainResult.Failure(DomainError.Server) }
+        }
+        val model = model(source)
+        model.discovery.chooseRandomPlace()
+        runCurrent()
+        val flight = model.discovery.randomPlace.value as RandomPlace.Flight
+        model.discovery.finishRandomFlight(flight, arrived = true)
+        assertEquals(city, model.state.value.selected)
+        assertEquals(DomainResult.Failure(DomainError.Server), model.discovery.music.state.value?.result)
+        model.select(null)
+        assertNull(model.discovery.music.state.value)
+    }
+
     @Test fun cancellingNearbyDiscardsItsResultAndPreservesManualMap() = runTest(dispatcher) {
         val source = Source()
         val fix = CompletableDeferred<DomainResult<GeoPoint>>()
@@ -290,6 +413,45 @@ class MapViewModelTest {
         runCurrent()
         assertEquals(NearbyPlaces.Idle, model.discovery.nearbyPlaces.value)
         assertEquals(0, source.nearbyReads)
+    }
+
+    @Test fun selectingCityReadsOnlyItsPublishedDetailAndKeepsItDuringViewportUpdates() = runTest(dispatcher) {
+        val city = place(MapPlaceKind.CITY)
+        val playlist = UUID.randomUUID()
+        val source = Source().apply { read = { _, _ -> DomainResult.Success(Page(listOf(city), false)) } }
+        val cards = object : PlaceCards {
+            override suspend fun getPlace(id: UUID): DomainResult<MusicPlace> {
+                assertEquals(city.id, id)
+                return DomainResult.Success(MusicPlace(id, city.title, city.coordinates, playlistId = playlist))
+            }
+        }
+        val vm = model(source, cards)
+        vm.onCameraIdle(first)
+        advanceTimeBy(300)
+        runCurrent()
+        vm.select(city.id)
+        runCurrent()
+        assertEquals(playlist, vm.state.value.selected?.playlistId)
+        assertEquals(RandomPlace.Idle, vm.discovery.randomPlace.value)
+
+        vm.onCameraIdle(second)
+        advanceTimeBy(300)
+        runCurrent()
+        assertEquals(playlist, vm.state.value.selected?.playlistId)
+    }
+
+    @Test fun selectingPublicPinLoadsAnExternalTrackWithoutStartingDiscovery() = runTest(dispatcher) {
+        val pin = place(MapPlaceKind.PIN)
+        val source = Source().apply { read = { _, _ -> DomainResult.Success(Page(listOf(pin), false)) } }
+        val vm = model(source)
+        vm.onCameraIdle(first)
+        advanceTimeBy(300)
+        runCurrent()
+        vm.select(pin.id)
+        runCurrent()
+
+        assertEquals(source.track, vm.state.value.discoveryTrack)
+        assertEquals(RandomPlace.Idle, vm.discovery.randomPlace.value)
     }
 
     @Test fun opensSearchPlaceByIdWithoutLoadingViewport() = runTest(dispatcher) {
@@ -312,20 +474,22 @@ class MapViewModelTest {
 
     private fun model(
         source: Source, cards: PlaceCards? = null,
+        settings: DiscoverySettings? = null,
+        shakeAccess: kotlinx.coroutines.flow.Flow<DeviceAccess> = flowOf(DeviceAccess.AVAILABLE),
         location: suspend () -> DomainResult<GeoPoint> = { DomainResult.Failure(DomainError.LocationPermissionDenied) },
     ) = MapViewModel(
         GetVisiblePlacesUseCase(source), ObserveVisiblePlacesUseCase(source),
-        RefreshVisiblePlacesUseCase(source), cards,
+        RefreshVisiblePlacesUseCase(source), cards, placeMusic = source,
         nearby = GetNearbyPlacesUseCase(object : com.soundscape.app.core.domain.repository.LocationProvider {
             override suspend fun currentLocation() = location()
         }, source),
         shake = ShakeDiscoveryUseCase(DiscoverRandomPlaceTrackUseCase(source, object : RandomSource {
             override fun nextIndex(upperBoundExclusive: Int) = DomainResult.Success(0)
         })),
-        motion = object : ShakeGestureSource { override val events = motion },
+        settings = settings, motion = object : ShakeGestureSource { override val events = motion },
         deviceAccess = object : DiscoveryDeviceAccess {
             override val locationAccess = flowOf(DeviceAccess.PERMISSION_REQUIRED)
-            override val shakeAccess = flowOf(DeviceAccess.AVAILABLE)
+            override val shakeAccess: kotlinx.coroutines.flow.Flow<DeviceAccess> = shakeAccess
         },
     ).also { store.put("map", it) }
 
@@ -337,13 +501,14 @@ class MapViewModelTest {
         var discoveryReads = 0
         var nearbyReads = 0
         var candidates: suspend () -> DomainResult<Page<MapPlace>> = { DomainResult.Success(Page(emptyList(), false)) }
+        var linked: suspend () -> DomainResult<List<Track>> = { DomainResult.Success(listOf(track)) }
 
         override suspend fun getDiscoveryCandidates(page: PageRequest): DomainResult<Page<MapPlace>> {
             discoveryReads++
             return candidates()
         }
 
-        override suspend fun getDiscoveryTracks(placeId: UUID, kind: MapPlaceKind) = DomainResult.Success(listOf(track))
+        override suspend fun getDiscoveryTracks(placeId: UUID, kind: MapPlaceKind) = linked()
 
         override suspend fun getNearby(
             center: GeoPoint, radiusMeters: Int, page: PageRequest,

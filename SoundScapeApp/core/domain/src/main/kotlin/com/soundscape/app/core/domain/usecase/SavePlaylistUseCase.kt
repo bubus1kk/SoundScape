@@ -9,9 +9,11 @@ import com.soundscape.app.core.domain.repository.AuthRepository
 import com.soundscape.app.core.domain.repository.PlaylistRepository
 import java.util.UUID
 
-/** Saves a user playlist, retaining the expected revision on edits. */
 class SavePlaylistUseCase(private val auth: AuthRepository, private val playlists: PlaylistRepository) {
-    /** Validates the ordered track list and delegates the authorized mutation. */
+    companion object {
+        fun validate(input: PlaylistInput): DomainResult<Unit> = validatePlaylist(input)
+    }
+
     suspend operator fun invoke(
         id: UUID,
         input: PlaylistInput,

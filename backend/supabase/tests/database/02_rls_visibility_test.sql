@@ -93,7 +93,7 @@ SELECT is((SELECT count(*)::integer FROM public.music_journeys x CROSS JOIN pg_t
            WHERE x.id IN (c.journey_public, c.journey_unlisted, c.journey_private)), 3,
           'owner sees 3 of 3 music_journeys records');
 SELECT results_eq(
-    $$UPDATE public.profiles SET username = username || '_ok'
+    $$UPDATE public.profiles SET username = left(username, 37) || '_ok'
       WHERE id = (SELECT owner_id FROM pg_temp.ss_rls_ctx) RETURNING id$$,
     $$SELECT owner_id FROM pg_temp.ss_rls_ctx$$,
     'Owner may update own username');
@@ -149,7 +149,7 @@ SELECT is((SELECT count(*)::integer FROM public.music_journeys x CROSS JOIN pg_t
            WHERE x.id IN (c.journey_public, c.journey_unlisted, c.journey_private)), 1,
           'viewer sees 1 of 3 music_journeys records');
 SELECT is_empty(
-    $$UPDATE public.profiles SET username = username || '_bad'
+    $$UPDATE public.profiles SET username = left(username, 36) || '_bad'
       WHERE id = (SELECT owner_id FROM pg_temp.ss_rls_ctx) RETURNING id$$,
     'Second user cannot update owner profile');
 SELECT is((SELECT count(*)::integer FROM storage.objects

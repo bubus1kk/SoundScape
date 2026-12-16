@@ -9,6 +9,31 @@ import org.junit.Test
 class DiscoverRandomPlaceTrackUseCaseTest {
     private val places = FakePlaces()
 
+    @Test fun `editorial city is selected before its music is requested`() = runTest {
+        val city = mapPlace.copy(isEditorialCity = true)
+        places.result = DomainResult.Success(Page(listOf(city), false))
+        val discovery = DiscoverRandomPlaceTrackUseCase(places, FakeRandom())
+        assertEquals(DomainResult.Success(Discovery(city, null)), discovery())
+        assertEquals(0, places.linkedCalls)
+        assertEquals(DomainResult.Success(track()), discovery.loadMusic(city))
+    }
+
+    @Test fun `prepared candidate is revalidated and stale eligibility is discarded`() = runTest {
+        val city = mapPlace.copy(isEditorialCity = true)
+        places.result = DomainResult.Success(Page(listOf(city), false))
+        val discovery = DiscoverRandomPlaceTrackUseCase(places, FakeRandom())
+        discovery.prepare()
+        discovery.prepare()
+        places.revalidated = city
+        repeat(2) { assertEquals(DomainResult.Success(Discovery(city, null)), discovery()) }
+        assertEquals(1, places.calls)
+        assertEquals(2, places.revalidations)
+        places.revalidated = null
+        places.result = DomainResult.Success(Page(emptyList(), false))
+        assertEquals(DomainResult.Success<Discovery?>(null), discovery())
+        assertEquals(2, places.calls)
+    }
+
     @Test fun `deterministic selection uses track linked to chosen public candidate`() = runTest {
         val chosen = mapPlace.copy(id = otherId, kind = MapPlaceKind.PIN)
         places.result = DomainResult.Success(Page(listOf(mapPlace, chosen), true))

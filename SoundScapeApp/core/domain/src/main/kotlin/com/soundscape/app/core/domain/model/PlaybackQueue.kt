@@ -3,22 +3,21 @@ package com.soundscape.app.core.domain.model
 import java.util.UUID
 import kotlin.time.Duration
 
-/** A queue occurrence has its own identity, so a recording can be enqueued several times. */
 data class QueueEntry(val id: UUID, val trackId: UUID)
 
-/** Catalog identity and display fields used by playback clients and media controls. */
-data class PlaybackTrack(val id: UUID, val title: String? = null, val artist: String? = null)
+data class PlaybackTrack(
+    val id: UUID,
+    val title: String? = null,
+    val artist: String? = null,
+    val credits: List<ArtistCredit> = emptyList(),
+)
 
-/** Playback progression at the queue boundary. */
 enum class RepeatMode { OFF, ONE, ALL }
 
-/** Current state of the single global player. */
 enum class PlaybackStatus { IDLE, BUFFERING, PLAYING, PAUSED, ENDED, FAILED }
 
-/** Failure reported by the platform playback engine. */
 enum class PlaybackIssue { AUDIO_FOCUS, DECODING, FORMAT, SERVICE, PLAYER }
 
-/** Observable player state using stable queue and track IDs. */
 data class PlaybackState(
     val queue: PlaybackQueue = PlaybackQueue(),
     val status: PlaybackStatus = PlaybackStatus.IDLE,
@@ -31,7 +30,6 @@ data class PlaybackState(
     val skippedExternal: Int = 0,
 )
 
-/** Persistable global queue. Shuffle order is a permutation of its occurrence IDs. */
 data class PlaybackQueue(
     val entries: List<QueueEntry> = emptyList(),
     val currentId: UUID? = null,
@@ -44,16 +42,12 @@ data class PlaybackQueue(
         require(shuffleOrder == null || (shuffleOrder.size == ids.size && shuffleOrder.toSet() == ids))
     }
 
-    /** Active occurrence, when one is selected. */
     val current: QueueEntry? get() = entries.firstOrNull { it.id == currentId }
 
-    /** In playback order, adds a recording after the current one or at the beginning. */
     fun insertNext(entry: QueueEntry): PlaybackQueue = insert(entry, next = true)
 
-    /** In playback order, appends a recording. */
     fun append(entry: QueueEntry): PlaybackQueue = insert(entry, next = false)
 
-    /** Removes one occurrence and selects its playback successor if it was active. */
     fun remove(id: UUID): PlaybackQueue {
         val updatedCurrent = if (currentId == id) advance() else currentId
         return copy(
@@ -63,7 +57,6 @@ data class PlaybackQueue(
         )
     }
 
-    /** Moves an occurrence to a zero-based position in the active order. */
     fun move(id: UUID, index: Int): DomainResult<PlaybackQueue> {
         val order = order()
         val error = when {
@@ -79,7 +72,6 @@ data class PlaybackQueue(
         )
     }
 
-    /** Resolves the next occurrence after explicit navigation or natural completion. */
     fun advance(onCompletion: Boolean = false): UUID? {
         if (onCompletion && repeat == RepeatMode.ONE && currentId != null) return currentId
         val order = order()
@@ -87,7 +79,6 @@ data class PlaybackQueue(
         return order.getOrNull(next) ?: order.firstOrNull().takeIf { repeat == RepeatMode.ALL }
     }
 
-    /** Resolves the previous occurrence, wrapping for Repeat All. */
     fun previous(): UUID? {
         val order = order()
         return order.getOrNull(order.indexOf(currentId) - 1)

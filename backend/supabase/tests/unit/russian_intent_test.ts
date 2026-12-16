@@ -1,9 +1,31 @@
 import assert from 'node:assert/strict';
-import { intentRelevance, parseMusicIntent } from '../../functions/_shared/music_intent.ts';
+import { addGeographicMusicEvidence, intentRelevance, parseMusicIntent } from '../../functions/_shared/music_intent.ts';
 
 const vocabulary={genres:['Synthwave','Dark Jazz','Jazz','Rock','Electronic','Lo-Fi','Ambient','Hip-Hop/Rap'],
   moods:['Peaceful','Melancholic','Energetic','Atmospheric']};
 const modelReply={kind:'MOOD',genres:['Jazz'],moods:['Peaceful'],requiredGenres:[],excludedGenres:[],target:''};
+
+Deno.test('v11 public descriptions contribute cues across stops without overriding exclusions',()=>{
+  const intent=parseMusicIntent({...modelReply,genres:[],moods:[],excludedGenres:['Jazz']},vocabulary);
+  const result=addGeographicMusicEvidence(intent,{...vocabulary,moods:['Energizing','Peaceful']},
+    {mode:'JOURNEY',prompt:'',genre:'',mood:'',context:[
+      {title:'A',description:'Клубная культура'}, {title:'B',description:'Неспешная прогулка и джаз'}]});
+  assert.deepEqual(result.genres,['Electronic','Ambient']);
+  assert.deepEqual(result.moods,['Energizing','Peaceful']);
+  for(const prompt of ['исключительно джаз','exclusively jazz']){
+    assert.deepEqual(parseMusicIntent(modelReply,vocabulary,{mode:'QUICK',contextCount:0,prompt,genre:''}).requiredGenres,['Jazz']);
+  }
+});
+
+Deno.test('model preferences cannot invent strict constraints or remove explicit ones',()=>{
+  const request={mode:'QUICK' as const,contextCount:0,prompt:'Без вокала, кроме рока',genre:''};
+  const intent=parseMusicIntent({...modelReply,requiredGenres:['Ambient'],excludedGenres:['Electronic']},vocabulary,request);
+  assert.equal(intent.requiredGenres,undefined);
+  assert.deepEqual(intent.excludedGenres,['Rock']);
+  assert.equal(intent.instrumentalOnly,true);
+  assert.equal(parseMusicIntent(modelReply,vocabulary,{...request,prompt:'«Без вокала»'}).instrumentalOnly,true);
+  assert.equal(parseMusicIntent(modelReply,vocabulary,{...request,prompt:'Prefer instrumental jazz'}).instrumentalOnly,undefined);
+});
 
 for (const [prompt,kind,genre] of [
   ['Ночной город','PLACE','Synthwave'],
@@ -53,9 +75,10 @@ Deno.test('strict genres survive omission, reject conflicts and do not infer unv
   assert.throws(()=>parseMusicIntent(modelReply,vocabulary,{...request,prompt:'only metal'}),
     {code:'NO_CANDIDATES'});
   assert.throws(()=>parseMusicIntent({...modelReply,bpm:120},vocabulary,request),{code:'AI_INVALID_RESULT'});
-  for(const prompt of ['Background jazz, no vocals','Только инструментальная музыка','Строго 120 BPM']) {
-    assert.throws(()=>parseMusicIntent(modelReply,vocabulary,{...request,prompt}),{code:'NO_CANDIDATES'});
+  for(const prompt of ['Background jazz, no vocals','Только инструментальная музыка','энергичный инструментал без слов']) {
+    assert.equal(parseMusicIntent(modelReply,vocabulary,{...request,prompt}).instrumentalOnly,true);
   }
+  assert.throws(()=>parseMusicIntent(modelReply,vocabulary,{...request,prompt:'Строго 120 BPM'}),{code:'NO_CANDIDATES'});
   assert.doesNotThrow(()=>parseMusicIntent(modelReply,vocabulary,
     {...request,prompt:'Спокойная электроника без агрессивного звучания'}));
   assert.equal(parseMusicIntent({...modelReply,kind:'TRACK',target:'No Vocals'},vocabulary,

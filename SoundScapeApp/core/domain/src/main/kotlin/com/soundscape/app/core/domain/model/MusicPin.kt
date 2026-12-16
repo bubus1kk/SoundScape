@@ -3,10 +3,8 @@ package com.soundscape.app.core.domain.model
 import java.time.LocalDate
 import java.util.UUID
 
-/** Opaque reference to an attached media item. */
 data class MediaReference(val value: String)
 
-/** An ordered collection of tracks pinned to a point on the map. */
 data class MusicPin(
     val id: UUID,
     val ownerId: UUID,
@@ -19,7 +17,6 @@ data class MusicPin(
     val description: String? = null,
     val visitDate: LocalDate? = null,
 ) {
-    /** Checks the stored pin revision and attachment constraints. */
     fun validate(): DomainResult<Unit> = validateTitle(title).flatMap {
         if (revision < 1) invalid("revision", "positive")
         else validateAttachments(trackIds, photos, MAX_PIN_PHOTOS)

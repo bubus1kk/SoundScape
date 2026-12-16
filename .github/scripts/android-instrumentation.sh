@@ -14,11 +14,34 @@ adb shell '
   settings get global animator_duration_scale
 ' > "$diagnostics/device.txt"
 
-if sh ./gradlew :core:database:connectedDebugAndroidTest :core:data:connectedDebugAndroidTest \
-    :app:connectedDebugAndroidTest --max-workers=1 --no-daemon; then
-    exit 0
-else
-    status=$?
+snapshot() {
+    {
+        date -u
+        adb shell dumpsys window | grep -E 'mCurrentFocus=|mFocusedApp=|mShowingLockscreen=|mInputMethodTarget='
+        adb shell dumpsys activity activities | grep -E 'topResumedActivity=|mResumedActivity:'
+        adb shell dumpsys power | grep 'mWakefulness='
+        adb shell dumpsys window policy | grep -E 'showing=|occluded=|mAwake='
+        adb shell dumpsys input_method | grep -E 'mInputShown=|mShowRequested='
+    } > "$diagnostics/$1.txt"
+}
+
+status=1
+if python3 ../.github/scripts/await-launcher.py; then
+    snapshot ready || :
+    (
+        adb logcat -T 1 -m 1 -v threadtime -e 'failed: ' TestRunner:E '*:S' > "$diagnostics/first-error.txt" &
+        reader=$!
+        trap 'kill "$reader" 2>/dev/null || :; exit 0' TERM
+        if wait "$reader"; then
+            snapshot first-error-state || :
+        fi
+    ) &
+    watcher=$!
+    status=0
+    sh ./gradlew :core:database:connectedDebugAndroidTest :core:data:connectedDebugAndroidTest \
+        :app:connectedDebugAndroidTest --max-workers=1 --no-daemon || status=$?
+    kill "$watcher" 2>/dev/null || :
+    if [ "$status" -eq 0 ]; then exit 0; fi
 fi
 
 # Diagnostics run while the emulator is still alive. Preserve the Gradle failure status.

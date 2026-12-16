@@ -8,6 +8,12 @@ plugins {
     alias(libs.plugins.detekt)
 }
 
+tasks.register("prepareInstrumentationHost") {
+    val host = configurations.getByName("unified-test-platform-android-test-plugin-host-additional-test-output")
+    inputs.files(host)
+    doLast { logger.lifecycle("Resolved ${inputs.files.files.size} UTP host artifacts") }
+}
+
 val supabaseUrl = providers.gradleProperty("soundscape.supabaseUrl")
     .orElse(providers.environmentVariable("SOUNDSCAPE_SUPABASE_URL")).orElse("")
 val supabasePublishableKey = providers.gradleProperty("soundscape.supabasePublishableKey")
@@ -87,6 +93,8 @@ detekt {
 dependencies {
     implementation(libs.coil.core)
     implementation(libs.coil.compose.core)
+    implementation(libs.coil.network.okhttp)
+    implementation(libs.okhttp)
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.play.services.location)
     androidTestImplementation(libs.mockwebserver)
@@ -107,8 +115,6 @@ dependencies {
     implementation(libs.androidx.lifecycle.viewmodel)
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.session)
-    implementation(libs.androidx.work.runtime)
-    androidTestImplementation(libs.androidx.work.testing)
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
     implementation(platform(libs.androidx.compose.bom))

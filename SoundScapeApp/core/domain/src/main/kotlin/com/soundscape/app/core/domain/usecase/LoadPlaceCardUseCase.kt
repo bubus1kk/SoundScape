@@ -9,20 +9,15 @@ import com.soundscape.app.core.domain.model.Playlist
 import com.soundscape.app.core.domain.repository.MusicPins
 import com.soundscape.app.core.domain.repository.PlaylistReader
 
-/** A place map result can resolve to either a city card or an accessible pin. */
 sealed interface PlaceCard {
-    /** A city card with its published playlist when available. */
     data class City(val summary: MapPlace, val officialPlaylist: Playlist?) : PlaceCard
-    /** A card for a music pin accessible to the caller. */
     data class Pin(val pin: MusicPin) : PlaceCard
 }
 
-/** Resolves an existing map result without treating pin and place UUIDs as interchangeable. */
 class LoadPlaceCardUseCase(
     private val playlists: PlaylistReader,
     private val pins: MusicPins,
 ) {
-    /** Loads only the server-visible content referenced by the selected map item. */
     suspend operator fun invoke(place: MapPlace): DomainResult<PlaceCard> = when (place.kind) {
         MapPlaceKind.CITY -> city(place)
         MapPlaceKind.PIN -> when (val result = pins.get(place.id)) {

@@ -40,6 +40,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
@@ -62,6 +63,7 @@ import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTheme
 import com.soundscape.app.core.domain.model.ProfileMaterial
 import com.soundscape.app.core.domain.model.PublicProfile
 import com.soundscape.app.core.domain.model.UserProfile
+import com.soundscape.app.core.domain.model.privateProfileTitle
 import com.soundscape.app.presentation.R
 import java.util.UUID
 
@@ -94,8 +96,13 @@ data class ProfileEditorActions(
     val save: () -> Unit,
 )
 
+typealias ProfilePhotoRenderer = @Composable (UserProfile) -> Unit
+
+val LocalProfilePhoto = staticCompositionLocalOf<ProfilePhotoRenderer> { {} }
+
 @Composable
-fun PersonalProfileScreen(state: ProfileLoad<UserProfile>, actions: PersonalProfileActions) {
+fun PersonalProfileScreen(
+    state: ProfileLoad<UserProfile>, actions: PersonalProfileActions, privateEmail: String? = null) {
     var confirmLogout by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
         ProfileHeader(
@@ -103,7 +110,8 @@ fun PersonalProfileScreen(state: ProfileLoad<UserProfile>, actions: PersonalProf
             compact = true,
         )
         if (state is ProfileLoad.Content) {
-            PersonalContent(state.data, state.offline, actions) { confirmLogout = true }
+            val title = state.data.privateProfileTitle(privateEmail) ?: stringResource(R.string.profile_unnamed)
+            PersonalContent(state.data, title, state.offline, actions) { confirmLogout = true }
         } else {
             ProfileLoadBody(state, actions.back, actions.retry, actions.signIn)
         }
@@ -120,7 +128,7 @@ fun PersonalProfileScreen(state: ProfileLoad<UserProfile>, actions: PersonalProf
 
 @Composable
 private fun PersonalContent(
-    profile: UserProfile, offline: Boolean, actions: PersonalProfileActions, requestLogout: () -> Unit,
+    profile: UserProfile, title: String, offline: Boolean, actions: PersonalProfileActions, requestLogout: () -> Unit,
 ) {
     val spacing = SoundScapeTheme.spacing
     Column(
@@ -130,7 +138,7 @@ private fun PersonalContent(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         if (offline) ProfileStatus(R.string.profile_offline, R.string.profile_offline_own)
-        PersonalProfileCard(profile, actions)
+        PersonalProfileCard(profile, title, actions)
         Row(
             Modifier.fillMaxWidth().padding(top = spacing.space4),
             horizontalArrangement = Arrangement.spacedBy(spacing.space8),
@@ -166,7 +174,7 @@ private fun PersonalContent(
 }
 
 @Composable
-private fun PersonalProfileCard(profile: UserProfile, actions: PersonalProfileActions) {
+private fun PersonalProfileCard(profile: UserProfile, title: String, actions: PersonalProfileActions) {
     val spacing = SoundScapeTheme.spacing
     val colors = SoundScapeTheme.colors
     val bio = profile.bio?.takeUnless(String::isBlank)
@@ -183,14 +191,16 @@ private fun PersonalProfileCard(profile: UserProfile, actions: PersonalProfileAc
                     Modifier.size(78.dp).background(colors.primarySoft, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(painterResource(R.drawable.ic_user), null, Modifier.size(32.dp), tint = colors.primary)
+                    ProfileAvatar(profile.displayName, Modifier.size(78.dp)) {
+                        if (profile.hasAvatar) LocalProfilePhoto.current(profile)
+                    }
                 }
                 Column(
                     Modifier.weight(1f).padding(top = if (bio == null) spacing.space0 else spacing.space4),
                     verticalArrangement = Arrangement.spacedBy(spacing.space12),
                 ) {
                     Text(
-                        profile.displayName, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        title, maxLines = 2, overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.titleMedium, color = colors.text,
                     )
                     if (bio != null) {
@@ -481,7 +491,9 @@ private fun ProfileCard(profile: UserProfile, actions: @Composable () -> Unit) {
                 horizontalArrangement = Arrangement.spacedBy(spacing.space12),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                ProfileAvatar(profile.displayName, Modifier.size(72.dp))
+                ProfileAvatar(profile.displayName, Modifier.size(72.dp)) {
+                    if (profile.hasAvatar) LocalProfilePhoto.current(profile)
+                }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(spacing.space4)) {
                     Text(profile.displayName, style = MaterialTheme.typography.titleLarge)
                     profile.bio?.takeIf { it.isNotBlank() }?.let { ProfileCaption(it) }

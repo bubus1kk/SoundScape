@@ -54,7 +54,7 @@ fun PlaceSummaryDto.toDomain(): MapPlace {
     require(point is DomainResult.Success)
     require(title.isNotBlank())
     return MapPlace(parseUuid(id), MapPlaceKind.valueOf(kind), title, point.value,
-        description, playlistId?.let(::parseUuid), coverPath)
+        description, playlistId?.let(::parseUuid), coverPath, isEditorialCity, discoveryTrackIds?.map(::parseUuid))
 }
 fun TrackViewDto.toDomain(): Track {
     val track = Track(parseUuid(id), title, artist, durationMs.milliseconds,
@@ -83,11 +83,14 @@ class NetworkErrorMapper @Inject constructor(private val json: Json) {
         val code = errorCode(error)
         val message = (error?.get("message") as? JsonPrimitive)?.contentOrNull
         return when {
+            status == 400 && code == "email_not_confirmed" -> DomainError.EmailNotConfirmed
+            code == "otp_expired" -> DomainError.Validation("proof", "invalid_code")
             code == "INVALID_API_KEY" -> DomainError.Server
             code == "session_expired" -> DomainError.SessionUnavailable(SessionFailure.EXPIRED)
             code in revokedSessionCodes -> DomainError.SessionUnavailable(SessionFailure.REVOKED)
             code == "AI_INVALID_RESULT" -> DomainError.InvalidGeneration(GenerationResultIssue.SERVER_REJECTED)
             code == "NO_CANDIDATES" -> DomainError.NoCandidates
+            code == "NO_VERIFIED_INSTRUMENTALS" -> DomainError.Validation("prompt", "no_verified_instrumentals")
             code in unavailableSourceCodes -> DomainError.SourceUnavailable(retryAfter(retry))
             status >= 500 -> DomainError.Server
             status == 429 -> DomainError.RateLimited(retryAfter(retry))
@@ -126,8 +129,13 @@ class NetworkErrorMapper @Inject constructor(private val json: Json) {
             code == "PT401" && message == "AUTH_REQUIRED") DomainError.Unauthenticated
         else DomainError.Unexpected
     private fun validationError(code: String?, message: String?): DomainError =
-        if (code == "NO_CANDIDATES") DomainError.NoCandidates
+        if (code == "PT422" && message == "INVALID_PIN_REFERENCE") DomainError.Validation("pin", "inaccessible")
+        else if (code == "PT422" && message == "INVALID_MEDIA_PATH") DomainError.Validation("photo", "unavailable")
+        else if (code == "NO_CANDIDATES") DomainError.NoCandidates
         else if (code == "invalid_credentials") DomainError.InvalidCredentials
+        else if (code == "weak_password") DomainError.Validation("password", "weak_password")
+        else if (code == "same_password") DomainError.Validation("password", "same_password")
+        else if (code == "email_address_invalid") DomainError.Validation("email", "invalid_email")
         else if (code in requestValidationCodes || code == "PT422" && message != null)
             DomainError.Validation("request", "invalid_request")
         else DomainError.Unexpected
@@ -140,11 +148,9 @@ class RemoteCall @Inject constructor(
     suspend fun <T : Any, R> execute(request: suspend () -> Response<T>, map: (T) -> R): DomainResult<R> =
         execute(request, { null }, map)
 
-    /** Executes an operation whose successful response is allowed to have no body. */
     suspend fun executeEmpty(request: suspend () -> Response<Void>): DomainResult<Unit> =
         executeResponse(request) { Unit }
 
-    /** Supplies the status and deserialized body for operations with distinct successful statuses. */
     suspend fun <T : Any, R> executeStatus(
         request: suspend () -> Response<T>, map: (Int, T) -> R,
     ): DomainResult<R> = executeResponse(request) { map(it.code(), requireNotNull(it.body())) }

@@ -11,7 +11,9 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.system.ErrnoException
 import android.system.Os
+import android.system.OsConstants
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
@@ -21,10 +23,10 @@ import com.soundscape.app.core.domain.model.DomainResult
 import com.soundscape.app.core.domain.repository.AudioDownloads
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
+import java.io.FileDescriptor
+import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
-import java.io.FileDescriptor
-import java.net.HttpURLConnection
 import java.net.URI
 import java.nio.ByteBuffer
 import java.time.Clock
@@ -32,34 +34,51 @@ import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
+import okhttp3.Call
+import okhttp3.OkHttpClient
+import okhttp3.Request
 
 private const val MP3 = "audio/mpeg"
-private const val HTTP_TIMEOUT_MS = 15_000
+private const val HTTP_OK = 200
+private const val UPDATE_BYTES = 64 * 1024
+private val client by lazy {
+    OkHttpClient.Builder().followRedirects(false).followSslRedirects(false).build()
+}
 
 internal sealed interface DownloadProgress {
     data object Idle : DownloadProgress
+    data object Checking : DownloadProgress
+    data object NoSpace : DownloadProgress
+    data object Failed : DownloadProgress
+    data object Denied : DownloadProgress
     data class Copying(val bytes: Long, val total: Long?) : DownloadProgress
     data class Complete(val uri: Uri) : DownloadProgress
     data object Unavailable : DownloadProgress
     data object Cancelled : DownloadProgress
 }
 
-/** Publishes only a validated, independently authorized MP3 in the user's Downloads collection. */
 @Singleton
 internal class MediaStoreAudioDownloads(
     private val context: Context,
     private val clock: Clock,
+    private val http: Call.Factory = client,
     private val wrapOutput: (OutputStream) -> OutputStream,
 ) : AudioDownloads {
-    @Inject constructor(@ApplicationContext context: Context, clock: Clock) : this(context, clock, { it })
+    @Inject constructor(@ApplicationContext context: Context, clock: Clock) :
+        this(context, clock, Call.Factory { request -> client.newCall(request) }, { it })
 
     private val writer = Mutex()
     private val status = MutableStateFlow<DownloadProgress>(DownloadProgress.Idle)
@@ -68,7 +87,7 @@ internal class MediaStoreAudioDownloads(
     override suspend fun download(request: AuthorizedDownload): DomainResult<Unit> {
         val source = request.source
         val origin = source.downloadUri
-        if (origin == null || source.isExpired(clock.instant()) || !canExport()) {
+        if (origin == null || source.isDownloadExpired(clock.instant()) || !canExport()) {
             status.value = DownloadProgress.Unavailable
             return DomainResult.Failure(DomainError.PlaybackUnavailable)
         }
@@ -81,21 +100,48 @@ internal class MediaStoreAudioDownloads(
         PackageManager.PERMISSION_GRANTED
 
     private suspend fun publish(origin: URI, name: String): DomainResult<Unit> {
-        status.value = DownloadProgress.Idle
+        status.value = DownloadProgress.Checking
         return try {
             withContext(Dispatchers.IO) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) save(origin, name) else saveLegacy(origin, name)
             }
             DomainResult.Success(Unit)
         } catch (cancelled: CancellationException) {
-            if (status.value !is DownloadProgress.Complete) status.value = DownloadProgress.Cancelled
-            throw cancelled
-        } catch (_: Exception) {
-            status.value = DownloadProgress.Unavailable
-            DomainResult.Failure(DomainError.PlaybackUnavailable)
+            if (status.value is DownloadProgress.Complete) {
+                DomainResult.Success(Unit)
+            } else {
+                status.value = DownloadProgress.Cancelled
+                throw cancelled
+            }
+        } catch (error: IOException) {
+            failed(error)
+        } catch (error: IllegalArgumentException) {
+            failed(error)
+        } catch (error: IllegalStateException) {
+            failed(error)
+        } catch (error: SecurityException) {
+            failed(error)
+        } catch (error: android.database.SQLException) {
+            failed(error)
+        } catch (error: ErrnoException) {
+            failed(error)
         } finally {
             writer.unlock()
         }
+    }
+
+    private suspend fun failed(error: Throwable): DomainResult.Failure {
+        val scope = currentCoroutineContext()
+        if (!scope.isActive) {
+            status.value = DownloadProgress.Cancelled
+            scope.ensureActive()
+        }
+        status.value = when {
+            error.noSpace() -> DownloadProgress.NoSpace
+            error is IllegalArgumentException -> DownloadProgress.Unavailable
+            else -> DownloadProgress.Failed
+        }
+        return DomainResult.Failure(DomainError.PlaybackUnavailable)
     }
 
     @RequiresApi(Build.VERSION_CODES.Q)
@@ -104,7 +150,7 @@ internal class MediaStoreAudioDownloads(
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, name)
             put(MediaStore.MediaColumns.MIME_TYPE, MP3)
-            put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+            put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/SoundScape")
             put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
         val uri = checkNotNull(resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values))
@@ -155,13 +201,17 @@ internal class MediaStoreAudioDownloads(
             val output = wrapOutput(raw)
             val chunk = ByteArray(DEFAULT_BUFFER_SIZE)
             var copied = 0L
+            var reported = 0L
             while (true) {
                 currentCoroutineContext().ensureActive()
                 val count = input.read(chunk)
                 if (count < 0) break
                 output.write(chunk, 0, count)
                 copied += count
-                status.value = DownloadProgress.Copying(copied, total)
+                if (copied - reported >= UPDATE_BYTES || copied == total) {
+                    status.value = DownloadProgress.Copying(copied, total)
+                    reported = copied
+                }
             }
             output.flush()
             require(copied > 0 && (total == null || copied == total))
@@ -177,15 +227,21 @@ internal class MediaStoreAudioDownloads(
             }
             "https" -> {
                 require(origin.userInfo == null)
-                val connection = origin.toURL().openConnection() as HttpURLConnection
-                try {
-                    connection.instanceFollowRedirects = false
-                    connection.connectTimeout = HTTP_TIMEOUT_MS
-                    connection.readTimeout = HTTP_TIMEOUT_MS
-                    require(connection.responseCode == HttpURLConnection.HTTP_OK)
-                    connection.inputStream.use { use(it, connection.contentLengthLong.takeIf { length -> length > 0 }) }
-                } finally {
-                    connection.disconnect()
+                val request = Request.Builder().url(origin.toURL()).header("Accept-Encoding", "identity").build()
+                val call = http.newCall(request)
+                coroutineScope {
+                    val cancellation = launch(start = CoroutineStart.UNDISPATCHED) {
+                        try { awaitCancellation() } finally { call.cancel() }
+                    }
+                    try {
+                        call.execute().use { response ->
+                            require(response.code == HTTP_OK && response.header("Content-Range") == null)
+                            val body = checkNotNull(response.body)
+                            use(body.byteStream(), body.contentLength().takeIf { it > 0 })
+                        }
+                    } finally {
+                        cancellation.cancel()
+                    }
                 }
             }
             else -> error("Unsupported authorized download source")
@@ -195,7 +251,11 @@ internal class MediaStoreAudioDownloads(
     private fun validateMp3(descriptor: FileDescriptor) {
         val extractor = MediaExtractor()
         try {
-            extractor.setDataSource(descriptor)
+            try {
+                extractor.setDataSource(descriptor)
+            } catch (failure: IOException) {
+                throw IllegalArgumentException("Invalid MP3", failure)
+            }
             require(extractor.trackCount == 1 && extractor.getTrackFormat(0).getString(MediaFormat.KEY_MIME) == MP3)
             extractor.selectTrack(0)
             require(extractor.readSampleData(ByteBuffer.allocate(DEFAULT_BUFFER_SIZE), 0) > 0)
@@ -203,4 +263,10 @@ internal class MediaStoreAudioDownloads(
             extractor.release()
         }
     }
+}
+
+private fun Throwable.noSpace(): Boolean = generateSequence(this) { it.cause }.any {
+    it is ErrnoException && it.errno == OsConstants.ENOSPC ||
+        it.message?.contains("ENOSPC", ignoreCase = true) == true ||
+        it.message?.contains("No space left", ignoreCase = true) == true
 }

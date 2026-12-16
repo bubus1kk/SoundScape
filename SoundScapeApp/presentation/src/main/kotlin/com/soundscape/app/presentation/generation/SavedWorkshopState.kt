@@ -7,6 +7,7 @@ import com.soundscape.app.core.domain.model.Visibility
 import com.soundscape.app.core.domain.repository.SearchCategory
 import com.soundscape.app.core.domain.repository.SearchHit
 import com.soundscape.app.core.domain.repository.SearchOption
+import com.soundscape.app.core.domain.repository.SearchPlaceKind
 import java.util.UUID
 import kotlinx.coroutines.flow.map
 
@@ -40,16 +41,25 @@ private fun encodeForm(form: GenerationForm) = Bundle().apply {
     form.place?.let { putString("placeId", it.id.toString()); putString("placeTitle", it.title) }
     putStringArrayList("stopIds", ArrayList(form.stops.map { it.id.toString() }))
     putStringArrayList("stopTitles", ArrayList(form.stops.map(SearchHit::title)))
+    putBoolean("placePin", form.place?.placeKind == SearchPlaceKind.PIN)
+    putBooleanArray("stopPins", form.stops.map { it.placeKind == SearchPlaceKind.PIN }.toBooleanArray())
 }
 
 private fun decodeForm(bundle: Bundle?): GenerationForm {
     if (bundle == null) return GenerationForm()
-    fun place(id: String, title: String) = SearchHit(SearchCategory.PLACE, UUID.fromString(id), title, null, null, null)
+    fun place(id: String, title: String, pin: Boolean) = SearchHit(SearchCategory.PLACE, UUID.fromString(id),
+        title, null, null, null, if (pin) SearchPlaceKind.PIN else SearchPlaceKind.PLACE)
+    val pins = bundle.getBooleanArray("stopPins")
+    val titles = bundle.getStringArrayList("stopTitles").orEmpty()
     return GenerationForm(
         GenerationMode.valueOf(bundle.getString("mode", "QUICK")),
         bundle.getString("quick", ""), bundle.getString("advanced", ""), bundle.getString("placePrompt", ""),
-        bundle.getString("placeId")?.let { place(it, bundle.getString("placeTitle", "")) },
-        bundle.getStringArrayList("stopIds").orEmpty().zip(bundle.getStringArrayList("stopTitles").orEmpty(), ::place),
+        bundle.getString("placeId")?.let {
+            place(it, bundle.getString("placeTitle", ""), bundle.getBoolean("placePin"))
+        },
+        bundle.getStringArrayList("stopIds").orEmpty().mapIndexed { index, id ->
+            place(id, titles.getOrNull(index).orEmpty(), pins?.getOrNull(index) == true)
+        },
         bundle.getInt("count", DEFAULT_TRACK_COUNT),
         bundle.getString("genreName")?.let { SearchOption(bundle.getInt("genre"), it) },
         bundle.getString("moodName")?.let { SearchOption(bundle.getInt("mood"), it) },

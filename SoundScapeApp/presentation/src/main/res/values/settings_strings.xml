@@ -6,7 +6,6 @@
     <string name="settings_device">Функции устройства</string>
     <string name="settings_app">Приложение</string>
     <string name="settings_listening">Прослушивание</string>
-    <string name="settings_sync">Синхронизация</string>
     <string name="settings_device_hint">Встряхивание, музыка поблизости</string>
     <string name="settings_history">Сохранять историю</string>
     <string name="settings_history_hint">Недавние прослушанные композиции</string>

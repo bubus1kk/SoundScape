@@ -1,0 +1,48 @@
+<resources>
+    <string name="entry_title">Запись дневника</string>
+    <string name="entry_actions">Действия</string>
+    <string name="entry_edit">Редактировать запись</string>
+    <string name="entry_map">Показать на карте дневника</string>
+    <string name="entry_delete">Удалить запись</string>
+    <string name="entry_guest">Войди, чтобы открыть запись</string>
+    <string name="entry_missing">Запись недоступна</string>
+    <string name="entry_denied">Возможно, запись удалена или у тебя больше нет доступа.</string>
+    <string name="entry_return">Вернуться в дневник</string>
+    <string name="entry_offline">Запись недоступна без интернета</string>
+    <string name="entry_no_cache">На устройстве нет сохранённой копии этой записи.</string>
+    <string name="entry_error">Не удалось загрузить запись</string>
+    <string name="entry_gallery">Открыть галерею</string>
+    <string name="entry_music">Связанная музыка</string>
+    <string name="entry_private">Личная запись · не опубликована</string>
+    <string name="entry_place">Место события</string>
+    <string name="entry_place_map">Посмотреть место на карте дневника</string>
+    <string name="entry_pin">Связана с музыкальной отметкой</string>
+    <string name="entry_body">Моё воспоминание</string>
+    <string name="entry_pause">Пауза</string>
+    <string name="entry_photos">Фотографии</string>
+    <string name="entry_index">%1$d из %2$d</string>
+    <string name="entry_previous">Предыдущее</string>
+    <string name="entry_next">Следующее</string>
+    <string name="entry_deleting">Удаляем запись…</string>
+    <string name="entry_failed">Не удалось удалить запись</string>
+    <string name="entry_confirm">Удалить запись?</string>
+    <string name="entry_failed_hint">Проверь подключение и повтори попытку.</string>
+    <string name="entry_warning">Запись будет удалена после подтверждения сервера. Это действие нельзя отменить.</string>
+    <string name="entry_cancel">Отмена</string>
+    <string name="entry_photo_error">Не удалось загрузить фотографию</string>
+    <string name="entry_refresh">Обновляем запись…</string>
+    <string name="entry_cached">Не удалось обновить запись. Показана сохранённая версия.</string>
+    <string name="entry_edit_later">Редактирование пока недоступно.</string>
+    <plurals name="entry_photos">
+        <item quantity="one">%d фотография</item>
+        <item quantity="few">%d фотографии</item>
+        <item quantity="many">%d фотографий</item>
+        <item quantity="other">%d фотографий</item>
+    </plurals>
+    <plurals name="entry_tracks">
+        <item quantity="one">%d композиция</item>
+        <item quantity="few">%d композиции</item>
+        <item quantity="many">%d композиций</item>
+        <item quantity="other">%d композиции</item>
+    </plurals>
+</resources>

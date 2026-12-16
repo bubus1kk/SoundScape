@@ -13,6 +13,8 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
+import androidx.navigation.NavType
+import androidx.navigation.navArgument
 import androidx.navigation.compose.composable
 import com.soundscape.app.device.DeviceSettingsContent
 import com.soundscape.app.presentation.settings.SettingsActions
@@ -43,8 +45,7 @@ internal fun NavGraphBuilder.installSettingsRoutes(controller: NavHostController
                     mode = model::setMode,
                     preset = model::setPreset,
                     dynamic = model::setDynamicColor,
-                    offlineData = { controller.navigate("settings/offline-data") { launchSingleTop = true } },
-                    history = { controller.navigate("settings/listening-history") { launchSingleTop = true } },
+                    history = { controller.navigate(LISTENING_HISTORY_ROUTE) { launchSingleTop = true } },
                     downloads = {
                         downloadsFailed = try {
                             context.startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS))
@@ -64,13 +65,13 @@ internal fun NavGraphBuilder.installSettingsRoutes(controller: NavHostController
         }
     }
     composable(SettingsPage.Cache.route) { AudioStorageRoute { controller.popBackStack() } }
-    composable("settings/offline-data") {
-        OfflineDataRoute(
-            back = { controller.popBackStack() },
-            diary = { controller.navigate("settings/offline-diary") { launchSingleTop = true } },
-            offline = offline?.collectAsStateWithLifecycle(initialValue = false)?.value == true,
-        )
+    composable(
+        "$OFFLINE_DIARY_ROUTE?draftId={draftId}",
+        arguments = listOf(navArgument("draftId") { type = NavType.StringType; nullable = true; defaultValue = null }),
+    ) { entry ->
+        OfflineDiaryRoute(entry.arguments?.getString("draftId")) { controller.popBackStack() }
     }
-    composable("settings/offline-diary") { OfflineDiaryRoute { controller.popBackStack() } }
-    composable("settings/listening-history") { ListeningHistoryRoute { controller.popBackStack() } }
+    composable(LISTENING_HISTORY_ROUTE) {
+        ListeningHistoryRoute { controller.popBackStack() }
+    }
 }

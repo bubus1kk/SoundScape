@@ -9,9 +9,9 @@ import com.soundscape.app.core.domain.model.AccountSession
 import com.soundscape.app.core.domain.model.DomainResult
 import com.soundscape.app.core.domain.model.EmailVerificationProof
 import com.soundscape.app.core.domain.model.EmailVerificationPurpose
+import com.soundscape.app.core.domain.model.DomainError
 import com.soundscape.app.core.domain.model.RegistrationStatus
 import com.soundscape.app.core.domain.repository.AccountRepository
-import com.soundscape.app.core.network.AuthTokens
 import com.soundscape.app.core.network.AuthUser
 import com.soundscape.app.core.network.DeleteAccountRequest
 import com.soundscape.app.core.network.PasswordChange
@@ -19,12 +19,14 @@ import com.soundscape.app.core.network.PasswordGrant
 import com.soundscape.app.core.network.RecoveryEmail
 import com.soundscape.app.core.network.SessionApi
 import com.soundscape.app.core.network.VerificationGrant
+import com.soundscape.app.core.network.ResendSignup
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import dagger.Lazy
 import java.util.UUID
 import javax.inject.Inject
 import kotlinx.serialization.json.Json
 
-/** Connects email account lifecycle operations to the shared encrypted session. */
 class RemoteAccountRepository @Inject constructor(
     private val api: Lazy<SessionApi>,
     private val remote: RemoteCall,
@@ -40,38 +42,42 @@ class RemoteAccountRepository @Inject constructor(
     override suspend fun signIn(email: String, password: String) = profileSession.signIn(email, password)
 
     override suspend fun register(email: String, password: String): DomainResult<RegistrationStatus> {
-        val ticket = profileSession.storage.startSignIn()
-        return remote.execute({ api.get().register(PasswordGrant(email, password)) }) { body ->
-            if ("access_token" in body || "refresh_token" in body) {
-                toSession(json.decodeFromJsonElement(AuthTokens.serializer(), body))
-            } else {
-                UUID.fromString(json.decodeFromJsonElement(AuthUser.serializer(), body).id)
-                null
-            }
-        }.flatMap { tokens ->
-            if (tokens == null) DomainResult.Success(RegistrationStatus.CONFIRMATION_REQUIRED)
-            else profileSession.storage.completeSignIn(ticket, tokens).map { RegistrationStatus.SIGNED_IN }
+        return remote.executeStatus({ api.get().register(PasswordGrant(email, password)) }) { status, body ->
+            require(status == java.net.HttpURLConnection.HTTP_OK && "access_token" !in body &&
+                "refresh_token" !in body && "session" !in body)
+            UUID.fromString(json.decodeFromJsonElement(AuthUser.serializer(), body).id)
+            RegistrationStatus.CONFIRMATION_REQUIRED
         }
     }
 
     override suspend fun verifyEmail(
         purpose: EmailVerificationPurpose, proof: EmailVerificationProof,
     ): DomainResult<AccountSession> {
-        val type = when (purpose) {
-            EmailVerificationPurpose.SIGN_UP -> if (proof is EmailVerificationProof.Code) "email" else "signup"
-            EmailVerificationPurpose.RECOVERY -> "recovery"
+        if (purpose == EmailVerificationPurpose.RECOVERY) {
+            return DomainResult.Failure(DomainError.Validation("purpose", "use_recovery_flow"))
         }
+        val type = if (proof is EmailVerificationProof.Code) "email" else "signup"
         val grant = when (proof) {
             is EmailVerificationProof.Code -> VerificationGrant(type, email = proof.email, token = proof.code)
             is EmailVerificationProof.LinkHash -> VerificationGrant(type, tokenHash = proof.tokenHash)
         }
         val ticket = profileSession.storage.startSignIn()
-        return remote.execute({ api.get().verify(grant) }, ::toSession).flatMap {
+        return remote.executeStatus({ api.get().verify(grant) }) { status, tokens ->
+            require(status == HTTP_OK)
+            if (proof is EmailVerificationProof.Code) {
+                require(tokens.user.email.equals(proof.email, ignoreCase = true))
+            }
+            toSession(tokens)
+        }.flatMap {
+            currentCoroutineContext().ensureActive()
             profileSession.storage.completeSignIn(ticket, it).map { bound ->
                 AccountSession.Active(bound.tokens.id, bound.role)
             }
         }
     }
+
+    override suspend fun resendSignup(email: String) =
+        remote.executeEmpty { api.get().resend(ResendSignup(email, "signup")) }
 
     override suspend fun recover(email: String) = remote.executeEmpty { api.get().recover(RecoveryEmail(email)) }
 

@@ -6,7 +6,9 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
+import com.soundscape.app.presentation.R
 import androidx.core.graphics.PathParser
+import com.soundscape.app.core.domain.model.GeoPoint
 import com.soundscape.app.core.domain.model.MapPlace
 import java.util.UUID
 import kotlin.math.roundToInt
@@ -24,12 +26,14 @@ import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.Point
 
-internal class MapMarkers(style: Style, context: Context, primary: Int, selectedColor: Int) {
+internal class MapMarkers(
+    style: Style, context: Context, primary: Int, selectedColor: Int, hasGlyphs: Boolean,
+) {
     private val source = GeoJsonSource(SOURCE, GeoJsonOptions().withCluster(true)
         .withClusterRadius(48).withClusterMaxZoom(16))
     private val focusSource = GeoJsonSource(FOCUS_SOURCE)
-    private var drawn: List<MapPlace>? = null
-    private var focused: MapPlace? = null
+    private var drawn: List<MapMarker>? = null
+    private var focused: MapMarker? = null
     private val cluster = Expression.has("point_count")
     private val pinLayer = SymbolLayer(PLACES, SOURCE)
 
@@ -42,16 +46,18 @@ internal class MapMarkers(style: Style, context: Context, primary: Int, selected
             PropertyFactory.circleStrokeColor(Color.WHITE),
             PropertyFactory.circleStrokeWidth(CLUSTER_STROKE_DP),
         ))
-        style.addLayer(SymbolLayer(COUNTS, SOURCE).withFilter(cluster).withProperties(
-            PropertyFactory.textField(Expression.toString(Expression.get("point_count_abbreviated"))),
-            PropertyFactory.textFont(arrayOf("Noto Sans Regular")),
-            PropertyFactory.textSize(COUNT_TEXT_DP),
-            PropertyFactory.textColor(Color.WHITE),
-            PropertyFactory.textAllowOverlap(true),
-        ))
+        if (hasGlyphs) {
+            style.addLayer(SymbolLayer(COUNTS, SOURCE).withFilter(cluster).withProperties(
+                PropertyFactory.textField(Expression.toString(Expression.get("point_count_abbreviated"))),
+                PropertyFactory.textFont(arrayOf("Noto Sans Regular")),
+                PropertyFactory.textSize(COUNT_TEXT_DP),
+                PropertyFactory.textColor(Color.WHITE),
+                PropertyFactory.textAllowOverlap(true),
+            ))
+        }
         val density = context.resources.displayMetrics.density
-        style.addImage(PIN_ICON, mapPin(density, primary))
-        style.addImage(SELECTED_PIN_ICON, mapPin(density, selectedColor))
+        style.addImage(PIN_ICON, mapPin(context, density, primary))
+        style.addImage(SELECTED_PIN_ICON, mapPin(context, density, selectedColor))
         style.addLayer(pinLayer.withFilter(Expression.not(cluster)).withProperties(
             PropertyFactory.iconImage(PIN_ICON),
             PropertyFactory.iconAllowOverlap(true),
@@ -64,13 +70,13 @@ internal class MapMarkers(style: Style, context: Context, primary: Int, selected
         ))
     }
 
-    fun update(places: List<MapPlace>) {
+    fun update(places: List<MapMarker>) {
         if (drawn == places) return
         drawn = places
-        source.setGeoJson(FeatureCollection.fromFeatures(places.map(MapPlace::asFeature)))
+        source.setGeoJson(FeatureCollection.fromFeatures(places.map(MapMarker::asFeature)))
     }
 
-    fun select(place: MapPlace?) {
+    fun select(place: MapMarker?) {
         if (focused == place) return
         focused = place
         focusSource.setGeoJson(FeatureCollection.fromFeatures(listOfNotNull(place?.asFeature())))
@@ -100,7 +106,6 @@ internal class MapMarkers(style: Style, context: Context, primary: Int, selected
     }
 }
 
-/** Routes a rendered feature to selection or cluster expansion. */
 internal fun dispatchMarkerClick(
     feature: Feature?,
     expansionZoom: (Feature) -> Int,
@@ -117,10 +122,14 @@ internal fun dispatchMarkerClick(
     return feature != null
 }
 
-internal fun MapPlace.asFeature(): Feature =
+internal data class MapMarker(val id: UUID, val coordinates: GeoPoint)
+
+internal fun MapPlace.marker() = MapMarker(id, coordinates)
+
+internal fun MapMarker.asFeature(): Feature =
     Feature.fromGeometry(Point.fromLngLat(coordinates.longitude, coordinates.latitude), null, id.toString())
 
-private fun mapPin(density: Float, primary: Int): Bitmap {
+private fun mapPin(context: Context, density: Float, primary: Int): Bitmap {
     val bitmap = Bitmap.createBitmap(
         (PIN_WIDTH_DP * density).roundToInt(), (PIN_HEIGHT_DP * density).roundToInt(), Bitmap.Config.ARGB_8888,
     )
@@ -136,19 +145,20 @@ private fun mapPin(density: Float, primary: Int): Bitmap {
         strokeJoin = Paint.Join.ROUND
     }
     canvas.drawPath(outline, paint)
-    paint.strokeWidth = NOTE_STROKE_DP
-    paint.strokeCap = Paint.Cap.ROUND
-    canvas.drawPath(PathParser.createPathFromPathData(PIN_NOTE), paint)
+    context.getDrawable(R.drawable.ic_music)?.mutate()?.apply {
+        setTint(Color.WHITE)
+        setBounds(NOTE_LEFT, NOTE_TOP, NOTE_LEFT + NOTE_SIZE, NOTE_TOP + NOTE_SIZE)
+        draw(canvas)
+    }
     return bitmap
 }
 
+private const val NOTE_LEFT = 11
+private const val NOTE_TOP = 10
+private const val NOTE_SIZE = 23
 private const val PIN_WIDTH_DP = 45
 private const val PIN_HEIGHT_DP = 51
 private const val PIN_STROKE_DP = 2.76923f
-private const val NOTE_STROKE_DP = 2.07692f
 private const val PIN_OUTLINE = "M22.5 3C33.75 3 42.4038 11.6538 42.4038 22.9038" +
     "C42.4038 34.1538 30.2885 39.3462 22.5 48C14.7115 39.3462 2.59615 34.1538 2.59615 22.9038" +
     "C2.59615 11.6538 11.25 3 22.5 3Z"
-private const val PIN_NOTE = "M22.5 27.2308C22.5 29.1425 20.9502 30.6923 19.0385 30.6923" +
-    "C17.1267 30.6923 15.5769 29.1425 15.5769 27.2308C15.5769 25.319 17.1267 23.7692 19.0385 23.7692" +
-    "C20.9502 23.7692 22.5 25.319 22.5 27.2308ZM22.5 27.2308V13.3846L28.5577 16.8462"

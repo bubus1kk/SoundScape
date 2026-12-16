@@ -11,9 +11,7 @@ import com.soundscape.app.core.domain.repository.SearchHit
 
 private const val MAX_SEARCH_OFFSET = 1000
 
-/** Unified search over the five catalog categories. */
 class SearchCatalogUseCase(private val repository: GlobalSearchRepository) {
-    /** Validates and runs a page. History is managed by the explicit history methods on the port. */
     suspend operator fun invoke(
         request: GlobalSearch,
         page: PageRequest = PageRequest(),

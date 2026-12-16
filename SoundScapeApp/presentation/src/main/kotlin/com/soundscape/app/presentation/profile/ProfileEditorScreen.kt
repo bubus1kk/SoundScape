@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -24,15 +23,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -86,18 +82,19 @@ fun ProfileEditorScreen(
         )
     }
     if (showAvatar && state != null) {
-        EditorAvatarSheet(state.draft.avatar != null, { showAvatar = false }, actions.pickAvatar, actions.removeAvatar)
+        EditorAvatarSheet(state.hasPhoto, { showAvatar = false }, actions.pickAvatar, actions.removeAvatar)
     }
 }
 
 @Composable
 private fun EditorStatus(state: ProfileEditorState) {
-    val unsupported = (state.error as? DomainError.Validation)?.reason == "unsupported_fields"
+    val validation = state.error as? DomainError.Validation
     when {
         state.saving -> ProfileStatus(R.string.profile_saving_title, R.string.profile_saving_hint)
         state.offline -> ProfileStatus(R.string.profile_offline, R.string.profile_save_offline)
-        unsupported -> ProfileStatus(R.string.profile_save_error, R.string.profile_fields_unavailable, danger = true)
-        state.error != null && nameError(state.error) == null ->
+        validation?.field == "media" ->
+            ProfileStatus(R.string.profile_save_error, R.string.profile_invalid_photo, danger = true)
+        state.error != null && nameError(state.error) == null && validation?.field != "bio" ->
             ProfileStatus(R.string.profile_save_error, R.string.profile_save_error_hint, danger = true)
     }
 }
@@ -112,8 +109,11 @@ private fun EditorAvatar(
     ) {
         val photo = state.draft.avatar
         ProfileAvatar(
-            state.draft.name, Modifier.size(104.dp), image = if (photo == null) null else ({ avatar(photo) }),
-        )
+            state.draft.name, Modifier.size(104.dp),
+        ) {
+            if (photo != null) avatar(photo)
+            else if (state.hasPhoto) LocalProfilePhoto.current(state.profile)
+        }
         SoundScapeButton(
             stringResource(R.string.profile_change_avatar), showActions, variant = SoundScapeButtonVariant.Outlined,
             modifier = Modifier.widthIn(min = 196.dp).heightIn(min = 44.dp),
@@ -182,6 +182,7 @@ private fun AvatarSheetAction(
 
 @Composable
 private fun EditorFields(state: ProfileEditorState, actions: ProfileEditorActions) {
+    val bioError = (state.error as? DomainError.Validation)?.reason == "too_long"
     val error = nameError(state.error)
     SoundScapeTextField(
         state.draft.name, actions.name, stringResource(R.string.profile_name), Modifier.fillMaxWidth(),
@@ -191,6 +192,7 @@ private fun EditorFields(state: ProfileEditorState, actions: ProfileEditorAction
     )
     SoundScapeTextField(
         state.draft.bio, actions.bio, stringResource(R.string.profile_bio), Modifier.fillMaxWidth(),
+        isError = bioError, errorText = if (bioError) stringResource(R.string.profile_bio_limit) else null,
         supportingText = stringResource(R.string.profile_bio_hint), enabled = !state.saving,
         externalLabelFieldHeight = 112.dp, labelHint = stringResource(R.string.profile_optional),
     )
@@ -232,7 +234,6 @@ private fun EditorFooter(state: ProfileEditorState, save: () -> Unit) {
             )
             val hint = when {
                 state.offline -> R.string.profile_save_offline
-                state.hasUnsupportedChanges -> R.string.profile_fields_unavailable
                 else -> R.string.profile_save_hint
             }
             Text(stringResource(hint), style = MaterialTheme.typography.bodySmall,
@@ -246,40 +247,6 @@ private fun nameError(error: DomainError?): Int? = when {
     error is DomainError.Validation && error.reason == "required" -> R.string.profile_name_required
     error is DomainError.Validation && error.reason == "max_40" -> R.string.profile_name_too_long
     else -> null
-}
-
-@Composable
-fun ProfileSignInScreen(back: () -> Unit, signIn: (String, String) -> Unit, loading: Boolean, error: DomainError?) {
-    var email by rememberSaveable { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    val spacing = SoundScapeTheme.spacing
-    Column(Modifier.fillMaxSize().imePadding()) {
-        ProfileHeader(R.string.profile_sign_in, back)
-        Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(spacing.space16),
-            verticalArrangement = Arrangement.spacedBy(spacing.space12),
-        ) {
-            SoundScapeTextField(
-                email, { email = it }, stringResource(R.string.profile_email), Modifier.fillMaxWidth(),
-                singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                enabled = !loading,
-            )
-            SoundScapeTextField(
-                password, { password = it }, stringResource(R.string.profile_password), Modifier.fillMaxWidth(),
-                singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                visualTransformation = PasswordVisualTransformation(), enabled = !loading,
-            )
-            if (error != null) {
-                ProfileStatus(
-                    if (error == DomainError.InvalidCredentials || error is DomainError.Validation)
-                        R.string.profile_sign_in_invalid else R.string.profile_sign_in_failed,
-                    danger = true,
-                )
-            }
-            SoundScapeButton(stringResource(R.string.profile_sign_in), { signIn(email, password) },
-                Modifier.fillMaxWidth(), loading = loading)
-        }
-    }
 }
 
 @Preview(locale = "ru", showBackground = true)

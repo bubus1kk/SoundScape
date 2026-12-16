@@ -11,6 +11,7 @@ const missingTrack = Symbol('Audius track missing');
 
 export type AudiusTrack = {
   id: string; title: string; artist: string; durationMs: number; permalink: string;
+  publicDownload?: boolean;
   genre?: string; mood?: string; artistId?: string; isrc?: string; recordingMbid?: string;
 };
 
@@ -44,6 +45,10 @@ export function audiusMetadata(x: any): Metadata {
   const restricted = x.is_streamable === false || x.is_stream_gated === true ||
     x.access?.stream === false || Object.keys(x.stream_conditions ?? {}).length > 0 ||
     (Array.isArray(x.allowed_api_keys) && x.allowed_api_keys.length > 0);
+  if (!restricted && x.is_downloadable === true && x.access?.download === true &&
+      x.is_download_gated === false && Object.keys(x.download_conditions ?? {}).length === 0) {
+    track.publicDownload = true;
+  }
   return { track, restricted };
 }
 
@@ -170,7 +175,7 @@ function audioSignature(bytes: Uint8Array): boolean {
     (bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0));
 }
 
-async function playableBytes(response: Response): Promise<boolean> {
+async function playableBytes(response: Response, mp3: boolean): Promise<boolean> {
   const type = response.headers.get('content-type') ?? '';
   if (!/^(audio\/|application\/octet-stream\b)/i.test(type) || !response.body) {
     await response.body?.cancel();
@@ -191,6 +196,10 @@ async function playableBytes(response: Response): Promise<boolean> {
       prefix.set(part, read);
       read += part.length;
     }
+    if (mp3) {
+      return (prefix[0] === 0x49 && prefix[1] === 0x44 && prefix[2] === 0x33) ||
+        (prefix[0] === 0xff && (prefix[1] & 0xe6) === 0xe2 && (prefix[1] & 0x18) !== 0x08);
+    }
     return audioSignature(prefix);
   } finally { await reader.cancel().catch(() => {}); }
 }
@@ -207,10 +216,11 @@ function streamExpiry(url: URL): string | null {
 
 /** Resolve the official stream endpoint, then probe its public target without forwarding credentials. */
 export async function probeAudiusStream(
-  track: AudiusTrack, ctx?: RequestContext, deadline?: AbortSignal,
+  track: AudiusTrack, ctx?: RequestContext, deadline?: AbortSignal, purpose: 'stream' | 'download' = 'stream',
 ): Promise<Stream> {
+  if (purpose === 'download' && !track.publicDownload) return { reason: 'restricted' };
   if (!trackId.test(track.id)) return { reason: 'invalid_metadata' };
-  let url = new URL(apiOrigin + '/v1/tracks/' + track.id + '/stream');
+  let url = new URL(apiOrigin + '/v1/tracks/' + track.id + '/' + purpose);
   const range = { Range: 'bytes=0-1023', Accept: 'audio/*, application/octet-stream' };
   const timeout = AbortSignal.timeout(12000);
   const signal = deadline ? AbortSignal.any([timeout, deadline]) : timeout;
@@ -234,7 +244,7 @@ export async function probeAudiusStream(
         response = await audiusFetch(url,'stream',range,ctx,signal,false);
         continue;
       }
-      const valid = await playableBytes(response)
+      const valid = await playableBytes(response, purpose === 'download')
         .catch(e => { throw networkFailure('AUDIUS', 'stream', e, ctx); });
       return valid ? { url: url.href, expiresAt: streamExpiry(url) } : { reason: 'invalid_audio' };
     }

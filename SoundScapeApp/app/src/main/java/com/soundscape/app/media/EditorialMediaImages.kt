@@ -3,6 +3,7 @@
 package com.soundscape.app.media
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import coil3.ImageLoader
 import coil3.asImage
@@ -15,6 +16,7 @@ import coil3.request.Options
 import coil3.size.Dimension
 import com.soundscape.app.core.data.MediaBytes
 import com.soundscape.app.core.data.RemoteMediaReader
+import com.soundscape.app.core.data.PublicCoverSource
 import com.soundscape.app.core.domain.model.DomainError
 import com.soundscape.app.core.domain.model.DomainResult
 import com.soundscape.app.core.domain.model.MediaImageRequest
@@ -38,18 +40,32 @@ annotation class EditorialMediaImages
 
 class MediaImageException(val domainError: DomainError) : IOException("Media image request failed")
 
-fun createEditorialMediaImageLoader(context: Context, reader: RemoteMediaReader): ImageLoader =
-    ImageLoader.Builder(context)
+internal fun createEditorialMediaImageLoader(
+    context: Context,
+    reader: RemoteMediaReader,
+    public: PublicCoverSource? = null,
+    storage: CoverStorage = CoverStorage({ context.cacheDir.resolve("editorial-v1") }),
+    parallelism: Int = 2,
+): ImageLoader {
+    val permits = Semaphore(parallelism)
+    val previews = CoverPreviews(previewBudget)
+    return ImageLoader.Builder(context)
+        .apply { if (public != null) extras[previewKey] = previews }
         .memoryCache { null }
         .diskCache { null }
         .memoryCachePolicy(CachePolicy.DISABLED)
         .diskCachePolicy(CachePolicy.DISABLED)
         .fetcherCoroutineContext(Dispatchers.IO)
-        .components { add(MediaFetcherFactory(reader)) }
+        .components {
+            add(MediaFetcherFactory(reader, permits))
+            if (public != null) add(PublicCoverFetcher(public, storage, permits, previews))
+        }
         .build()
+}
 
-private class MediaFetcherFactory(private val reader: RemoteMediaReader) : Fetcher.Factory<MediaImageRequest> {
-    private val permits = Semaphore(4)
+private class MediaFetcherFactory(
+    private val reader: RemoteMediaReader, private val permits: Semaphore,
+) : Fetcher.Factory<MediaImageRequest> {
 
     override fun create(data: MediaImageRequest, options: Options, imageLoader: ImageLoader): Fetcher = Fetcher {
         permits.withPermit {
@@ -69,31 +85,43 @@ private class MediaFetcherFactory(private val reader: RemoteMediaReader) : Fetch
 }
 
 private suspend fun decode(image: MediaBytes, options: Options): FetchResult {
+    val (bitmap, sampled) = decodeImage(EncodedCover(image.bytes, image.mimeType), options, false)
+    return ImageFetchResult(bitmap.asImage(), sampled, DataSource.NETWORK)
+}
+
+internal suspend fun decodeCover(image: EncodedCover, options: Options): Bitmap =
+    decodeImage(image, options, true).first
+
+private suspend fun decodeImage(image: EncodedCover, options: Options, cover: Boolean): Pair<Bitmap, Boolean> {
     currentCoroutineContext().ensureActive()
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(image.bytes, 0, image.bytes.size, bounds)
     require(bounds.outWidth > 0 && bounds.outHeight > 0)
     require(bounds.outWidth.toLong() * bounds.outHeight <= 16L * 1024 * 1024)
-    require(bounds.outMimeType == image.mimeType)
+    require(bounds.outMimeType == image.mime)
     val width = target(options.size.width)
     val height = target(options.size.height)
     var sample = 1
-    while (bounds.outWidth / sample > width || bounds.outHeight / sample > height) sample *= 2
+    if (cover) {
+        while (bounds.outWidth / (sample * 2) >= width && bounds.outHeight / (sample * 2) >= height) sample *= 2
+        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 1536) sample *= 2
+    } else {
+        while (bounds.outWidth / sample > width || bounds.outHeight / sample > height) sample *= 2
+    }
     currentCoroutineContext().ensureActive()
     val decodeOptions = BitmapFactory.Options().apply { inSampleSize = sample }
     val bitmap = requireNotNull(BitmapFactory.decodeByteArray(image.bytes, 0, image.bytes.size, decodeOptions))
     var returned = false
     try {
         currentCoroutineContext().ensureActive()
-        val result = ImageFetchResult(bitmap.asImage(), sample > 1, DataSource.NETWORK)
         returned = true
-        return result
+        return bitmap to (sample > 1)
     } finally {
         if (!returned) bitmap.recycle()
     }
 }
 
-private fun target(dimension: Dimension): Int =
+internal fun target(dimension: Dimension): Int =
     ((dimension as? Dimension.Pixels)?.px ?: 1024).coerceIn(1, 2048)
 
 @Module
@@ -105,5 +133,6 @@ object EditorialMediaImagesModule {
     fun imageLoader(
         @ApplicationContext context: Context,
         reader: RemoteMediaReader,
-    ): ImageLoader = createEditorialMediaImageLoader(context, reader)
+        public: PublicCoverSource,
+    ): ImageLoader = createEditorialMediaImageLoader(context, reader, public)
 }

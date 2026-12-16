@@ -1,6 +1,6 @@
 // Local only. Provision a fresh disposable database budget of 6/second and at least 20/month.
 import assert from 'node:assert/strict';
-import { audiusList, withAudiusProbe } from '../supabase/functions/_shared/audius.ts';
+import { audiusList, audiusTrack, checkAudiusStream, withAudiusProbe } from '../supabase/functions/_shared/audius.ts';
 import { searchCatalog } from '../supabase/functions/_shared/catalog.ts';
 import { adminRest, HttpError, rpc, sha256 } from '../supabase/functions/_shared/core.ts';
 import { newRequestContext } from '../supabase/functions/_shared/observability.ts';
@@ -23,16 +23,15 @@ if(Deno.args[0]==='worker'){
     if(target.origin===url.origin)return await real(input,init);
     assert.equal(target.origin,'https://api.audius.co');
     sent++;
-    if(scenario==='snapshot'){
+    if(scenario==='lease'){
       if(target.pathname.endsWith('/stream'))return new Response('ID3-fixture-bytes',{
         status:206,headers:{'content-type':'audio/mpeg','content-range':'bytes 0-16/100'},
       });
       assert.equal(target.pathname,'/v1/tracks/'+fixture);
-      await pause(1000);
+      await pause(1300);
       return Response.json({data:{id:fixture,title:fixture,user:{name:'Worker fixture'},duration:90,
         permalink:'/fixture/'+fixture,is_streamable:true}});
     }
-    if(scenario==='lease')await pause(1300);
     if(scenario==='cooldown')return new Response(null,{status:429,headers:{'retry-after':'12'}});
     return Response.json({data:[]});
   };
@@ -42,7 +41,11 @@ if(Deno.args[0]==='worker'){
   try{
     let result;
     if(scenario==='snapshot')result=await searchCatalog(fixture,filters,0,2,ctx);
-    else if(scenario==='lease')await withAudiusProbe('SharedWorkerFixture',query,ctx);
+    else if(scenario==='lease')await withAudiusProbe(fixture,async()=>{
+      const metadata=await audiusTrack(fixture,ctx);
+      assert.ok('track' in metadata);
+      assert.ok('url' in await checkAudiusStream(metadata.track,metadata.restricted,ctx));
+    },ctx);
     else await query();
     console.log(JSON.stringify({pid:Deno.pid,sent,status:200,
       ...(result?{trackId:result[0]?.id??null,slots:result.length}:{})}));
@@ -67,8 +70,9 @@ if(Deno.args[0]==='worker'){
     console.log(JSON.stringify({scenario,results}));
     return results;
   }
-  const leased=await workers('lease',2);
-  assert.equal(leased.filter(result=>result.sent===1&&result.status===200).length,1);
+  const leased=await workers('lease',2,'SharedWorkerFixture');
+  assert.equal(leased.filter(result=>result.sent===2&&result.status===200).length,1,
+    'one worker sends metadata and audio probe');
   assert.equal(leased.filter(result=>result.sent===0&&result.status===429).length,1);
 
   const fixture='WorkerSnapshot'+crypto.randomUUID().replaceAll('-','').slice(0,10);
@@ -82,8 +86,8 @@ if(Deno.args[0]==='worker'){
   assert.equal(updated.status,204);
   const snapshots=await workers('snapshot',2,fixture);
   assert.ok(snapshots.every(result=>result.status===200&&result.slots===1));
-  assert.equal(snapshots.reduce((sum,result)=>sum+result.sent,0),2,'one worker sends metadata and audio probe');
-  assert.ok(snapshots.some(result=>result.trackId===track.id));
+  assert.ok(snapshots.every(result=>result.sent===0&&result.trackId===track.id),
+    'both workers reuse the verified source without provider requests');
   assert.equal((await searchCatalog(fixture,filters,0,2))[0]?.id,track.id);
 
   const rate=await workers('rate',8);

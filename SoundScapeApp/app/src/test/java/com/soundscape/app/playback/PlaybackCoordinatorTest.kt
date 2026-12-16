@@ -38,6 +38,33 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class PlaybackCoordinatorTest {
     @Test
+    fun playlistStartAppliesShuffleAndSelectsExactDuplicateOccurrence() = runTest {
+        val fixture = fixture()
+        val player = fixture.controller
+        val first = UUID.randomUUID()
+        val second = UUID.randomUUID()
+        val entries = listOf(first, second, first).map { QueueEntry(UUID.randomUUID(), it) }
+        val metadata = listOf(first, second).associateWith { PlaybackTrack(it) }
+        player.setRepeat(RepeatMode.ALL)
+
+        assertEquals(DomainResult.Success(Unit), player.playQueue(entries, metadata, entries.last().id, shuffle = true))
+        runCurrent()
+        val shuffled = player.state.value.queue
+        assertEquals(entries, shuffled.entries)
+        assertEquals(entries.last().id, shuffled.currentId)
+        assertEquals(entries.last().id, shuffled.shuffleOrder?.first())
+        assertEquals(entries.map(QueueEntry::id).toSet(), shuffled.shuffleOrder?.toSet())
+        assertEquals(RepeatMode.ALL, shuffled.repeat)
+        assertEquals(listOf(first), fixture.resolved)
+
+        assertEquals(DomainResult.Success(Unit), player.playQueue(entries, metadata, entries[1].id, shuffle = false))
+        runCurrent()
+        assertNull(player.state.value.queue.shuffleOrder)
+        assertEquals(entries, player.state.value.queue.entries)
+        assertEquals(entries[1].id, player.state.value.queue.currentId)
+    }
+
+    @Test
     fun duplicateTrackOccurrencesAndCurrentPositionSurviveQueueEdits() = runTest {
         val fixture = fixture()
         val track = PlaybackTrack(UUID.randomUUID(), "First")

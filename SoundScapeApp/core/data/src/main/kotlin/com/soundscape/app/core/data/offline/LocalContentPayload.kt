@@ -8,10 +8,7 @@ import com.soundscape.app.core.domain.model.JourneyStop
 import com.soundscape.app.core.domain.model.JourneyStopKind
 import com.soundscape.app.core.domain.model.LocalContentInput
 import com.soundscape.app.core.domain.model.MediaReference
-import com.soundscape.app.core.domain.model.MusicPinInput
-import com.soundscape.app.core.domain.model.OfflineEdit
 import com.soundscape.app.core.domain.model.PlaylistInput
-import com.soundscape.app.core.domain.model.ShareKind
 import com.soundscape.app.core.domain.model.Visibility
 import java.time.LocalDate
 import java.util.UUID
@@ -21,10 +18,8 @@ import kotlinx.serialization.json.Json
 
 private val contentJson = Json { ignoreUnknownKeys = true }
 
-/** Versioned local payload with names independent of domain and transport class names. */
 @Serializable
 internal sealed interface LocalContentPayload {
-    val kind: ShareKind
 
     @Serializable
     @SerialName("playlist")
@@ -37,7 +32,6 @@ internal sealed interface LocalContentPayload {
         val genres: List<Int> = emptyList(),
         val tags: List<Int> = emptyList(),
     ) : LocalContentPayload {
-        override val kind get() = ShareKind.PLAYLIST
         fun input() = PlaylistInput(title, Visibility.valueOf(visibility), tracks.uuids(),
             description, cover, genres, tags)
     }
@@ -53,10 +47,7 @@ internal sealed interface LocalContentPayload {
         val description: String?,
         val visitDate: String?,
     ) : LocalContentPayload {
-        override val kind get() = ShareKind.MUSIC_PIN
         fun draft() = LocalContentInput.Pin(title, point?.domain(), tracks.uuids(), Visibility.valueOf(visibility),
-            photos.map(::MediaReference), description, visitDate?.let(LocalDate::parse))
-        fun input() = MusicPinInput(title, checkNotNull(point).domain(), tracks.uuids(), Visibility.valueOf(visibility),
             photos.map(::MediaReference), description, visitDate?.let(LocalDate::parse))
     }
 
@@ -73,25 +64,19 @@ internal sealed interface LocalContentPayload {
         val pin: String?,
         val body: String?,
     ) : LocalContentPayload {
-        override val kind get() = ShareKind.TRAVEL_EVENT
         fun input() = DiaryInput(title, LocalDate.parse(date), tracks.uuids(), visibility?.let(Visibility::valueOf),
             photos.map(::MediaReference), location, point?.domain(), pin?.let(UUID::fromString), body)
     }
 
     @Serializable
     @SerialName("journey")
-    data class Journey(val title: String, val visibility: String, val stops: List<Stop>, val playlist: String?) :
+    data class Journey(val title: String, val visibility: String, val stops: List<Stop>, val playlist: String?,
+        val description: String? = null, val newTrackIds: List<String>? = null) :
         LocalContentPayload {
-        override val kind get() = ShareKind.JOURNEY
         fun input() = JourneyInput(title, Visibility.valueOf(visibility), stops.map { it.domain() },
-            playlist?.let(UUID::fromString))
+            playlist?.let(UUID::fromString), description, newTrackIds?.uuids())
     }
 
-    @Serializable
-    @SerialName("delete")
-    data class Delete(val target: String) : LocalContentPayload {
-        override val kind get() = ShareKind.valueOf(target)
-    }
 }
 
 @Serializable
@@ -114,24 +99,8 @@ internal fun LocalContentInput.payload(): LocalContentPayload = when (this) {
         visibility.name, photos.localPaths(), description, visitDate?.toString())
 }
 
-internal fun OfflineEdit.payload(): LocalContentPayload = when (this) {
-    is OfflineEdit.Playlist -> input.payload()
-    is OfflineEdit.Journey -> input.payload()
-    is OfflineEdit.Pin -> LocalContentPayload.Pin(input.title, input.coordinates.local(), input.trackIds.strings(),
-        input.visibility.name, input.photos.localPaths(), input.description, input.visitDate?.toString())
-    is OfflineEdit.Diary -> LocalContentPayload.Diary(input.title, input.date.toString(), input.trackIds.strings(),
-        input.visibility?.name, input.photos.localPaths(), input.locationName, input.coordinates?.local(),
-        input.musicPinId?.toString(), input.body)
-    is OfflineEdit.Delete -> LocalContentPayload.Delete(kind.name)
-}
-
-internal fun LocalContentPayload.toEdit(): OfflineEdit = when (this) {
-    is LocalContentPayload.Playlist -> OfflineEdit.Playlist(input())
-    is LocalContentPayload.Journey -> OfflineEdit.Journey(input())
-    is LocalContentPayload.Pin -> OfflineEdit.Pin(input())
-    is LocalContentPayload.Diary -> OfflineEdit.Diary(input())
-    is LocalContentPayload.Delete -> OfflineEdit.Delete(kind)
-}
+internal fun DiaryInput.payload() = LocalContentPayload.Diary(title, date.toString(), trackIds.strings(),
+    visibility?.name, photos.localPaths(), locationName, coordinates?.local(), musicPinId?.toString(), body)
 
 internal fun LocalContentPayload.toDraft(): LocalContentInput = when (this) {
     is LocalContentPayload.Playlist -> LocalContentInput.Playlist(input())
@@ -143,7 +112,7 @@ internal fun LocalContentPayload.toDraft(): LocalContentInput = when (this) {
 private fun PlaylistInput.payload() = LocalContentPayload.Playlist(title, visibility.name, trackIds.strings(),
     description, coverPath?.let(::localPath), genreIds, tagIds)
 private fun JourneyInput.payload() = LocalContentPayload.Journey(title, visibility.name,
-    stops.map { Stop(it.id.toString(), it.kind.name) }, playlistId?.toString())
+    stops.map { Stop(it.id.toString(), it.kind.name) }, playlistId?.toString(), description, newTrackIds?.strings())
 private fun GeoPoint.local() = Point(latitude, longitude)
 private fun List<UUID>.strings() = map(UUID::toString)
 private fun List<String>.uuids() = map(UUID::fromString)

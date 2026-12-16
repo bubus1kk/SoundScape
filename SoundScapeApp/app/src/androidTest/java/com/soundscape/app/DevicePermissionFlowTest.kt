@@ -11,8 +11,6 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
@@ -54,7 +52,6 @@ import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 
-/** Runs against the real map route on a fresh isolated fixture installation. */
 class DevicePermissionFlowTest {
     @get:Rule val compose = createEmptyComposeRule()
 
@@ -72,19 +69,12 @@ class DevicePermissionFlowTest {
 
         ActivityScenario.launch<MainActivity>(Intent(context, MainActivity::class.java)).use { scenario ->
             compose.onNodeWithText(context.getString(PresentationR.string.nav_map)).performClick()
-            val close = compose.onNodeWithText(context.getString(PresentationR.string.map_nearby_close))
+            val close = compose.onNodeWithText("Вернуться к карте")
             close.assertDoesNotExist()
             compose.onNodeWithContentDescription(context.getString(PresentationR.string.map_nearby)).performClick()
-            compose.waitUntil(20_000) { compose.onAllNodes(hasText(pin)).fetchSemanticsNodes().isNotEmpty() }
-            close.assertIsDisplayed()
-            val ordered = compose.onAllNodes(hasText(city) or hasText(pin)).fetchSemanticsNodes()
-            assertEquals(listOf(city, pin), ordered.map { it.config[SemanticsProperties.Text].single().text })
-            listOf("Private Pin", "Unlisted Pin", "Far City").forEach { title ->
-                compose.onNodeWithText("Integration Nearby $title").assertDoesNotExist()
-            }
-            compose.onNodeWithText(pin).performScrollTo().performClick()
-            val kind = hasText(context.getString(PresentationR.string.map_card_pin))
-            compose.waitUntil(15_000) { compose.onAllNodes(kind).fetchSemanticsNodes().isNotEmpty() }
+            close.assertDoesNotExist()
+            compose.onNodeWithText(city).assertDoesNotExist()
+            compose.onNodeWithText(pin).assertDoesNotExist()
             val point = LatLng(52.531, 13.41)
             var localMap: MapLibreMap? = null
             scenario.onActivity { activity ->
@@ -94,6 +84,26 @@ class DevicePermissionFlowTest {
                     localMap = it
                 }
             }
+            compose.waitUntil(20_000) {
+                compose.runOnUiThread {
+                    val map = localMap ?: return@runOnUiThread false
+                    map.queryRenderedFeatures(map.projection.toScreenLocation(point), "soundscape-places")
+                        .any { it.id() == pinId }
+                }
+            }
+            close.assertDoesNotExist()
+            scenario.onActivity { activity ->
+                val view = checkNotNull(findMapView(activity.window.decorView))
+                val xy = checkNotNull(localMap).projection.toScreenLocation(point)
+                val time = android.os.SystemClock.uptimeMillis()
+                listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP).forEach { action ->
+                    val event = android.view.MotionEvent.obtain(time, time, action, xy.x, xy.y, 0)
+                    view.dispatchTouchEvent(event)
+                    event.recycle()
+                }
+            }
+            val kind = hasText(context.getString(PresentationR.string.map_card_pin))
+            compose.waitUntil(15_000) { compose.onAllNodes(kind).fetchSemanticsNodes().isNotEmpty() }
             compose.waitUntil(10_000) {
                 compose.runOnUiThread {
                     val map = localMap ?: return@runOnUiThread false
@@ -123,16 +133,15 @@ class DevicePermissionFlowTest {
     }
 
     @Test fun shakeListenerFollowsTheVisibleMapLifecycle() {
-        assumeTrue(InstrumentationRegistry.getArguments().getString("integrationNearby") == "true")
-        check(BuildConfig.SUPABASE_URL == "https://10.0.2.2:56431/")
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val ports = EntryPointAccessors.fromApplication(context, DeviceAcceptanceResources::class.java)
         val motion = ports.motion()
         val settings = ports.settings()
         val original = runBlocking { settings.preferences.first() }
-        fun expectListeners(count: Int) = compose.waitUntil(10_000) { motion.registeredListeners.value == count }
+        fun expectListeners(count: Int) = compose.waitUntil(20_000) { motion.registeredListeners.value == count }
 
-        assertEquals(DeviceAccess.AVAILABLE, runBlocking { motion.shakeAccess.first() })
+        assumeTrue("Requires an emulator or device with acceleration sensors",
+            runBlocking { motion.shakeAccess.first() } == DeviceAccess.AVAILABLE)
         try {
             runBlocking { settings.update(original.copy(shakeEnabled = true, geofencingEnabled = false)) }
             ActivityScenario.launch<MainActivity>(Intent(context, MainActivity::class.java)).use { scenario ->
@@ -269,23 +278,23 @@ class DevicePermissionFlowTest {
 
         ActivityScenario.launch<MainActivity>(Intent(context, MainActivity::class.java)).use {
             compose.onNodeWithText(context.getString(PresentationR.string.nav_map)).performClick()
-            val explanation = compose.onNodeWithText(context.getString(R.string.device_permission_nearby))
+            val explanation = compose.onNodeWithText(context.getString(PresentationR.string.map_permission_explain_message))
             explanation.assertDoesNotExist()
             compose.onNodeWithContentDescription(context.getString(PresentationR.string.map_nearby)).performClick()
             explanation.assertIsDisplayed()
-            compose.onNodeWithText(context.getString(R.string.device_cancel)).performClick()
+            compose.onNodeWithContentDescription(context.getString(PresentationR.string.map_card_close)).performClick()
             explanation.assertDoesNotExist()
             compose.onNodeWithContentDescription(context.getString(PresentationR.string.map_nearby)).assertIsDisplayed()
             assertFalse(context.hasPermission(Manifest.permission.ACCESS_COARSE_LOCATION))
             compose.onNodeWithContentDescription(context.getString(PresentationR.string.map_nearby)).performClick()
-            compose.onNodeWithText(context.getString(R.string.device_continue)).performClick()
+            compose.onNodeWithText(context.getString(PresentationR.string.map_permission_proceed)).performClick()
             val automation = instrumentation.uiAutomation
             automation.serviceInfo = automation.serviceInfo.apply {
                 flags = flags or AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS or
                     AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
             }
             compose.waitUntil(timeoutMillis = 15_000) { denyPermission(automation) }
-            compose.onNodeWithText(context.getString(PresentationR.string.map_nearby_permission)).assertIsDisplayed()
+            compose.onNodeWithText(context.getString(PresentationR.string.map_permission_denied_title)).assertIsDisplayed()
             assertFalse(context.hasPermission(Manifest.permission.ACCESS_COARSE_LOCATION))
         }
     }

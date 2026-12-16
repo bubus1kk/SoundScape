@@ -15,7 +15,12 @@ import com.soundscape.app.playback.MediaStoreAudioDownloads
 import java.io.File
 import java.io.IOException
 import java.io.OutputStream
+import java.net.URI
 import java.time.Clock
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -27,7 +32,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Injects write faults while preserving the real Downloads publication lifecycle. */
 @SdkSuppress(minSdkVersion = 30)
 class DownloadsRecoveryTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -55,13 +59,43 @@ class DownloadsRecoveryTest {
             try {
                 full = true
                 assertTrue(downloads.download(replacement) is DomainResult.Failure)
-                assertEquals(DownloadProgress.Unavailable, downloads.progress.value)
+                assertEquals(DownloadProgress.NoSpace, downloads.progress.value)
                 assertEquals(0, countRows(replacement))
                 assertBytes(first, file)
                 full = false
                 val second = completed(downloads, replacement)
                 try {
                     assertEquals(1, countRows(replacement))
+                    assertBytes(second, file)
+                    assertBytes(first, file)
+                } finally { context.contentResolver.delete(second, null, null) }
+            } finally { context.contentResolver.delete(first, null, null) }
+        }
+    }
+
+    @Test
+    fun httpsFileRejectsPartialResponseAndRetriesSameTrackWithoutOverwriting() = runBlocking {
+        withFixture { file ->
+            val request = grant(file).source.copy(
+                streamUri = URI("https://example.test/stream"),
+                downloadUri = URI("https://example.test/file"),
+            )
+            val grant = (AuthorizedDownload.from(request, clock.instant()) as DomainResult.Success).value
+            var code = 206
+            val client = OkHttpClient.Builder().addInterceptor { chain ->
+                check(chain.request().url.encodedPath == "/file")
+                Response.Builder().protocol(Protocol.HTTP_1_1).code(code).request(chain.request())
+                    .message("test").body(file.readBytes().toResponseBody()).build()
+            }.build()
+            val downloads = MediaStoreAudioDownloads(context, clock, client) { it }
+            assertTrue(downloads.download(grant) is DomainResult.Failure)
+            assertEquals(0, countRows(grant))
+            code = 200
+            val first = completed(downloads, grant)
+            try {
+                val second = completed(downloads, grant)
+                try {
+                    assertTrue(first != second)
                     assertBytes(second, file)
                     assertBytes(first, file)
                 } finally { context.contentResolver.delete(second, null, null) }
@@ -88,6 +122,7 @@ class DownloadsRecoveryTest {
             val task = launch { downloads.download(request) }
             try {
                 assertTrue(withContext(Dispatchers.IO) { started.await(5, TimeUnit.SECONDS) })
+                assertTrue(downloads.progress.value is DownloadProgress.Copying)
                 task.cancel()
             } finally {
                 release.countDown()

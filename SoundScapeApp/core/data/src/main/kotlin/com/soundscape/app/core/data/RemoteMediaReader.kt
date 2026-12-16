@@ -52,7 +52,7 @@ class RemoteMediaReader @Inject constructor(
 private const val MAX_IMAGE_BYTES = 10L * 1024 * 1024
 private const val MAX_ERROR_BYTES = 16384L
 
-private suspend fun Call<ResponseBody>.awaitImage(): Response<MediaBytes> =
+internal suspend fun Call<ResponseBody>.awaitImage(): Response<MediaBytes> =
     suspendCancellableCoroutine { continuation ->
         continuation.invokeOnCancellation { cancel() }
         enqueue(object : Callback<ResponseBody> {
@@ -100,18 +100,36 @@ private fun Response<ResponseBody>.readImage(checkActive: () -> Unit): Response<
         val mime = type?.let { "${it.type}/${it.subtype}" }?.lowercase(Locale.ROOT)
         require(mime in setOf("image/png", "image/jpeg", "image/webp"))
         require(body.contentLength() in -1..MAX_IMAGE_BYTES)
-        val buffer = Buffer()
-        val source = body.source()
-        while (true) {
-            checkActive()
-            val remaining = MAX_IMAGE_BYTES + 1 - buffer.size
-            val count = source.read(buffer, minOf(8192L, remaining))
-            if (count == -1L) break
-            require(buffer.size <= MAX_IMAGE_BYTES)
-        }
-        checkActive()
-        require(buffer.size > 0)
-        MediaBytes(buffer.readByteArray(), requireNotNull(mime))
+        MediaBytes(body.boundedBytes(checkActive), requireNotNull(mime))
     }
     return Response.success(code(), image)
+}
+
+private fun ResponseBody.boundedBytes(checkActive: () -> Unit): ByteArray {
+    val source = source()
+    val length = contentLength()
+    if (length >= 0) {
+        require(length > 0)
+        val bytes = ByteArray(length.toInt())
+        var offset = 0
+        while (offset < bytes.size) {
+            checkActive()
+            val count = source.read(bytes, offset, minOf(8192, bytes.size - offset))
+            require(count > 0)
+            offset += count
+        }
+        checkActive()
+        require(source.exhausted())
+        return bytes
+    }
+    val buffer = Buffer()
+    while (true) {
+        checkActive()
+        val count = source.read(buffer, minOf(8192L, MAX_IMAGE_BYTES + 1 - buffer.size))
+        if (count == -1L) break
+        require(buffer.size <= MAX_IMAGE_BYTES)
+    }
+    checkActive()
+    require(buffer.size > 0)
+    return buffer.readByteArray()
 }

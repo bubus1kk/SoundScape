@@ -63,6 +63,10 @@ internal fun ResolvedSourceDto.toDomain(): PlaybackSource {
             expiresAt = sourceExpiry(streamExpiresAt),
             cacheAllowed = cacheAllowed,
             downloadAllowed = downloadAllowed,
+            downloadUri = downloadUrl?.takeIf { downloadAllowed }?.let { sourceUri(it) }
+                ?.takeUnless { it == sourceUri(streamUrl) },
+            downloadExpiresAt = if (downloadAllowed) sourceExpiry(downloadExpiresAt) else null,
+            cacheVariant = cacheVariant,
             provider = provider,
         )
     }
@@ -74,15 +78,25 @@ class RemotePlaybackSourceResolver @Inject constructor(
     private val session: SupabaseProfileSession? = null,
 ) : PlaybackSourceResolver {
     override suspend fun resolve(trackId: UUID): DomainResult<PlaybackSource> =
-        session?.optional { resolve(trackId, it) } ?: resolve(trackId, SessionCredential.Guest)
+        request(trackId, download = false)
 
-    private suspend fun resolve(trackId: UUID, credential: SessionCredential?): DomainResult<PlaybackSource> =
+    override suspend fun resolveDownload(trackId: UUID): DomainResult<PlaybackSource> =
+        request(trackId, download = true)
+
+    private suspend fun request(trackId: UUID, download: Boolean): DomainResult<PlaybackSource> {
+        val dto = ResolveTrackRequestDto(trackId.toString(), download)
+        return session?.optional { resolve(dto, it) } ?: resolve(dto, SessionCredential.Guest)
+    }
+
+    private suspend fun resolve(
+        dto: ResolveTrackRequestDto, credential: SessionCredential?,
+    ): DomainResult<PlaybackSource> =
         call.execute(
             request = {
-                api.get().resolve(ResolveTrackRequestDto(trackId = trackId.toString()), credential)
+                api.get().resolve(dto, credential)
             },
             map = {
-                it.toDomain().also { source -> require(source.trackId == trackId) }
+                it.toDomain().also { source -> require(source.trackId.toString() == dto.trackId) }
             },
         )
 }

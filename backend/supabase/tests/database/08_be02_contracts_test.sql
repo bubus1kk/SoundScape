@@ -1,7 +1,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = public, extensions, pg_catalog;
-SELECT plan(34);
+SELECT plan(37);
 
 CREATE TEMP TABLE fixture ON COMMIT DROP AS SELECT
   gen_random_uuid() AS owner_id, gen_random_uuid() AS reader_id,
@@ -100,7 +100,8 @@ SELECT is((SELECT jsonb_array_length(public.list_my_collection('{"kind":"SAVED_P
 SELECT is((SELECT public.get_playlist(jsonb_build_object('playlistId',copy_id))->>'ownerId' FROM fixture),
   (SELECT reader_id::text FROM fixture),'Copy remains owned by and available to the reader');
 SELECT is((SELECT public.save_music_journey(jsonb_build_object('id',journey_id,'title','Route',
-  'playlistId',copy_id,'visibility','PRIVATE','stops',jsonb_build_array(
+  'playlistId',gen_random_uuid(),'description','Test route','newTrackIds',jsonb_build_array(track_b,track_a),
+  'visibility','PRIVATE','stops',jsonb_build_array(
     jsonb_build_object('kind','PIN','id',pin_id,'position',1),
     jsonb_build_object('kind','PLACE','id',place_id,'position',2))))->>'durationMs' FROM fixture),
   '3000','Journey duration includes both catalog tracks');
@@ -108,6 +109,16 @@ SELECT is((SELECT public.get_music_journey(jsonb_build_object('id',journey_id))-
   '1000','Playable duration excludes external-only tracks');
 SELECT is((SELECT public.get_music_journey(jsonb_build_object('id',journey_id))#>>'{stops,1,id}' FROM fixture),
   (SELECT place_id::text FROM fixture),'Journey preserves stop order');
+SELECT is((SELECT public.get_music_journey(jsonb_build_object('id',journey_id))->>'description' FROM fixture),
+  'Test route','Description survives reopening');
+SELECT throws_ok($test$ SELECT public.save_music_journey(jsonb_build_object('id',journey_id,'title','Stale',
+  'expectedRevision',5,'playlistId',request_id,'newTrackIds',jsonb_build_array(track_a),
+  'visibility','PRIVATE','stops',jsonb_build_array(
+    jsonb_build_object('kind','PLACE','id',place_id,'position',1),
+    jsonb_build_object('kind','PIN','id',pin_id,'position',2)))) FROM fixture $test$,
+  'PT409','VERSION_CONFLICT','Reject stale editor');
+SELECT is((SELECT count(*) FROM public.playlists p JOIN fixture f ON f.request_id=p.id),0::bigint,
+  'Conflict leaves no extra playlist');
 SELECT is((SELECT public.save_travel_event(jsonb_build_object('id',event_id,'title','Diary','musicPinId',pin_id,
   'eventDate','2026-11-24','trackIds',jsonb_build_array(track_a)))->>'visibility' FROM fixture),
   'PRIVATE','Diary is private by default');

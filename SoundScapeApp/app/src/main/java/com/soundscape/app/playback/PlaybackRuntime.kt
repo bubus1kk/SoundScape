@@ -37,7 +37,6 @@ internal enum class Direction {
 internal fun shuffled(entries: List<QueueEntry>, current: UUID?): List<UUID> =
     listOfNotNull(current) + entries.map(QueueEntry::id).filterNot { it == current }.shuffled()
 
-/** Shared playback state. Mutations run on the coordinator dispatcher; snapshot IO is serialized separately. */
 internal class PlaybackRuntime(
     private val profile: ProfileSession,
     private val persistence: PlaybackPersistence,

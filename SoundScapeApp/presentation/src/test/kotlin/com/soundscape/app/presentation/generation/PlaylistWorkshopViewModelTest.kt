@@ -1,11 +1,14 @@
 package com.soundscape.app.presentation.generation
 
+import com.soundscape.app.presentation.haptics.HapticEffect
+
 import androidx.lifecycle.ViewModelStore
 import com.soundscape.app.core.domain.model.DomainError
 import com.soundscape.app.core.domain.model.DomainResult
 import com.soundscape.app.core.domain.model.GeneratedItem
 import com.soundscape.app.core.domain.model.GeneratedPlaylistDraft
 import com.soundscape.app.core.domain.model.GenerationRequest
+import com.soundscape.app.core.domain.model.JourneyStopKind
 import com.soundscape.app.core.domain.model.Page
 import com.soundscape.app.core.domain.model.Playlist
 import com.soundscape.app.core.domain.model.PlaylistInput
@@ -23,6 +26,7 @@ import com.soundscape.app.core.domain.repository.SearchCategory
 import com.soundscape.app.core.domain.repository.SearchFacet
 import com.soundscape.app.core.domain.repository.SearchHit
 import com.soundscape.app.core.domain.repository.SearchOption
+import com.soundscape.app.core.domain.repository.SearchPlaceKind
 import com.soundscape.app.core.domain.repository.TrackMetadata
 import com.soundscape.app.core.domain.repository.TrackMetadataReader
 import java.util.UUID
@@ -48,6 +52,7 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class PlaylistWorkshopViewModelTest {
+    private val pulses = mutableListOf<HapticEffect>()
     private val dispatcher = StandardTestDispatcher()
     private val store = ViewModelStore()
     private val fixture = Fixture()
@@ -77,9 +82,12 @@ class PlaylistWorkshopViewModelTest {
         model.form { it.copy(mode = GenerationMode.PLACE) }
         assertNull(model.state.value.form.request())
         val first = hit(SearchCategory.PLACE)
-        val second = hit(SearchCategory.PLACE)
+        val second = hit(SearchCategory.PLACE).copy(placeKind = SearchPlaceKind.PIN)
         model.form { it.copy(place = first, placePrompt = "  quiet  ") }
         assertEquals(GenerationRequest.Place(first.id, prompt = "quiet"), model.state.value.form.request())
+        model.form { it.copy(place = second) }
+        val pin = GenerationRequest.Place(musicPinId = second.id, prompt = "quiet")
+        assertEquals(pin, model.state.value.form.request())
         model.form { it.copy(mode = GenerationMode.JOURNEY, stops = listOf(first)) }
         assertNull(model.state.value.form.request())
         model.form { it.copy(stops = List(MAX_JOURNEY_STOPS + 1) { first }) }
@@ -88,6 +96,7 @@ class PlaylistWorkshopViewModelTest {
         val restored = model("restored")
         val request = restored.state.value.form.request() as GenerationRequest.Journey
         assertEquals(listOf(second.id, first.id), request.stops.map { it.id })
+        assertEquals(listOf(JourneyStopKind.PIN, JourneyStopKind.PLACE), request.stops.map { it.kind })
         assertEquals(option, restored.state.value.form.genre)
     }
 
@@ -181,6 +190,7 @@ class PlaylistWorkshopViewModelTest {
         advanceUntilIdle()
         assertEquals(1, fixture.writes.size)
         assertTrue(requireNotNull(saved.draft).uncertain)
+        assertTrue(pulses.isEmpty())
         model.edit { error("Uncertain drafts are locked") }
         model.discard()
         model.generate { error("Cannot replace an uncertain draft") }
@@ -188,6 +198,7 @@ class PlaylistWorkshopViewModelTest {
 
         val restored = model("restored")
         advanceUntilIdle()
+        assertTrue(pulses.isEmpty())
         restored.save()
         advanceUntilIdle()
         assertEquals(1, fixture.writes.size)
@@ -199,6 +210,10 @@ class PlaylistWorkshopViewModelTest {
         assertEquals("reason", confirmed.tracks.single().reason)
         assertEquals(1L, confirmed.revision)
         assertNull(restored.state.value.saveError)
+        assertEquals(listOf(HapticEffect.Success), pulses)
+        restored.save()
+        advanceUntilIdle()
+        assertEquals(listOf(HapticEffect.Success), pulses)
 
         restored.editConfirmed()
         restored.edit { it.copy(title = "Edited") }
@@ -208,6 +223,7 @@ class PlaylistWorkshopViewModelTest {
         assertEquals(listOf(null, 1L), fixture.writes.map { it.first })
         assertEquals("Edited", saved.draft?.title)
         assertEquals(2L, saved.draft?.revision)
+        assertEquals(listOf(HapticEffect.Success, HapticEffect.Success), pulses)
     }
 
     @Test fun reconcileDistinguishesMissingFirstWriteExistingConflictAndTransientRead() = runTest(dispatcher) {
@@ -321,7 +337,7 @@ class PlaylistWorkshopViewModelTest {
     }
 
     private fun model(key: String = "workshop") =
-        PlaylistWorkshopViewModel(saved, fixture, fixture, fixture, fixture, fixture) { time }
+        PlaylistWorkshopViewModel(saved, fixture, fixture, fixture, fixture, fixture, { pulses += it }) { time }
             .also { store.put(key, it) }
 
     private fun hit(category: SearchCategory) =

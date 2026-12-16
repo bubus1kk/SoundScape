@@ -4,10 +4,10 @@ import com.soundscape.app.core.domain.model.DomainResult
 import com.soundscape.app.core.domain.model.Playlist
 import com.soundscape.app.core.domain.model.PlaylistItem
 import com.soundscape.app.core.domain.model.Visibility
+import com.soundscape.app.core.domain.repository.PlaylistRead
 import com.soundscape.app.core.domain.repository.PlaylistReader
 import com.soundscape.app.core.data.offline.OfflineMetadata
 import com.soundscape.app.core.data.offline.canRetain
-import com.soundscape.app.core.data.offline.retainedRead
 import com.soundscape.app.core.data.offline.safeMediaPath
 import com.soundscape.app.core.network.GetPlaylistRequestDto
 import com.soundscape.app.core.network.PlaylistDetailDto
@@ -54,13 +54,19 @@ class RemotePlaylistReader @Inject constructor(
     private val session: SupabaseProfileSession? = null,
     private val metadata: OfflineMetadata? = null,
 ) : PlaylistReader {
-    override suspend fun get(id: UUID): DomainResult<Playlist> = metadata.retainedRead("PLAYLIST", "id/$id",
-        PlaylistDetailDto.serializer(), { dto, account ->
+    override suspend fun get(id: UUID): DomainResult<Playlist> = read(id).result
+
+    override suspend fun read(id: UUID): PlaylistRead {
+        val retained = metadata?.read("PLAYLIST", "id/$id", PlaylistDetailDto.serializer(), { dto, account ->
             dto.takeIf { canRetain(it.ownerId, it.visibility, account) }
                 ?.copy(coverPath = safeMediaPath(dto.coverPath))
-        }) {
+        }) { fetch(id) }
+        val result = retained?.result ?: fetch(id)
+        return PlaylistRead(result.map { it.toDomain() }, retained?.retainedAfter)
+    }
+
+    private suspend fun fetch(id: UUID): DomainResult<PlaylistDetailDto> =
         session?.optional { get(id, it) } ?: get(id, SessionCredential.Guest)
-    }.map { it.toDomain() }
 
     private suspend fun get(id: UUID, credential: SessionCredential?): DomainResult<PlaylistDetailDto> =
         call.execute(

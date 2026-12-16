@@ -1,10 +1,5 @@
 package com.soundscape.app.presentation.map
 
-import androidx.compose.material3.TextButton
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.ui.platform.LocalView
-import android.view.HapticFeedbackConstants
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -12,51 +7,81 @@ import com.soundscape.app.core.domain.model.DiscoveryPreferences
 import com.soundscape.app.core.domain.model.DomainError
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.soundscape.app.core.domain.model.MapPlace
 import com.soundscape.app.core.domain.model.MapPlaceKind
-import com.soundscape.app.core.domain.model.Track
 import com.soundscape.app.presentation.R
+import com.soundscape.app.presentation.haptics.HapticEffect
+import com.soundscape.app.presentation.haptics.rememberHapticAction
 import java.util.UUID
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 
-private const val NEARBY_PANEL_WIDTH = 0.75f
+private const val DISCOVERY_NOTICE_DURATION_MS = 6_000L
+
+@Composable
+internal fun PrepareDiscovery(model: MapDiscovery, own: Boolean, offline: Boolean, account: MapAccount?) {
+    LaunchedEffect(model, own, offline, account) {
+        if (!own && !offline) model.prepare()
+    }
+}
+
+@Composable
+internal fun selectedDiscoveryMusic(model: MapDiscovery, place: MapPlace?): DiscoveryMusic? =
+    model.music.state.collectAsStateWithLifecycle().value?.takeIf { it.place === place }
 
 internal fun mapMarkers(
     nearby: NearbyPlaces, viewport: List<MapPlace>, citiesOnly: Boolean, focus: UUID?,
 ): List<MapPlace> {
-    val results = (nearby as? NearbyPlaces.Results)?.places
+    val results = nearby.resultMarkers()
     return (results ?: viewport).filter {
         it.id != focus && (results != null || !citiesOnly || it.kind == MapPlaceKind.CITY)
     }
 }
 
 @Composable
-internal fun ShakeEffect(model: MapDiscovery, enabled: Boolean) {
-    val preferences = model.discoveryPreferences?.collectAsStateWithLifecycle(DiscoveryPreferences())?.value
+internal fun ShakeEffect(model: MapDiscovery, blocked: ShakeBlock?) {
+    val shakePreference = remember(model) {
+        model.discoveryPreferences?.map { it.shakeEnabled }?.distinctUntilChanged()
+    }
+    val enabled = shakePreference?.collectAsStateWithLifecycle(initialValue = null)?.value
     val owner = LocalLifecycleOwner.current
-    val view = LocalView.current
-    LaunchedEffect(model, owner, enabled, preferences) {
-        if (enabled && preferences != null) {
-            owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                model.collectShakes(preferences) {
-                    view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+    val play = rememberHapticAction()
+    val latestBlock = rememberUpdatedState(blocked)
+    LaunchedEffect(model, owner, blocked, enabled) {
+        when {
+            blocked != null -> shakeDebug { "subscription blocked: $blocked" }
+            enabled == null -> shakeDebug { "subscription blocked: preferences unavailable or loading" }
+            !enabled -> shakeDebug { "subscription blocked: shake disabled" }
+            else -> {
+                if (!owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                    shakeDebug { "subscription waiting for RESUMED" }
+                }
+                owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                    try {
+                        model.collectShakes(DiscoveryPreferences(), allowed = {
+                            latestBlock.value == null && owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+                        }) { play(HapticEffect.Medium) }
+                    } finally {
+                        shakeDebug { "map subscription stopped" }
+                    }
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun NearbyBackHandler(nearby: NearbyPlaces, modal: Boolean, selected: MapPlace?, model: MapDiscovery) {
+    androidx.activity.compose.BackHandler(!modal && selected == null && nearby != NearbyPlaces.Idle) {
+        model.dismissNearby()
     }
 }
 
@@ -66,7 +91,7 @@ internal fun NearbyCancellation(model: MapDiscovery) {
     LaunchedEffect(model, owner) {
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             try {
-                kotlinx.coroutines.awaitCancellation()
+                awaitCancellation()
             } finally {
                 model.dismissNearby()
             }
@@ -74,31 +99,7 @@ internal fun NearbyCancellation(model: MapDiscovery) {
     }
 }
 
-@Composable
-internal fun BoxScope.NearbyPanel(
-    nearby: NearbyPlaces,
-    retry: (() -> Unit)?,
-    close: () -> Unit,
-    select: (UUID) -> Unit,
-) {
-    Surface(Modifier.align(Alignment.BottomStart).fillMaxWidth(NEARBY_PANEL_WIDTH).heightIn(max = 180.dp)) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(8.dp)) {
-            TextButton(onClick = close) { Text(stringResource(R.string.map_nearby_close)) }
-            when (nearby) {
-                NearbyPlaces.Loading -> CircularProgressIndicator()
-                is NearbyPlaces.Results -> {
-                    if (nearby.places.isEmpty()) Text(stringResource(R.string.map_nearby_empty))
-                    nearby.places.forEach { place -> TextButton({ select(place.id) }) { Text(place.title) } }
-                    if (nearby.hasMore) Text(stringResource(R.string.map_nearby_limited))
-                }
-                is NearbyPlaces.Failed -> MapMessage(stringResource(nearby.error.nearbyMessage()), retry)
-                NearbyPlaces.Idle -> Unit
-            }
-        }
-    }
-}
-
-private fun DomainError.nearbyMessage() = when (this) {
+internal fun DomainError.nearbyMessage() = when (this) {
     DomainError.LocationPermissionDenied -> R.string.map_nearby_permission
     DomainError.LocationUnavailable -> R.string.map_nearby_location
     DomainError.Timeout -> R.string.map_nearby_timeout
@@ -106,50 +107,50 @@ private fun DomainError.nearbyMessage() = when (this) {
 }
 
 @Composable
-internal fun RandomPlaceEffects(
+internal fun MapDiscoveryCameraEffects(
     model: MapDiscovery,
     random: RandomPlace,
     zoom: MapZoomControls,
-    snackbar: SnackbarHostState,
     status: BaseMapStatus,
 ) {
-    val empty = stringResource(R.string.map_random_empty)
-    val failed = stringResource(R.string.map_random_failed)
     DisposableEffect(model) { onDispose(model::cancelRandom) }
-    val retry = stringResource(R.string.map_discovery_retry)
-    val missing = stringResource(R.string.map_discovery_unavailable)
-    LaunchedEffect(random, status) {
+    LaunchedEffect(model, zoom, status) {
+        if (status == BaseMapStatus.Ready) model.nearbyFocusRequests.collect(zoom::centerOnNearby)
+    }
+    val latestStatus = rememberUpdatedState(status)
+    LaunchedEffect(random == RandomPlace.Loading) {
+        if (random == RandomPlace.Loading) model.trace("UiFeedbackShown")
+    }
+    LaunchedEffect(random) {
         when (random) {
-            is RandomPlace.Flight -> if (status != BaseMapStatus.Loading) {
-                model.finishRandomFlight(random, status == BaseMapStatus.Failed || zoom.flyTo(random.place))
+            is RandomPlace.Flight -> {
+                val ready = snapshotFlow { latestStatus.value }.first { it != BaseMapStatus.Loading }
+                val arrived = finishCameraFlight(ready) {
+                    val start = kotlin.time.TimeSource.Monotonic.markNow()
+                    model.trace("FlightStarted")
+                    try {
+                        zoom.flyTo(random.place)
+                    } finally {
+                        model.trace("FlightFinished durationMs=${start.elapsedNow().inWholeMilliseconds}")
+                    }
+                }
+                model.finishRandomFlight(random, arrived)
             }
-            RandomPlace.PlaceUnavailable -> {
-                snackbar.showSnackbar(missing)
+            RandomPlace.PlaceUnavailable, RandomPlace.Empty, RandomPlace.Failed -> {
+                kotlinx.coroutines.delay(DISCOVERY_NOTICE_DURATION_MS)
                 model.dismissRandomNotice()
-            }
-            RandomPlace.Empty, RandomPlace.Failed -> {
-                val action = snackbar.showSnackbar(
-                    if (random == RandomPlace.Empty) empty else failed,
-                    actionLabel = retry.takeIf { random == RandomPlace.Failed },
-                )
-                model.dismissRandomNotice()
-                if (action == androidx.compose.material3.SnackbarResult.ActionPerformed) model.chooseRandomPlace()
             }
             else -> Unit
         }
     }
 }
 
-@Composable
-internal fun MapDialogs(
-    model: MapViewModel, places: MapPlacesState, panel: MapPanel?, citiesOnly: Boolean, play: ((Track) -> Unit)?,
-    closePanel: () -> Unit, chooseLayer: (Boolean) -> Unit,
-) {
-    MapPanels(panel, citiesOnly, close = closePanel) { layer ->
-        model.select(null)
-        chooseLayer(layer)
-    }
-    places.selected?.let { place ->
-        MapPlaceCard(place, places.discoveryTrack, play) { model.select(null) }
+private const val FLIGHT_TIMEOUT_MS = 5_000L
+
+internal suspend fun finishCameraFlight(status: BaseMapStatus, fly: suspend () -> Boolean): Boolean {
+    if (status == BaseMapStatus.Failed) return true
+    return withTimeoutOrNull(FLIGHT_TIMEOUT_MS) { fly() } ?: run {
+        shakeDebug { "camera flight timed out, showing result card" }
+        true
     }
 }

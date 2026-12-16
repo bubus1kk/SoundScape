@@ -3,17 +3,17 @@ package com.soundscape.app.core.data
 import android.content.Context
 import com.soundscape.app.core.domain.model.DomainError
 import com.soundscape.app.core.domain.model.DomainResult
+import com.soundscape.app.core.domain.model.MediaReference
+import com.soundscape.app.core.domain.model.ProfileEdit
 import com.soundscape.app.core.domain.model.ProfileMaterial
 import com.soundscape.app.core.domain.model.PublicProfile
 import com.soundscape.app.core.domain.model.UserProfile
-import com.soundscape.app.core.domain.model.profileNameError
 import com.soundscape.app.core.domain.repository.ProfileRepository
 import com.soundscape.app.core.network.ConnectivityChecker
 import com.soundscape.app.core.network.ProfileApi
 import com.soundscape.app.core.network.ProfileDto
-import com.soundscape.app.core.network.ProfileMaterialDto
 import com.soundscape.app.core.network.ProfileLookupDto
-import com.soundscape.app.core.domain.model.ProfileEdit
+import com.soundscape.app.core.network.ProfileMaterialDto
 import dagger.Lazy
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.UUID
@@ -36,6 +36,7 @@ private const val CACHED_PROFILES = 16
 class RemoteProfileRepository @Inject constructor(
     private val api: Lazy<ProfileApi>,
     private val remote: RemoteCall,
+    private val editor: RemoteProfileEditor,
     private val session: SupabaseProfileSession,
     private val connectivity: ConnectivityChecker,
     private val json: Json,
@@ -51,7 +52,7 @@ class RemoteProfileRepository @Inject constructor(
         session.restore()
         return session.readUser(id).also { result ->
             if (result is DomainResult.Success && session.accountId.value == id) {
-                val profile = ProfileDto(id.toString(), result.value.displayName, result.value.hasAvatar)
+                val profile = result.value.snapshotDto()
                 save("own:$id", profile, emptyList(), emptyList())
             }
         }
@@ -66,7 +67,7 @@ class RemoteProfileRepository @Inject constructor(
     override suspend fun public(id: UUID): DomainResult<PublicProfile> {
         val result = remote.execute({ api.get().publicProfile(ProfileLookupDto(id.toString())) }) {
             require(it.id.toUuid() == id && it.username.isNotBlank())
-            ProfileDto(it.id, it.username, it.hasAvatar)
+            ProfileDto(it.id, it.username, it.hasAvatar, it.bio, it.avatarVersion)
         }
         if (result is DomainResult.Failure) {
             if (result.error == DomainError.Forbidden || result.error == DomainError.NotFound) remove("public:$id")
@@ -96,15 +97,11 @@ class RemoteProfileRepository @Inject constructor(
         }
     }
 
-    override suspend fun rename(id: UUID, name: String): DomainResult<UserProfile> {
-        profileNameError(name)?.let { return DomainResult.Failure(it) }
+    override suspend fun save(id: UUID, edit: ProfileEdit, image: MediaReference?): DomainResult<UserProfile> {
         session.restore()
-        return session.authorized(id) { credential ->
-            val dto = ProfileEdit(name.trim()).toProfileDto()
-            remote.execute({ api.get().update(dto, credential) }) { it.toProfile(id) }
-        }.also { result ->
+        return editor.save(id, edit, image).also { result ->
             if (result is DomainResult.Success && session.accountId.value == id) {
-                val updated = ProfileDto(id.toString(), result.value.displayName, result.value.hasAvatar)
+                val updated = result.value.snapshotDto()
                 snapshot("public:$id")?.let { save("public:$id", updated, it.playlists, it.pins) }
                 save("own:$id", updated, emptyList(), emptyList())
             }
@@ -188,7 +185,9 @@ private data class ProfileSnapshot(
 )
 
 private fun ProfileDto.toDomain(id: UUID): UserProfile? =
-    if (this.id == id.toString() && username.isNotBlank()) UserProfile(id, username, hasAvatar = hasAvatar) else null
+    if (this.id == id.toString() && username.isNotBlank()) {
+        UserProfile(id, username, bio, hasAvatar, avatarVersion)
+    } else null
 
 internal fun publicMaterials(owner: UUID, rows: List<ProfileMaterialDto>, playlist: Boolean): List<ProfileMaterial> =
     rows.mapNotNull { item ->
@@ -200,3 +199,5 @@ internal fun publicMaterials(owner: UUID, rows: List<ProfileMaterialDto>, playli
         val count = (if (playlist) item.playlistTracks else item.pinTracks).firstOrNull()?.count ?: 0
         ProfileMaterial(id, item.title, count.coerceAtLeast(0), item.description)
     }.distinctBy { it.id }
+
+private fun UserProfile.snapshotDto() = ProfileDto(id.toString(), displayName, hasAvatar, bio, avatarVersion)

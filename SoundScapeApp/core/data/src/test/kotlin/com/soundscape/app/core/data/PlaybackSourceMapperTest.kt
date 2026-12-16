@@ -47,6 +47,20 @@ class PlaybackSourceMapperTest {
     }
 
     @Test
+    fun `MP3 needs its own HTTPS file and observes its own expiry`() {
+        val url = "https://music.example.test/download.mp3"
+        val dto = inApp().copy(downloadAllowed = true, downloadUrl = url,
+            streamExpiresAt = "2029-01-01T00:00:00Z", downloadExpiresAt = "2030-01-01T00:00:00Z")
+        val source = dto.toDomain() as PlaybackSource.InApp
+        assertEquals(URI(url), source.downloadUri)
+        assertEquals(false, source.isDownloadExpired(Instant.parse("2029-01-01T00:00:00Z")))
+        assertEquals(true, source.isDownloadExpired(Instant.parse("2030-01-01T00:00:00Z")))
+        assertNull((dto.copy(downloadAllowed = false).toDomain() as PlaybackSource.InApp).downloadUri)
+        assertNull((dto.copy(downloadUrl = STREAM_URL).toDomain() as PlaybackSource.InApp).downloadUri)
+        assertThrows(IllegalArgumentException::class.java) { dto.copy(downloadUrl = "file:///tmp/x").toDomain() }
+    }
+
+    @Test
     fun `stream expiration may be absent`() {
         assertNull((inApp().toDomain() as PlaybackSource.InApp).expiresAt)
     }

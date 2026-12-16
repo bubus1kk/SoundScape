@@ -6,8 +6,6 @@ import com.soundscape.app.core.data.LocalNetworkDataTest.Companion.success
 import com.soundscape.app.core.domain.model.AccountDeletionStatus
 import com.soundscape.app.core.domain.model.AccountSession
 import com.soundscape.app.core.domain.model.DomainError
-import com.soundscape.app.core.domain.model.EmailVerificationProof
-import com.soundscape.app.core.domain.model.EmailVerificationPurpose
 import com.soundscape.app.core.domain.model.GeoPoint
 import com.soundscape.app.core.domain.model.JourneyInput
 import com.soundscape.app.core.domain.model.JourneyStop
@@ -34,7 +32,6 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Remaining Auth, social, search and CRUD operations on the isolated migrated API. */
 class LocalContractsCloseTest {
     @Test fun savedReferenceAndFavoriteBehaveIndependentlyOfCopy() = runBlocking {
         val fixture = CloseFixture()
@@ -114,13 +111,14 @@ class LocalContractsCloseTest {
         val email = "network-data-close-recover-${UUID.randomUUID()}@example.com"
         val id = client.registerByEmail(email, "Closure-Original-55")
         client.account.logout().success()
-        client.account.recover(email).success()
+        val recovery = client.recovery.open(email)
+        recovery.sendCode().success()
         val token = mailToken(email, purpose = "recovery")
-        val proof = EmailVerificationProof.LinkHash(token)
-        assertEquals(id, (client.account.verifyEmail(EmailVerificationPurpose.RECOVERY, proof)
-            .success() as AccountSession.Active).userId)
-        client.account.changePassword("Closure-Replacement-66").success()
-        client.account.logout().success()
+        recovery.verify(token).success()
+        assertEquals(AccountSession.Guest, client.account.session.value)
+        assertEquals(null, client.session.currentAccessToken())
+        recovery.changePassword("Closure-Replacement-66").success()
+        assertTrue(recovery.invalidated.value)
         assertEquals(DomainError.InvalidCredentials, client.account.signIn(email, "Closure-Original-55").failure())
         assertEquals(id, client.account.signIn(email, "Closure-Replacement-66").success().id)
         assertEquals(AccountDeletionStatus.DELETED, client.account.deleteAccount().success())

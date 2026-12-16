@@ -2,11 +2,12 @@ package com.soundscape.app.playback
 
 import android.net.Uri
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSink
 import androidx.media3.datasource.DataSource
+import java.io.IOException
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.TransferListener
 
-/** Routes one load to cache, cache-only or the ordinary Media3 upstream. */
 @UnstableApi
 internal class AuthorizedAudioDataSource(
     private val upstream: DataSource.Factory,
@@ -43,6 +44,28 @@ internal class AuthorizedAudioDataSource(
             val unpin = release
             release = null
             unpin?.invoke()
+        }
+    }
+}
+
+@UnstableApi
+internal class OptionalCacheSink(private val sink: DataSink) : DataSink {
+    private var failed = false
+
+    override fun open(dataSpec: DataSpec) = attempt { sink.open(dataSpec) }
+
+    override fun write(buffer: ByteArray, offset: Int, length: Int) =
+        attempt { sink.write(buffer, offset, length) }
+
+    override fun close() = attempt { sink.close() }
+
+    private inline fun attempt(operation: () -> Unit) {
+        if (failed) return
+        try {
+            operation()
+        } catch (_: IOException) {
+            failed = true
+            runCatching { sink.close() }
         }
     }
 }

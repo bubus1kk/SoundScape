@@ -1,5 +1,7 @@
 package com.soundscape.app.presentation.generation
 
+import com.soundscape.app.presentation.haptics.HapticFeedbackController
+
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -20,6 +22,7 @@ import com.soundscape.app.core.domain.repository.SearchCategory
 import com.soundscape.app.core.domain.repository.SearchFacet
 import com.soundscape.app.core.domain.repository.SearchHit
 import com.soundscape.app.core.domain.repository.SearchOption
+import com.soundscape.app.core.domain.repository.SearchPlaceKind
 import com.soundscape.app.core.domain.repository.TrackMetadata
 import com.soundscape.app.core.domain.repository.TrackMetadataReader
 import com.soundscape.app.core.domain.usecase.GeneratePlaylistUseCase
@@ -74,14 +77,21 @@ data class GenerationForm(
                     )
             GenerationMode.PLACE ->
                 place?.let {
-                    GenerationRequest.Place(it.id, prompt = placePrompt.trim().ifBlank { null })
+                    val prompt = placePrompt.trim().ifBlank { null }
+                    if (it.placeKind == SearchPlaceKind.PIN)
+                        GenerationRequest.Place(musicPinId = it.id, prompt = prompt)
+                    else GenerationRequest.Place(it.id, prompt = prompt)
                 }
             GenerationMode.JOURNEY ->
                 stops
                     .takeIf { it.size in 2..MAX_JOURNEY_STOPS }
                     ?.let { places ->
                         GenerationRequest.Journey(
-                            places.map { JourneyStop(it.id, JourneyStopKind.PLACE) }
+                            places.map {
+                                val kind = if (it.placeKind == SearchPlaceKind.PIN) JourneyStopKind.PIN
+                                    else JourneyStopKind.PLACE
+                                JourneyStop(it.id, kind)
+                            }
                         )
                     }
         }
@@ -143,6 +153,7 @@ class PlaylistWorkshopViewModel internal constructor(
     playlists: PlaylistRepository,
     catalog: GlobalSearchRepository,
     tracks: TrackMetadataReader,
+    haptics: HapticFeedbackController = HapticFeedbackController.None,
     private val now: () -> Long = System::currentTimeMillis,
 ) : ViewModel() {
     @Inject constructor(
@@ -152,13 +163,14 @@ class PlaylistWorkshopViewModel internal constructor(
         playlists: PlaylistRepository,
         catalog: GlobalSearchRepository,
         tracks: TrackMetadataReader,
-    ) : this(SavedWorkshopState(saved), session, generator, playlists, catalog, tracks)
+        haptics: HapticFeedbackController = HapticFeedbackController.None,
+    ) : this(SavedWorkshopState(saved), session, generator, playlists, catalog, tracks, haptics)
 
     private val generatePlaylist = GeneratePlaylistUseCase(session, generator)
     private val mutable = MutableStateFlow(WorkshopState(persistence.form, persistence.draft))
     val state = mutable.asStateFlow()
     internal val catalogActions = WorkshopCatalog(catalog, tracks, mutable, viewModelScope)
-    private val saveAction = WorkshopSave(session, playlists, mutable, viewModelScope, ::storeDraft)
+    private val saveAction = WorkshopSave(session, playlists, mutable, viewModelScope, ::storeDraft, haptics)
     private var quotaUntil = 0L
 
     init {

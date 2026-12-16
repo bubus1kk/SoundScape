@@ -10,8 +10,8 @@ class SignInUseCaseTest {
     private val auth = FakeAuth()
     private val useCase = SignInUseCase(auth)
 
-    @Test fun `original credentials are passed unchanged`() = runTest {
-        assertEquals(DomainResult.Success(profile), useCase("user@example.com", " pass "))
+    @Test fun `email is trimmed and password is passed unchanged`() = runTest {
+        assertEquals(DomainResult.Success(profile), useCase("  user@example.com ", " pass "))
         assertEquals("user@example.com" to " pass ", auth.credentials)
     }
     @Test fun `simple password is accepted without registration rules`() = runTest {
@@ -19,7 +19,7 @@ class SignInUseCaseTest {
         assertSuccess(useCase("user@example.com", " "))
     }
     @Test fun `invalid input prevents sign in`() = runTest {
-        for (email in listOf("", "a", "a@@b.com", "@b.com", "a@", "a@.com", "a@b.", " a@b.com")) assertValidation(useCase(email, "p"))
+        for (email in listOf("", "a", "a@@b.com", "@b.com", "a@", "a@.com", "a@b.", "a@bad..com", "a@-b.com")) assertValidation(useCase(email, "p"))
         assertValidation(useCase("a@b.com", ""))
         assertEquals(0, auth.calls)
     }
@@ -32,6 +32,14 @@ class SignInUseCaseTest {
         for (error in failures) { auth.signedIn = failure(error)
         assertError(useCase("a@b.com", "p"), error) }
     }
+    @Test fun `email confirmation and expiry remain typed results`() = runTest {
+        val errors = listOf(DomainError.EmailNotConfirmed, DomainError.SessionUnavailable(SessionFailure.EXPIRED))
+        for (error in errors) {
+            auth.signedIn = failure(error)
+            assertError(useCase("a@b.com", "p"), error)
+        }
+    }
+
     @Test fun `cancellation propagates`() = runTest {
         auth.before = { cancel() }
         assertCancellation { useCase("a@b.com", "p") }

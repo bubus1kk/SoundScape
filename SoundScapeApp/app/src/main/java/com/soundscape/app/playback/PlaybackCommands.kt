@@ -26,6 +26,20 @@ internal class PlaybackCommands(
         accepted
     }
 
+    override suspend fun playQueue(
+        entries: List<QueueEntry>,
+        tracks: Map<UUID, PlaybackTrack>,
+        startId: UUID,
+        shuffle: Boolean,
+    ) = runtime.command {
+        val ids = entries.map(QueueEntry::id).toSet()
+        if (ids.size != entries.size || startId !in ids) return@command invalid("entries")
+        val order = if (shuffle) shuffled(entries, startId) else null
+        val queue = PlaybackQueue(entries, startId, runtime.mutable.value.queue.repeat, order)
+        sourceSelection.activate(queue, tracks)
+        accepted
+    }
+
     override suspend fun play(source: PlaybackSource.InApp) = runtime.command {
         if (source.isExpired(runtime.clock.instant())) {
             return@command DomainResult.Failure(DomainError.PlaybackSourceExpired(source.trackId))

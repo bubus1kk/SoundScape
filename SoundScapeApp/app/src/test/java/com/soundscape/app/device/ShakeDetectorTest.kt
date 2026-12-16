@@ -1,10 +1,20 @@
 package com.soundscape.app.device
 
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ShakeDetectorTest {
+    @Test fun singleImpulseAndOrdinaryMotionNeverTrigger() {
+        val detector = ShakeDetector()
+        assertFalse(detector.sample(0, 30f))
+        assertFalse(detector.sample(20, 20f))
+        assertEquals(ShakeSample.Spacing, detector.decision)
+        for (time in 40L..600L step 20L) assertFalse(detector.sample(time, 6f))
+        assertEquals(0, detector.impulseCount)
+    }
+
     @Test fun requiresSeparatedStrongSamplesWithinTheWindow() {
         val detector = ShakeDetector()
         assertFalse(detector.sample(0, 0f, 9.8f, 0f))
