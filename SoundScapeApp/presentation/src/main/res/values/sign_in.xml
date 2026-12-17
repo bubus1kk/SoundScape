@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ss24_title">Вход</string>
+    <string name="ss24_heading">С возвращением</string>
+    <string name="ss24_description">Войди, чтобы сохранять музыку, вести дневник и создавать путешествия.</string>
+    <string name="ss24_recover">Забыли пароль?</string>
+    <string name="ss24_recovery_title">Восстановление пароля</string>
+    <string name="ss24_no_account">Нет аккаунта?</string>
+    <string name="ss24_guest">Продолжить без аккаунта</string>
+    <string name="ss24_guest_description">Гостю доступны публичная музыка, карта и открытые профили.</string>
+    <string name="ss24_loading">Проверяем данные…</string>
+    <string name="ss24_required_email">Укажи адрес электронной почты</string>
+    <string name="ss24_invalid_email">Введи корректный адрес электронной почты</string>
+    <string name="ss24_failed">Не удалось войти</string>
+    <string name="ss24_invalid">Проверь email и пароль.</string>
+    <string name="ss24_unconfirmed">Подтверди электронную почту</string>
+    <string name="ss24_unconfirmed_body">Введи код из письма или запроси новый код на экране подтверждения.</string>
+    <string name="ss24_confirm">Перейти к подтверждению</string>
+    <string name="ss24_offline">Нет подключения</string>
+    <string name="ss24_offline_body">Для входа требуется интернет.</string>
+    <string name="ss24_timeout">Сервер не ответил вовремя</string>
+    <string name="ss24_expired">Сессия завершилась</string>
+    <string name="ss24_revoked">Сессия отозвана</string>
+    <string name="ss24_expired_body">Войди снова, чтобы продолжить работу с личными данными.</string>
+    <string name="ss24_limit">Слишком много попыток</string>
+    <string name="ss24_limit_body">Подожди немного и попробуй снова.</string>
+    <string name="ss24_limit_seconds">Следующая попытка через %1$d с.</string>
+    <string name="ss24_profile">Профиль недоступен</string>
+    <string name="ss24_retry">Попробуй войти ещё раз.</string>
+</resources>

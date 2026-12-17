@@ -1,0 +1,23 @@
+<resources>
+    <string name="recovery_email_heading">Восстанови пароль</string>
+    <string name="recovery_email_description">Укажи адрес электронной почты, который использовал при регистрации.</string>
+    <string name="recovery_send">Отправить код</string>
+    <string name="recovery_code_heading">Проверь почту</string>
+    <string name="recovery_neutral">Если аккаунт с таким адресом существует, мы отправили код восстановления.</string>
+    <string name="recovery_password_heading">Новый пароль</string>
+    <string name="recovery_password_length">Пароль должен содержать не менее 8 символов.</string>
+    <string name="recovery_save">Сохранить пароль</string>
+    <string name="recovery_saving">Сохраняем пароль…</string>
+    <string name="recovery_success">Пароль изменён</string>
+    <string name="recovery_success_description">Теперь можно войти в аккаунт с новым паролем.</string>
+    <string name="recovery_uncertain">Не удалось проверить результат</string>
+    <string name="recovery_uncertain_description">Попробуй войти с новым паролем. Если вход не получится, начни восстановление заново.</string>
+    <string name="recovery_login">Перейти ко входу</string>
+    <string name="recovery_restart">Начать восстановление заново</string>
+    <string name="recovery_required">Заполни это поле.</string>
+    <string name="recovery_same_password">Выбери пароль, который отличается от текущего.</string>
+    <string name="recovery_timeout">Ответ сервера не получен. Проверь почту перед повторной отправкой.</string>
+    <string name="recovery_failed">Не удалось выполнить запрос. Попробуй ещё раз.</string>
+    <string name="recovery_expired">Срок действия сеанса восстановления истёк. Запроси новый код.</string>
+    <string name="recovery_invalid_code">Код неверен или срок его действия истёк.</string>
+</resources>

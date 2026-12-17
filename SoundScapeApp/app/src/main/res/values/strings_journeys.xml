@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="journeys_title">Мои путешествия</string>
+    <string name="journeys_back">Назад</string>
+    <string name="journeys_sign_in">Войти в аккаунт</string>
+    <string name="journeys_empty">У тебя пока нет сохранённых путешествий</string>
+    <string name="journeys_previous">Предыдущая страница</string>
+    <string name="journeys_next">Следующая страница</string>
+    <string name="journeys_incomplete">Некоторые остановки маршрута недоступны</string>
+    <string name="journeys_unknown_place">Место недоступно</string>
+    <string name="journeys_unknown_pin">Отметка недоступна</string>
+    <string name="journeys_stop_line">%1$d. %2$s</string>
+    <string name="journeys_playlist">Открыть плейлист</string>
+    <string name="journeys_missing">Путешествие недоступно</string>
+    <string name="journeys_offline">Нет подключения к интернету</string>
+    <string name="journeys_error">Не удалось загрузить путешествия</string>
+    <string name="journeys_retry">Повторить</string>
+</resources>
