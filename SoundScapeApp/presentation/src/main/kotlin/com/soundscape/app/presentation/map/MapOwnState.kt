@@ -7,7 +7,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import com.soundscape.app.core.domain.model.Track
 import java.util.UUID
 
 internal data class MapOwnState(
@@ -30,10 +29,5 @@ internal fun rememberOwnMap(
         }
     }
     val selected = state.places.firstOrNull { it.id == selectedId }
-    val selectedPlace = selected?.id
-    var track by remember(account, selectedPlace) { mutableStateOf<Track?>(null) }
-    LaunchedEffect(account, model, selectedPlace, refresh) {
-        if (account != null && model != null && selectedPlace != null) track = model.track(account, selectedPlace)
-    }
-    return MapOwnState(state.copy(selected = selected, discoveryTrack = track), { selectedId = it }, { attempt++ })
+    return MapOwnState(state.copy(selected = selected), { selectedId = it }, { attempt++ })
 }

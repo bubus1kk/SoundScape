@@ -27,7 +27,6 @@ import com.soundscape.app.navigation.SoundScapeNavHost
 import com.soundscape.app.navigation.PlaylistLinkRequest
 import com.soundscape.app.navigation.PlaylistLinkStore
 import com.soundscape.app.navigation.parsePlaylistLink
-import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import coil3.ImageLoader
 import com.soundscape.app.media.ProvideTrackArtwork
 import com.soundscape.app.media.TrackArtworkViewModel
@@ -103,7 +102,6 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         receivePlace(intent)
@@ -116,11 +114,6 @@ class MainActivity : ComponentActivity() {
         }
         val settingsModel = ViewModelProvider(this)[SettingsViewModel::class.java]
         val offline = connectivity.observeOffline()
-        var initialReadPending = true
-        splash.setKeepOnScreenCondition {
-            if (!settingsModel.state.value.initialLoading) initialReadPending = false
-            initialReadPending
-        }
         val trackArtwork = ViewModelProvider(this)[TrackArtworkViewModel::class.java]
         setContent {
             val settingsState = settingsModel.state.collectAsStateWithLifecycle()

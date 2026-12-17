@@ -30,11 +30,15 @@ class ContentActionsTest {
         val public = MusicPin(id, profile.id, "Public pin", point, listOf(id), emptyList(), Visibility.PUBLIC, 1)
         for (visibility in listOf(Visibility.PRIVATE, Visibility.UNLISTED)) {
             pins.pinResult = DomainResult.Success(public.copy(visibility = visibility))
+            assertEquals(DomainResult.Failure(DomainError.NotFound), useCase.read(id))
             assertEquals(DomainResult.Failure(DomainError.NotFound), useCase(id))
         }
         assertEquals(0, places.linkedCalls)
 
         pins.pinResult = DomainResult.Success(public)
+        places.linked = DomainResult.Failure(DomainError.SourceUnavailable())
+        assertEquals(DomainResult.Success(public), useCase.read(id))
+        assertEquals(0, places.linkedCalls)
         places.linked = DomainResult.Success(emptyList())
         assertEquals(DomainResult.Failure(DomainError.NotFound), useCase(id))
         places.linked = DomainResult.Success(listOf(track()))

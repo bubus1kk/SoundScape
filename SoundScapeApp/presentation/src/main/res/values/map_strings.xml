@@ -53,6 +53,10 @@
     <string name="map_card_open">Открыть место</string>
     <string name="map_card_music">Связанная музыка</string>
     <string name="map_card_no_playlist">Публичного плейлиста пока нет.</string>
+    <string name="map_pin_music_empty">К отметке не привязаны композиции.</string>
+    <string name="map_pin_music_partial">Не удалось загрузить данные о композициях (%1$d) · Повторить</string>
+    <string name="map_pin_music_retry">Не удалось загрузить музыку · Повторить</string>
+    <string name="map_pin_playback_failed">Не удалось воспроизвести композицию. Попробуйте позже.</string>
     <string name="map_card_music_loading">Загружаем музыку…</string>
     <string name="map_card_music_failed">Не удалось загрузить музыку.</string>
     <string name="map_card_playlist">Место связано с плейлистом. Просмотр пока недоступен.</string>

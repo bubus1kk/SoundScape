@@ -663,6 +663,72 @@ class NetworkDataContractTest {
         }
     }
 
+    @Test fun `measures legacy and batch request counts for a 100 track pin`() = runTest {
+        val ids = List(100) { UUID(0, it + 1L) }
+        fun rows(requested: List<UUID>) = requested.asReversed().joinToString(",", "[", "]") { id ->
+            """{"id":"$id","title":"Track $id","duration_ms":30000}"""
+        }
+        Fixture(guest = true).use { fixture ->
+            val paths = CopyOnWriteArrayList<String>()
+            fixture.server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    val url = requireNotNull(request.requestUrl)
+                    paths += url.encodedPath
+                    return when (url.encodedPath) {
+                        "/rest/v1/rpc/get_music_pin" -> json(pin("PUBLIC", ids))
+                        "/rest/v1/tracks" -> json(rows(requireNotNull(url.queryParameter("id"))
+                            .removePrefix("in.(").removeSuffix(")").split(",").map(UUID::fromString)))
+                        "/functions/v1/v1-resolve-track" -> {
+                            val track = jsonParser.parseToJsonElement(request.body.readUtf8())
+                                .jsonObject.getValue("trackId").jsonPrimitive.content
+                            json("""{"trackId":"$track","availability":"EXTERNAL_ONLY","provider":"FIXTURE",
+                                "cacheAllowed":false,"downloadAllowed":false,
+                                "externalUrl":"https://recording.invalid/exact"}""")
+                        }
+                        else -> MockResponse().setResponseCode(404)
+                    }
+                }
+            }
+            val legacyOwn = fixture.trackCatalog().getTrack(ids.first())
+            assertTrue(legacyOwn is DomainResult.Success)
+            assertEquals(listOf("/rest/v1/tracks", "/functions/v1/v1-resolve-track"), paths.toList())
+            paths.clear()
+
+            val legacyPublic = fixture.mapPlaces()
+            repeat(2) {
+                val old = legacyPublic.getDiscoveryTracks(ITEM, MapPlaceKind.PIN) as DomainResult.Success
+                assertEquals(ids.take(12), old.value.map { it.id })
+            }
+            assertEquals(24, paths.count { it == "/rest/v1/tracks" })
+            assertEquals(24, paths.count { it == "/functions/v1/v1-resolve-track" })
+            paths.clear()
+
+            val pin = fixture.pins().get(ITEM) as DomainResult.Success
+            val records = fixture.metadata().read(pin.value.trackIds) as DomainResult.Success
+            assertEquals(ids.asReversed(), records.value.map { it.id })
+            assertEquals(listOf("/rest/v1/rpc/get_music_pin", "/rest/v1/tracks"), paths.toList())
+        }
+    }
+
+    @Test fun `catalog rows survive unavailable sources at every position and a playback rate limit`() = runTest {
+        Fixture(guest = true).use { fixture ->
+            val ids = listOf(TRACK, OTHER, KEY)
+            fixture.server.enqueue(json(ids.joinToString(",", "[", "]") {
+                """{"id":"$it","title":"Track $it","duration_ms":30000}"""
+            }))
+            val records = (fixture.metadata().read(ids) as DomainResult.Success).value
+            assertEquals(1, fixture.server.requestCount)
+            for (id in ids) {
+                fixture.server.enqueue(json("""{"code":"TRACK_UNAVAILABLE"}""", 404))
+                assertEquals(DomainResult.Failure(DomainError.SourceUnavailable()), fixture.sources().resolve(id))
+            }
+            fixture.server.enqueue(json("""{"code":"RATE_LIMITED"}""", 429))
+            assertEquals(DomainResult.Failure(DomainError.RateLimited()), fixture.sources().resolve(OTHER))
+            assertEquals(ids, records.map { it.id })
+            assertEquals(5, fixture.server.requestCount)
+        }
+    }
+
     private class Fixture(expired: Boolean = false, guest: Boolean = false) : AutoCloseable {
         val server = MockWebServer()
         val messages = CopyOnWriteArrayList<String>()
@@ -693,13 +759,14 @@ class NetworkDataContractTest {
         fun mapPlaces() = RemoteMusicPlaces(
             api(MapContentApi::class.java), remote, RemoteVisiblePlacesReader(api(PlacesApi::class.java), remote),
             RemotePlaylistReader(api(PlaylistsApi::class.java), remote, session),
-            RemoteMusicPins(api(PinApi::class.java), session, remote),
-            RemoteTrackCatalog(
-                RemoteTrackSearcher(api(TracksApi::class.java), remote),
-                RemotePlaylistGeneration(api(PlaylistGenerationApi::class.java), remote, session),
-                RemotePlaybackSourceResolver(api(ResolveTrackApi::class.java), remote, session),
-            ),
+            pins(), trackCatalog(),
         )
+
+        fun pins() = RemoteMusicPins(api(PinApi::class.java), session, remote)
+        fun metadata() = RemotePlaylistGeneration(api(PlaylistGenerationApi::class.java), remote, session)
+        fun sources() = RemotePlaybackSourceResolver(api(ResolveTrackApi::class.java), remote, session)
+        fun trackCatalog() = RemoteTrackCatalog(RemoteTrackSearcher(api(TracksApi::class.java), remote),
+            metadata(), sources())
 
         fun <T : Any> api(type: Class<T>): Lazy<T> = Lazy { retrofit.create(type) }
 
@@ -735,8 +802,9 @@ class NetworkDataContractTest {
         const val SAVE_DIARY = "/rest/v1/rpc/save_travel_event"
         const val REFRESH_ROUTE = "/auth/v1/token?grant_type=refresh_token"
 
-        fun pin(visibility: String) = """{"id":"$ITEM","ownerId":"$OWNER","title":"Fixture pin",
-            "latitude":52.52,"longitude":13.41,"visibility":"$visibility","trackIds":["$TRACK"],
+        fun pin(visibility: String, ids: List<UUID> = listOf(TRACK)) = """{"id":"$ITEM","ownerId":"$OWNER",
+            "title":"Fixture pin","latitude":52.52,"longitude":13.41,"visibility":"$visibility",
+            "trackIds":${ids.joinToString(",", "[", "]") { "\"$it\"" }},
             "photoPaths":[],"revision":1}"""
 
         fun json(body: String, status: Int = 200) = MockResponse().setResponseCode(status)

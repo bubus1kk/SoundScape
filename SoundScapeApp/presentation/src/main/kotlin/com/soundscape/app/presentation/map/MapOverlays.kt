@@ -1,5 +1,6 @@
 package com.soundscape.app.presentation.map
 
+import android.text.format.DateUtils
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -29,13 +30,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.unit.dp
 import com.soundscape.app.core.designsystem.ui.theme.SoundScapeRadii
 import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTheme
 import com.soundscape.app.core.domain.model.Track
 import com.soundscape.app.core.domain.model.TrackAvailability
+import com.soundscape.app.core.domain.repository.TrackMetadata
 import com.soundscape.app.presentation.R
 import com.soundscape.app.presentation.media.TrackArtwork
+import java.util.UUID
+import kotlin.time.Duration.Companion.milliseconds
 
 @Composable
 internal fun BoxScope.MapControls(
@@ -69,7 +74,9 @@ internal fun BoxScope.MapControls(
         Modifier.align(Alignment.TopEnd).padding(spacing.space12),
         verticalArrangement = Arrangement.spacedBy(if (landscape) 8.dp else 6.dp),
     ) {
-        MapTool(R.drawable.ic_sliders_horizontal, R.string.map_filters, compact = landscape) { open(MapPanel.Filters) }
+        MapTool(R.drawable.ic_sliders_horizontal, R.string.map_filters, enabled = false, compact = landscape) {
+            open(MapPanel.Filters)
+        }
         MapTool(if (landscape) R.drawable.ic_map else R.drawable.ic_globe,
             R.string.map_globe_unavailable, enabled = false, compact = landscape) {}
         MapTool(if (landscape) R.drawable.ic_map_pin else R.drawable.ic_locate_fixed,
@@ -162,23 +169,46 @@ internal fun DiscoveryMusicNotice(music: DiscoveryMusic) {
 
 @Composable
 internal fun RelatedTrack(track: Track, play: ((Track) -> Unit)?) {
+    RelatedTrackRow(track.id, track.title, track.artist, track.availability == TrackAvailability.EXTERNAL_ONLY,
+        play = play?.let { { it(track) } })
+}
+
+@Composable
+internal fun RelatedTrack(track: TrackMetadata, play: (() -> Unit)?) {
+    RelatedTrackRow(track.id, track.title, track.artists, external = false,
+        duration = DateUtils.formatElapsedTime(track.durationMs.milliseconds.inWholeSeconds), play = play)
+}
+
+@Composable
+private fun RelatedTrackRow(
+    id: UUID, title: String, artist: String?, external: Boolean, duration: String? = null,
+    play: (() -> Unit)?,
+) {
     val colors = SoundScapeTheme.colors
-    val external = track.availability == TrackAvailability.EXTERNAL_ONLY
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(Modifier.size(56.dp).background(colors.primarySoft, MaterialTheme.shapes.small),
             contentAlignment = Alignment.Center) {
             Icon(painterResource(R.drawable.ic_music), null, tint = colors.primary)
-            TrackArtwork(track.id, Modifier.matchParentSize(), MaterialTheme.shapes.small)
+            TrackArtwork(id, Modifier.matchParentSize(), MaterialTheme.shapes.small)
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(track.title, style = MaterialTheme.typography.labelLarge, color = colors.text)
-            Text(artistLinks(track.id, track.artist), style = MaterialTheme.typography.bodySmall,
-                color = colors.textMuted)
+            Text(title, style = MaterialTheme.typography.labelLarge, color = colors.text)
+            if (!artist.isNullOrBlank()) {
+                val credits = artistLinks(id, artist)
+                val label = if (duration == null) credits else buildAnnotatedString {
+                    append(credits)
+                    append(" · ")
+                    append(duration)
+                }
+                Text(label, style = MaterialTheme.typography.bodySmall, color = colors.textMuted)
+            } else if (duration != null) {
+                Text(duration, style = MaterialTheme.typography.bodySmall, color = colors.textMuted)
+            }
         }
         if (play != null) {
             Surface(shape = CircleShape, color = colors.primarySoft) {
-                IconButton(onClick = { play(track) }) {
+                IconButton(onClick = play) {
                     Icon(
                         painterResource(if (external) R.drawable.ic_external_link else R.drawable.ic_play),
                         stringResource(if (external) R.string.map_external else R.string.map_play),

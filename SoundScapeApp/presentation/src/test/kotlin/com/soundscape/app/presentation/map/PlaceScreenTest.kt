@@ -67,7 +67,7 @@ class PlaceScreenTest {
         val account = MapAccount(UUID.randomUUID(), UUID.randomUUID())
         var edited: UUID? = null
         val actions = MapDeviceActions(id, null, null, false, false, MapPlaceKind.PIN,
-            null, { false }, {}, HomeLayout.Tablet, { _, _ -> }, null, { edited = it }, 0, "", {})
+            null, { false }, {}, HomeLayout.Tablet, { _, _ -> }, null, { edited = it }, 0, "", null, {})
         assertNull(actions.editOwnPin(false, account))
         assertNull(actions.editOwnPin(true, null))
         actions.editOwnPin(true, account)?.invoke(id)

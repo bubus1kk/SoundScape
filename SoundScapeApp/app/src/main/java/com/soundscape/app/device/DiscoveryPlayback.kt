@@ -10,6 +10,7 @@ import com.soundscape.app.core.domain.model.TrackAvailability
 import com.soundscape.app.core.domain.repository.PlaybackController
 import com.soundscape.app.core.domain.repository.PlaybackSourceResolver
 import com.soundscape.app.core.domain.repository.ProfileSession
+import com.soundscape.app.core.domain.repository.TrackMetadata
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.net.URI
 import javax.inject.Inject
@@ -27,6 +28,8 @@ internal class DiscoveryPlayback @Inject constructor(
 ) : ViewModel() {
     private val failed = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val failures = failed.asSharedFlow()
+    private val pinFailed = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val pinFailures = pinFailed.asSharedFlow()
     private var action: Job? = null
 
     fun play(track: Track, open: (URI) -> Unit) {
@@ -43,6 +46,26 @@ internal class DiscoveryPlayback @Inject constructor(
     fun playRecent(track: PlaybackTrack) {
         action?.cancel()
         action = viewModelScope.launch { playInApp(track) }
+    }
+
+    fun playPinTrack(track: TrackMetadata, open: (URI) -> Boolean) {
+        action?.cancel()
+        val owner = profile.accountId.value
+        val identity = profile.signInIdentity.value
+        action = viewModelScope.launch {
+            val result = sources.resolve(track.id)
+            ensureActive()
+            if (owner != profile.accountId.value || identity != profile.signInIdentity.value) return@launch
+            val source = (result as? DomainResult.Success)?.value?.takeIf { it.trackId == track.id }
+            val started = when (source) {
+                is PlaybackSource.InApp -> playback.play(
+                    source, PlaybackTrack(track.id, track.title, track.artists, track.credits),
+                ) is DomainResult.Success
+                is PlaybackSource.External -> open(source.uri)
+                null -> false
+            }
+            if (!started) pinFailed.tryEmit(Unit)
+        }
     }
 
     private suspend fun playInApp(track: PlaybackTrack) {

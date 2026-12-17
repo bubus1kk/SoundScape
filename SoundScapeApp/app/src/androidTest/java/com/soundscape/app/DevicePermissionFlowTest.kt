@@ -147,7 +147,7 @@ class DevicePermissionFlowTest {
             ActivityScenario.launch<MainActivity>(Intent(context, MainActivity::class.java)).use { scenario ->
                 compose.onNodeWithText(context.getString(PresentationR.string.nav_map)).performClick()
                 expectListeners(1)
-                compose.onNodeWithContentDescription(context.getString(PresentationR.string.map_filters)).performClick()
+                compose.onNodeWithText(context.getString(PresentationR.string.map_layer_public)).performClick()
                 expectListeners(0)
                 compose.onNodeWithText(context.getString(PresentationR.string.map_panel_done)).performClick()
                 expectListeners(1)

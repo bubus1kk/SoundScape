@@ -31,6 +31,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -59,25 +60,44 @@ import java.util.UUID
 import kotlinx.coroutines.launch
 
 @Composable
+internal fun SelectedPlacePage(
+    places: MapPlacesState, music: DiscoveryMusic?, actions: MapDeviceActions, model: MapViewModel,
+    accountModel: MapAccountViewModel?, session: MapSession, ownLayer: Boolean, close: () -> Unit,
+) {
+    places.selected?.let { place ->
+        key(place.kind, place.id, ownLayer) {
+            if (place.kind == MapPlaceKind.PIN) {
+                val edit = actions.editOwnPin(ownLayer, session.account)
+                val opened = places.openedPin?.takeIf { it.session == session }?.pin
+                PinDetail(place, actions, edit, model.social, accountModel, session, ownLayer, opened, close)
+            } else {
+                PlaceDetail(place, places.discoveryTrack, music, actions, model, session.account, close)
+            }
+        }
+    }
+}
+
+@Composable
 internal fun PlaceDetail(
     place: MapPlace, track: Track?, music: DiscoveryMusic?, actions: MapDeviceActions,
-    editPin: ((UUID) -> Unit)?, model: MapViewModel, account: MapAccount?, close: () -> Unit,
+    model: MapViewModel, account: MapAccount?, close: () -> Unit,
 ) {
     var related by remember(place.playlistId) { mutableStateOf<List<Track>?>(null) }
     var failed by remember { mutableStateOf(false) }
     var attempt by remember { androidx.compose.runtime.mutableIntStateOf(0) }
-    val city = place.kind == MapPlaceKind.CITY
-    val edit = editPin?.takeUnless { city }?.let { { it(place.id) } }
     LaunchedEffect(place.playlistId, attempt) {
         failed = false
-        val result = model.relatedMusic(place, edit != null)
+        val result = model.relatedMusic(place.playlistId)
         related = (result as? DomainResult.Success)?.value
         failed = result is DomainResult.Failure
     }
     val tracks = related.orEmpty().ifEmpty { listOfNotNull(track) }
     val open = actions.openCityPlaylist(place)
-    PlacePage(place, actions.layout, actions.artwork, close, open, edit, actions.shareBase) {
-        PlaceButtons(place, tracks, actions.playTrack, model.social, account, actions.onSignIn)
+    val first = tracks.firstOrNull { it.availability == TrackAvailability.IN_APP }
+    val play = actions.playTrack
+    PlacePage(place, actions.layout, actions.artwork, close, open, null, actions.shareBase) {
+        PlaceButtons(place, first?.let { play?.let { action -> { action(first) } } },
+            model.social, account, actions.onSignIn)
         place.description?.takeIf { it.isNotBlank() }?.let { Text(it, color = SoundScapeTheme.colors.textMuted) }
         Text(stringResource(R.string.map_card_music), style = MaterialTheme.typography.titleMedium)
         tracks.forEach { RelatedTrack(it, actions.playTrack) }
@@ -89,7 +109,6 @@ internal fun PlaceDetail(
             open == null -> Text(stringResource(R.string.map_card_no_playlist))
         }
         open?.let { TextButton(it) { Text("Открыть плейлист") } }
-        edit?.let { TextButton(it) { Text(stringResource(R.string.pin_edit)) } }
     }
 }
 
@@ -191,12 +210,11 @@ private fun PlaceHeader(
 }
 
 @Composable
-private fun PlaceButtons(
-    place: MapPlace, tracks: List<Track>, play: ((Track) -> Unit)?, social: SocialRepository?,
+internal fun PlaceButtons(
+    place: MapPlace, play: (() -> Unit)?, social: SocialRepository?,
     account: MapAccount?, signIn: () -> Unit,
 ) {
     val colors = SoundScapeTheme.colors
-    val first = tracks.firstOrNull { it.availability == TrackAvailability.IN_APP }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (place.kind == MapPlaceKind.PIN) {
@@ -207,8 +225,8 @@ private fun PlaceButtons(
             PlaceReaction(SocialTarget(SocialKind.SAVED_PLAYLIST, it), social, account, signIn)
         }
         Spacer(Modifier.weight(1f))
-        Surface(shape = CircleShape, color = if (first == null) colors.outline else colors.primary) {
-            IconButton({ first?.let { play?.invoke(it) } }, enabled = first != null && play != null) {
+        Surface(shape = CircleShape, color = if (play == null) colors.outline else colors.primary) {
+            IconButton({ play?.invoke() }, enabled = play != null) {
                 Icon(painterResource(R.drawable.ic_play), "Слушать музыку места", tint = colors.onPrimary)
             }
         }
@@ -248,16 +266,12 @@ private fun PlaceReaction(target: SocialTarget, social: SocialRepository?, accou
     if (failed) Text("Ошибка", color = SoundScapeTheme.colors.danger)
 }
 
-private suspend fun MapViewModel.relatedMusic(place: MapPlace, own: Boolean): DomainResult<List<Track>>? {
-    val id = place.playlistId
-    return when {
-        place.kind == MapPlaceKind.CITY && id != null -> when (val result = playlists?.get(id)) {
-            is DomainResult.Success -> DomainResult.Success(result.value.items.map { it.track })
-            is DomainResult.Failure -> result
-            null -> null
-        }
-        place.kind == MapPlaceKind.PIN && !own -> placeMusic?.getDiscoveryTracks(place.id, place.kind)
-        else -> DomainResult.Success(emptyList())
+private suspend fun MapViewModel.relatedMusic(id: UUID?): DomainResult<List<Track>>? {
+    if (id == null) return DomainResult.Success(emptyList())
+    return when (val result = playlists?.get(id)) {
+        is DomainResult.Success -> DomainResult.Success(result.value.items.map { it.track })
+        is DomainResult.Failure -> result
+        null -> null
     }
 }
 

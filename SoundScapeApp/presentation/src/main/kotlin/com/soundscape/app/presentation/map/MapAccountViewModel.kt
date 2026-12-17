@@ -6,10 +6,12 @@ import com.soundscape.app.core.domain.model.DomainResult
 import com.soundscape.app.core.domain.model.MapPlace
 import com.soundscape.app.core.domain.model.MapPlaceKind
 import com.soundscape.app.core.domain.model.PageRequest
-import com.soundscape.app.core.domain.model.Track
+import com.soundscape.app.core.domain.model.MusicPin
+import com.soundscape.app.core.domain.model.Visibility
 import com.soundscape.app.core.domain.repository.MusicPins
 import com.soundscape.app.core.domain.repository.ProfileSession
-import com.soundscape.app.core.domain.repository.TrackCatalog
+import com.soundscape.app.core.domain.repository.TrackMetadata
+import com.soundscape.app.core.domain.repository.TrackMetadataReader
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.util.UUID
 import javax.inject.Inject
@@ -18,11 +20,17 @@ import kotlinx.coroutines.ensureActive
 
 internal data class MapAccount(val owner: UUID, val identity: UUID)
 
+internal data class MapSession(val owner: UUID?, val identity: UUID?) {
+    val account: MapAccount? get() = if (owner != null && identity != null) MapAccount(owner, identity) else null
+}
+
+internal data class PinMusic(val tracks: List<TrackMetadata>, val missing: Int = 0)
+
 @HiltViewModel
 class MapAccountViewModel @Inject constructor(
     private val session: ProfileSession,
     private val pins: MusicPins,
-    private val tracks: TrackCatalog,
+    private val tracks: TrackMetadataReader,
     private val gallery: com.soundscape.app.core.domain.repository.PhotoGalleryReader? = null,
 ) : ViewModel() {
     internal val accountId = session.accountId
@@ -70,16 +78,45 @@ class MapAccountViewModel @Inject constructor(
         } else MapPlacesState()
     }
 
-    internal suspend fun track(account: MapAccount, id: UUID): Track? {
-        if (!active(account)) return null
-        val pin = (pins.get(id) as? DomainResult.Success)?.value
-        val trackId = pin?.takeIf { it.id == id && it.ownerId == account.owner }?.trackIds?.firstOrNull()
-        val track = if (trackId != null && active(account)) {
-            (tracks.getTrack(trackId) as? DomainResult.Success)?.value
-        } else null
+    internal suspend fun pinMusic(
+        scope: MapSession, id: UUID, own: Boolean, openedPin: MusicPin? = null,
+    ): DomainResult<PinMusic> {
+        if (!active(scope)) return DomainResult.Failure(DomainError.Unauthenticated)
+        val result = openedPin?.let { DomainResult.Success(it) } ?: pins.get(id)
+        val music = when (result) {
+            is DomainResult.Success -> readPinTracks(scope, id, own, result.value)
+            is DomainResult.Failure -> result
+        }
         currentCoroutineContext().ensureActive()
-        return track.takeIf { active(account) }
+        return if (active(scope)) music else DomainResult.Failure(DomainError.Unauthenticated)
     }
+
+    private suspend fun readPinTracks(
+        scope: MapSession, id: UUID, own: Boolean, pin: MusicPin,
+    ): DomainResult<PinMusic> {
+        currentCoroutineContext().ensureActive()
+        return when {
+            !active(scope) -> DomainResult.Failure(DomainError.Unauthenticated)
+            pin.id != id || !pin.isReadable(scope, own) -> DomainResult.Failure(DomainError.NotFound)
+            pin.trackIds.isEmpty() -> DomainResult.Success(PinMusic(emptyList()))
+            else -> when (val result = tracks.read(pin.trackIds)) {
+                is DomainResult.Failure -> result
+                is DomainResult.Success -> {
+                    val byId = result.value.associateBy(TrackMetadata::id)
+                    val ordered = pin.trackIds.mapNotNull(byId::get)
+                    DomainResult.Success(PinMusic(ordered, missing = pin.trackIds.size - ordered.size))
+                }
+            }
+        }
+    }
+
+    private fun MusicPin.isReadable(scope: MapSession, own: Boolean): Boolean {
+        val owned = scope.identity != null && ownerId == scope.owner
+        return if (own) owned else visibility == Visibility.PUBLIC
+    }
+
+    private fun active(scope: MapSession) =
+        accountId.value == scope.owner && signInIdentity.value == scope.identity
 
     private fun active(account: MapAccount) =
         accountId.value == account.owner && signInIdentity.value == account.identity

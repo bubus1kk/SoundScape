@@ -440,7 +440,7 @@ class MapViewModelTest {
         assertEquals(playlist, vm.state.value.selected?.playlistId)
     }
 
-    @Test fun selectingPublicPinLoadsAnExternalTrackWithoutStartingDiscovery() = runTest(dispatcher) {
+    @Test fun selectingPublicPinDoesNotResolveMusicOrStartDiscovery() = runTest(dispatcher) {
         val pin = place(MapPlaceKind.PIN)
         val source = Source().apply { read = { _, _ -> DomainResult.Success(Page(listOf(pin), false)) } }
         val vm = model(source)
@@ -450,7 +450,8 @@ class MapViewModelTest {
         vm.select(pin.id)
         runCurrent()
 
-        assertEquals(source.track, vm.state.value.discoveryTrack)
+        assertEquals(pin, vm.state.value.selected)
+        assertEquals(null, vm.state.value.discoveryTrack)
         assertEquals(RandomPlace.Idle, vm.discovery.randomPlace.value)
     }
 
@@ -479,7 +480,7 @@ class MapViewModelTest {
         location: suspend () -> DomainResult<GeoPoint> = { DomainResult.Failure(DomainError.LocationPermissionDenied) },
     ) = MapViewModel(
         GetVisiblePlacesUseCase(source), ObserveVisiblePlacesUseCase(source),
-        RefreshVisiblePlacesUseCase(source), cards, placeMusic = source,
+        RefreshVisiblePlacesUseCase(source), cards,
         nearby = GetNearbyPlacesUseCase(object : com.soundscape.app.core.domain.repository.LocationProvider {
             override suspend fun currentLocation() = location()
         }, source),

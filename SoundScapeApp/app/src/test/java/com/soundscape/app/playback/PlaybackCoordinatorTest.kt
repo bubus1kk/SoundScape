@@ -11,6 +11,8 @@ import com.soundscape.app.core.domain.model.RepeatMode
 import com.soundscape.app.core.domain.model.UserProfile
 import com.soundscape.app.core.domain.repository.PlaybackSourceResolver
 import com.soundscape.app.core.domain.repository.ProfileSession
+import com.soundscape.app.core.domain.repository.TrackMetadata
+import com.soundscape.app.device.DiscoveryPlayback
 import java.net.URI
 import java.time.Clock
 import java.time.Instant
@@ -22,12 +24,15 @@ import kotlin.coroutines.suspendCoroutine
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -37,6 +42,55 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class PlaybackCoordinatorTest {
+    @Test
+    fun pinnedTrackResolvesOnTapAndUsesPlayerOrExternalHandlerWithIndependentFailures() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val session = Session()
+            val fixture = fixture(session)
+            val track = TrackMetadata(UUID.randomUUID(), "Recording", "Artist", 30_000)
+            val inApp = source(track.id)
+            val external = PlaybackSource.External(track.id, URI("https://track.invalid/external"))
+            var result: DomainResult<PlaybackSource> = DomainResult.Success(inApp)
+            val requests = mutableListOf<UUID>()
+            val sources = object : PlaybackSourceResolver {
+                override suspend fun resolve(trackId: UUID): DomainResult<PlaybackSource> {
+                    requests += trackId
+                    return result
+                }
+            }
+            val model = DiscoveryPlayback(fixture.controller, sources, session)
+            val opened = mutableListOf<URI>()
+            var failures = 0
+            backgroundScope.launch { model.pinFailures.collect { failures++ } }
+            runCurrent()
+            assertTrue(requests.isEmpty())
+
+            model.playPinTrack(track) { opened.add(it) }
+            runCurrent()
+            assertEquals(inApp, fixture.engine.source)
+            assertEquals(track.title, fixture.controller.state.value.tracks[track.id]?.title)
+            assertTrue(fixture.resolved.isEmpty())
+
+            result = DomainResult.Success(external)
+            model.playPinTrack(track) { opened.add(it) }
+            runCurrent()
+            assertEquals(listOf(external.uri), opened)
+            assertEquals(1, fixture.engine.loads)
+
+            for (error in listOf(DomainError.SourceUnavailable(), DomainError.RateLimited())) {
+                result = DomainResult.Failure(error)
+                model.playPinTrack(track) { error("Unavailable track cannot open a URL") }
+                runCurrent()
+            }
+            assertEquals(2, failures)
+            assertEquals(List(4) { track.id }, requests)
+            assertEquals(1, fixture.engine.loads)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
     @Test
     fun playlistStartAppliesShuffleAndSelectsExactDuplicateOccurrence() = runTest {
         val fixture = fixture()

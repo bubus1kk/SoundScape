@@ -18,6 +18,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import com.soundscape.app.core.domain.model.MapPlaceKind
 import com.soundscape.app.core.domain.model.Track
+import com.soundscape.app.core.domain.repository.TrackMetadata
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -73,6 +74,7 @@ fun MapScreen(
     editPin: ((UUID) -> Unit)? = null,
     pinRefresh: Int = 0,
     shareBase: String = "",
+    playPinTrack: ((TrackMetadata) -> Unit)? = null,
 ) {
     if (model == null) {
         Column(Modifier.fillMaxSize()) {
@@ -85,7 +87,7 @@ fun MapScreen(
         ConfiguredMap(apiKey.trim(), model, offline, accountModel, MapDeviceActions(
             placeId, requestNearby, playTrack, permissionDialogVisible, requireMusicPlaylist, targetKind,
             openPlaylist, locationEnabled, onSignIn, layout, artwork, openCoordinatePicker, editPin, pinRefresh,
-            shareBase,
+            shareBase, playPinTrack,
         ) { MapHeader(onSearch, onProfile) })
     }
 }
@@ -131,15 +133,16 @@ private fun ConfiguredMap(
 ) {
     val accountId = accountModel?.accountId?.collectAsStateWithLifecycle()?.value
     val identity = accountModel?.signInIdentity?.collectAsStateWithLifecycle()?.value
-    val account = if (accountId != null && identity != null) MapAccount(accountId, identity) else null
-    key(account) { AccountMap(apiKey, model, offline, actions, account, accountModel) }
+    val session = MapSession(accountId, identity)
+    key(session) { AccountMap(apiKey, model, offline, actions, session, accountModel) }
 }
 
 @Composable
 private fun AccountMap(
     apiKey: String, model: MapViewModel, offline: Boolean, actions: MapDeviceActions,
-    account: MapAccount?, accountModel: MapAccountViewModel?,
+    session: MapSession, accountModel: MapAccountViewModel?,
 ) {
+    val account = session.account
     val nearby by model.discovery.nearbyPlaces.collectAsStateWithLifecycle()
     val publicPlaces by model.state.collectAsStateWithLifecycle()
     val random by model.discovery.randomPlace.collectAsStateWithLifecycle()
@@ -174,7 +177,7 @@ private fun AccountMap(
                 MapNativeViewport(apiKey, model, viewport, offline, markerLayer, zoom, markers, focus, select) {
                         status, tilesMissing, retryTiles ->
                     MapDiscoveryCameraEffects(model.discovery, random, zoom, status)
-                    MapLoadingEffects(status, actions, model)
+                    MapLoadingEffects(status, actions, model, session)
                     val shakeBlock = mapShakeBlock(modal, ownLayer, nearby, random, status)
                     ShakeEffect(model.discovery, shakeBlock)
                     MapControls(layer, actions.layout == HomeLayout.Landscape, actions.requestNearby, openPanel)
@@ -187,12 +190,7 @@ private fun AccountMap(
         }
     }
     SessionPanels(model, actions, account, panel, layer, { panel = null }, { layer = it })
-    places.selected?.let { place ->
-        key(place.kind, place.id) {
-            PlaceDetail(place, places.discoveryTrack, music, actions,
-                actions.editOwnPin(ownLayer, account), model, account) { select(null) }
-        }
-    }
+    SelectedPlacePage(places, music, actions, model, accountModel, session, ownLayer) { select(null) }
 }
 
 internal fun mapShakeBlock(
@@ -253,6 +251,7 @@ internal data class MapDeviceActions(
     val editPin: ((UUID) -> Unit)?,
     val pinRefresh: Int,
     val shareBase: String,
+    val playPinTrack: ((TrackMetadata) -> Unit)?,
     val header: @Composable () -> Unit,
 ) {
     fun editOwnPin(ownLayer: Boolean, account: MapAccount?) = editPin.takeIf { ownLayer && account != null }
@@ -260,12 +259,13 @@ internal data class MapDeviceActions(
 
 @Composable
 private fun MapLoadingEffects(
-    status: BaseMapStatus, actions: MapDeviceActions, model: MapViewModel,
+    status: BaseMapStatus, actions: MapDeviceActions, model: MapViewModel, session: MapSession,
 ) {
     val placeId = actions.placeId
-    LaunchedEffect(status, placeId, actions.requireMusicPlaylist, actions.targetKind) {
-        if (status != BaseMapStatus.Loading && placeId != null) {
-            model.openCity(placeId, actions.requireMusicPlaylist, actions.targetKind)
+    val ready = status != BaseMapStatus.Loading
+    LaunchedEffect(ready, placeId, actions.requireMusicPlaylist, actions.targetKind, session) {
+        if (ready && placeId != null) {
+            model.openCity(placeId, actions.requireMusicPlaylist, actions.targetKind, session)
         }
     }
 
