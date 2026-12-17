@@ -110,7 +110,6 @@ dependencies {
     androidTestImplementation(libs.serialization.json)
     implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.hilt.compose)
-    implementation(libs.androidx.core.splashscreen)
     implementation(project(":core:network"))
     implementation(project(":presentation"))
     implementation(project(":core:designsystem"))

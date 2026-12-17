@@ -40,12 +40,14 @@ internal class PlaybackCommands(
         accepted
     }
 
-    override suspend fun play(source: PlaybackSource.InApp) = runtime.command {
+    override suspend fun play(source: PlaybackSource.InApp, track: PlaybackTrack?) = runtime.command {
+        if (track != null && source.trackId != track.id) return@command invalid("trackId")
         if (source.isExpired(runtime.clock.instant())) {
             return@command DomainResult.Failure(DomainError.PlaybackSourceExpired(source.trackId))
         }
         val entry = QueueEntry(UUID.randomUUID(), source.trackId)
-        sourceSelection.activate(newQueue(listOf(entry), entry.id), supplied = source)
+        val metadata = track?.let { mapOf(it.id to it) } ?: runtime.mutable.value.tracks
+        sourceSelection.activate(newQueue(listOf(entry), entry.id), metadata, supplied = source)
         accepted
     }
 

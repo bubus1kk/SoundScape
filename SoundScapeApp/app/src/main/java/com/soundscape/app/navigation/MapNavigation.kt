@@ -101,6 +101,10 @@ private fun MapRoute(
     LaunchedEffect(discoveryPlayback) {
         discoveryPlayback?.failures?.collect { snackbar.showSnackbar(unavailable) }
     }
+    val pinPlaybackFailed = stringResource(R.string.map_pin_playback_failed)
+    LaunchedEffect(discoveryPlayback, pinPlaybackFailed) {
+        discoveryPlayback?.pinFailures?.collect { snackbar.showSnackbar(pinPlaybackFailed) }
+    }
     val play: ((Track) -> Unit)? = discoveryPlayback?.let { player ->
         { track -> player.play(track) { target -> runCatching { uriHandler.openUri(target.toString()) } } }
     }
@@ -118,6 +122,11 @@ private fun MapRoute(
                 targetKind = targetKind,
                 requestNearby = model?.let { { request(DevicePermission.Nearby) } },
                 playTrack = play,
+                playPinTrack = discoveryPlayback?.let { player ->
+                    { track ->
+                        player.playPinTrack(track) { runCatching { uriHandler.openUri(it.toString()) }.isSuccess }
+                    }
+                },
                 locationEnabled = context::hasLocationServices,
                 accountModel = accountModel,
                 layout = layout,

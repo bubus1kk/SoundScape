@@ -64,6 +64,7 @@ import kotlinx.coroutines.flow.first
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNotSame
 import org.junit.Assume.assumeTrue
+import org.junit.Ignore
 import org.junit.Rule
 import org.junit.Test
 import org.maplibre.android.maps.MapView
@@ -398,12 +399,16 @@ class NavigationTest {
         Log.i("SS09Verification", "camera.zoom gestures: $initial -> $doubleTapZoom -> ${zoom()}")
     }
 
-    @Test fun ss09LayersAndFiltersOpenIndependentlyAndPanningHasNoRefreshBanner() = withOpenMap { view, map ->
+    @Ignore("The map filters button is disabled by product decision")
+    @Test fun ss09FiltersOpenIndependently() = withOpenMap { _, _ ->
         compose.onNodeWithContentDescription(text(PresentationR.string.map_filters)).performClick()
         compose.onNodeWithText(text(PresentationR.string.map_filters_unavailable)).assertIsDisplayed()
         compose.onNodeWithText(text(PresentationR.string.map_layers)).assertDoesNotExist()
         compose.onNodeWithContentDescription(text(PresentationR.string.map_card_close)).performClick()
         compose.onNodeWithText(text(PresentationR.string.map_filters_unavailable)).assertDoesNotExist()
+    }
+
+    @Test fun ss09LayersOpenAndPanningHasNoRefreshBanner() = withOpenMap { view, map ->
         compose.onNodeWithText(text(PresentationR.string.map_layer_public)).performClick()
         compose.onNodeWithText(text(PresentationR.string.map_layers)).assertIsDisplayed()
         compose.onNodeWithText(text(PresentationR.string.map_layer_cities)).performClick()

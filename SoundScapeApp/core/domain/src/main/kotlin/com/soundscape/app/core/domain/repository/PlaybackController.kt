@@ -18,6 +18,10 @@ fun interface PlaybackStarter {
 interface PlaybackController : PlaybackStarter, PlaybackQueueControls {
     val state: StateFlow<PlaybackState>
 
+    override suspend fun play(source: PlaybackSource.InApp): DomainResult<Unit> = play(source, track = null)
+
+    suspend fun play(source: PlaybackSource.InApp, track: PlaybackTrack?): DomainResult<Unit>
+
     suspend fun play(tracks: List<PlaybackTrack>, startIndex: Int = 0): DomainResult<Unit>
 
     suspend fun playQueue(
