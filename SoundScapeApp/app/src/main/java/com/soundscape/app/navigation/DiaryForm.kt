@@ -32,6 +32,7 @@ import com.soundscape.app.core.domain.model.DiaryDraftInput
 import com.soundscape.app.core.domain.model.DomainError
 import com.soundscape.app.core.domain.model.Visibility
 import com.soundscape.app.core.designsystem.ui.components.SoundScapeButton
+import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTopBarShape
 import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTheme
 import com.soundscape.app.presentation.R as Ui
 import com.soundscape.app.presentation.editor.rememberTrackOrderState
@@ -62,7 +63,8 @@ internal fun DiaryForm(
     val order = rememberTrackOrderState()
     BackHandler(onBack = back)
     Column(Modifier.fillMaxSize().background(colors.background).imePadding()) {
-        Box(Modifier.fillMaxWidth().background(colors.surface).height(56.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().background(colors.surface, SoundScapeTopBarShape).height(56.dp),
+            contentAlignment = Alignment.Center) {
             IconButton(back, Modifier.align(Alignment.CenterStart)) {
                 Icon(painterResource(Ui.drawable.ic_ss03_chevron_left), stringResource(R.string.offline_back),
                     Modifier.size(24.dp), tint = colors.text)

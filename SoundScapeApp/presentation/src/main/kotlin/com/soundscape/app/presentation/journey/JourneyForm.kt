@@ -58,8 +58,12 @@ data class JourneyForm(
 
 fun journeyFailure(error: DomainError) = when (error) {
     DomainError.Network -> "Нет подключения. Проверьте сеть и повторите попытку."
-    DomainError.VersionConflict, is DomainError.RevisionMismatch, is DomainError.IdempotencyConflict,
-    DomainError.AlreadyExists -> "Версия изменилась. Сохраните черновик и откройте путешествие заново."
+    DomainError.VersionConflict, is DomainError.RevisionMismatch ->
+        "Путешествие на сервере изменилось. Сохраните черновик и откройте сохранённое путешествие заново."
+    DomainError.AlreadyExists ->
+        "Путешествие или его плейлист уже существует. Проверьте сохранённые путешествия в медиатеке."
+    is DomainError.IdempotencyConflict ->
+        "Сервер уже получил запрос с другими данными. Сохраните черновик и проверьте путешествие в медиатеке."
     DomainError.NotFound, DomainError.Forbidden -> "Путешествие или выбранный материал недоступны."
     DomainError.NoCandidates -> "По этому маршруту нет подходящих композиций."
     else -> "Не удалось выполнить действие. Повторите попытку."

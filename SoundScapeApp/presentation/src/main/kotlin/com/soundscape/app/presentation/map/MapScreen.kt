@@ -45,6 +45,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.soundscape.app.core.designsystem.ui.components.SoundScapeButton
+import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTopBarShape
 import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTheme
 import com.soundscape.app.presentation.R
 import java.util.UUID
@@ -93,7 +94,7 @@ fun MapScreen(
 private fun MapHeader(onSearch: () -> Unit, onProfile: () -> Unit) {
     val spacing = SoundScapeTheme.spacing
     val colors = SoundScapeTheme.colors
-    Surface(color = colors.surface) {
+    Surface(shape = SoundScapeTopBarShape, color = colors.surface) {
         Row(
             modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
                 .padding(start = spacing.space16, end = spacing.space8),

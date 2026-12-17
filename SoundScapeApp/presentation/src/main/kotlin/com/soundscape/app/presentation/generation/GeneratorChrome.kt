@@ -35,6 +35,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.soundscape.app.core.designsystem.ui.components.SoundScapeButton
+import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTopBarShape
 import com.soundscape.app.core.designsystem.ui.theme.SoundScapePalettes
 import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTheme
 import com.soundscape.app.presentation.R
@@ -48,7 +49,7 @@ private val generatorFooterShape = RoundedCornerShape(15.dp)
 internal fun GeneratorTopBar(back: () -> Unit, showMark: Boolean) {
     val colors = SoundScapeTheme.colors
     val spacing = SoundScapeTheme.spacing
-    Surface(color = colors.surface, contentColor = colors.text) {
+    Surface(shape = SoundScapeTopBarShape, color = colors.surface, contentColor = colors.text) {
         Row(
             Modifier.fillMaxWidth()
                 .heightIn(min = spacing.space48 + spacing.space8)

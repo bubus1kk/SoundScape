@@ -580,6 +580,7 @@ class PlaylistWorkshopNavigationTest {
             compose.onNodeWithText("Карта").assertIsSelected()
             activity.recreate()
             compose.onNodeWithText("Музыка").performClick()
+            home.performScrollToNode(create)
             compose.onNode(create).assertIsDisplayed().performClick()
             waitFor("Генератор плейлистов")
             compose.onNodeWithText("Весенний вечер").performScrollTo().assertIsDisplayed()

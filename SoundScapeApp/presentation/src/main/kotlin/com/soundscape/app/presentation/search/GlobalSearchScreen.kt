@@ -48,6 +48,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTopBarShape
 import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTheme
 import com.soundscape.app.core.domain.repository.SearchCategory
 import com.soundscape.app.core.domain.repository.SearchFacet
@@ -99,7 +100,7 @@ private fun SearchInput(state: GlobalSearchState, query: (String) -> Unit, categ
     val spacing = SoundScapeTheme.spacing
     val colors = SoundScapeTheme.colors
     val focus = LocalFocusManager.current
-    Surface(color = colors.surface) {
+    Surface(shape = SoundScapeTopBarShape, color = colors.surface) {
         Column(Modifier.fillMaxWidth().padding(horizontal = spacing.space16, vertical = spacing.space8)) {
             TextField(value = state.query, onValueChange = query, singleLine = true, modifier = Modifier.fillMaxWidth(),
                 placeholder = { Text(stringResource(R.string.search_hint), maxLines = 1) },

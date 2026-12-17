@@ -49,6 +49,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.soundscape.app.R
+import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTopBarShape
 import com.soundscape.app.core.designsystem.ui.theme.Inter
 import com.soundscape.app.core.designsystem.ui.theme.Manrope
 import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTheme
@@ -125,7 +126,8 @@ internal fun AudioStorageScreen(
 private fun StorageHeader(back: () -> Unit) {
     val colors = SoundScapeTheme.colors
     Row(
-        Modifier.fillMaxWidth().background(colors.surface).heightIn(min = 56.dp).padding(horizontal = 10.dp),
+        Modifier.fillMaxWidth().background(colors.surface, SoundScapeTopBarShape)
+            .heightIn(min = 56.dp).padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(onClick = back) {

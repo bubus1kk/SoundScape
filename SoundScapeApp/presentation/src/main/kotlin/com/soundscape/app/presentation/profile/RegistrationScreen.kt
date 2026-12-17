@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.soundscape.app.core.designsystem.ui.components.SoundScapeButton
+import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTopBarShape
 import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTheme
 import com.soundscape.app.presentation.R
 
@@ -70,7 +71,8 @@ fun RegistrationScreen(
         }
     }
     Column(Modifier.fillMaxSize().background(colors.background).imePadding()) {
-        Box(Modifier.fillMaxWidth().background(colors.surface).heightIn(min = 56.dp).padding(horizontal = 8.dp)) {
+        Box(Modifier.fillMaxWidth().background(colors.surface, SoundScapeTopBarShape)
+            .heightIn(min = 56.dp).padding(horizontal = 8.dp)) {
             IconButton(exit, Modifier.align(Alignment.CenterStart)) {
                 Icon(painterResource(R.drawable.ic_ss03_chevron_left), stringResource(R.string.profile_back),
                     Modifier.size(20.dp), colors.text)

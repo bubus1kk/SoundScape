@@ -66,9 +66,10 @@ class JourneyScreenTest {
         compose.onNodeWithText("11:41").assertIsDisplayed()
         compose.onNodeWithText("7:23").assertIsDisplayed()
         capture("detail")
-        compose.onNodeWithText("Слушать маршрут").performClick()
-        assertEquals(0, played)
-        compose.onNodeWithText("Изменить").performClick()
+        compose.onNodeWithText("Слушать маршрут").performScrollTo().assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(0, played) }
+        compose.onNodeWithContentDescription("Действия путешествия").performClick()
+        compose.onNodeWithText("Редактировать путешествие").assertIsDisplayed().performClick()
         capture("editor")
         compose.onNodeWithContentDescription("Удалить Nightcall").performScrollTo().performClick()
         assertEquals(2, current.value.tracks.size)

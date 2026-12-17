@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.soundscape.app.core.designsystem.ui.components.SoundScapeButton
 import com.soundscape.app.core.designsystem.ui.components.SoundScapeButtonVariant
+import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTopBarShape
 import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTheme
 import com.soundscape.app.core.domain.model.ProfileMaterial
 import com.soundscape.app.core.domain.model.PublicProfile
@@ -453,7 +454,7 @@ internal fun ProfileHeader(
     compact: Boolean = false,
 ) {
     val colors = SoundScapeTheme.colors
-    Surface(color = colors.surface, contentColor = colors.text) {
+    Surface(shape = SoundScapeTopBarShape, color = colors.surface, contentColor = colors.text) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = if (compact) 12.dp else 0.dp),
             verticalAlignment = Alignment.CenterVertically,

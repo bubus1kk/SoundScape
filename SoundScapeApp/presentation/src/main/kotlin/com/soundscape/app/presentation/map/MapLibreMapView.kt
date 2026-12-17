@@ -54,6 +54,7 @@ internal fun MapLibreMapView(
     pickerStart: GeoPoint? = null,
     journey: List<GeoPoint> = emptyList(),
     editorPreview: Boolean = false,
+    detailPreview: Boolean = false,
 ) {
     val owner = LocalLifecycleOwner.current
     val currentCallbacks = rememberUpdatedState(callbacks)
@@ -71,7 +72,8 @@ internal fun MapLibreMapView(
                 .tiltGesturesEnabled(false)
                 .camera(initialCamera(pickerStart, callbacks.pickerCenter != null))
             val view = MapView(context, options)
-            val binding = MapViewLifecycle(view, owner, markerColor, selectedColor, zoom, journey, editorPreview) {
+            val binding = MapViewLifecycle(view, owner, markerColor, selectedColor, zoom, journey,
+                editorPreview || detailPreview, detailPreview) {
                 currentCallbacks.value
             }
             view.tag = binding
@@ -277,6 +279,7 @@ private class MapViewLifecycle(
     private val zoom: MapZoomControls,
     private val journey: List<GeoPoint>,
     private val editorPreview: Boolean,
+    private val detailPreview: Boolean,
     private val callbacks: () -> NativeMapCallbacks,
 ) : DefaultLifecycleObserver {
     private val context = view.context.applicationContext
@@ -329,12 +332,13 @@ private class MapViewLifecycle(
                 ready.setStyle(style) { loaded ->
                     if (!lifecycle.released) {
                         if (editorPreview && journey.isNotEmpty()) {
-                            loaded.addEditorRoute(journey, markerColor)
+                            loaded.addEditorRoute(journey, markerColor, numbered = detailPreview)
                             ready.uiSettings.setAllGesturesEnabled(false)
                             view.doOnLayout {
                                 if (!lifecycle.released && it.width > 0 && it.height > 0) {
                                     val padding = (24 * density).toInt().coerceAtMost(minOf(it.width, it.height) / 4)
                                     zoom.framePoints(journey, padding)
+                                    if (detailPreview) loaded.drawDetailDashes(journey, ready.projection, density)
                                     editorRouteFramed = true
                                     if (baseReady) callbacks().baseLoaded()
                                 }

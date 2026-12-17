@@ -6,6 +6,8 @@ import com.soundscape.app.presentation.journey.add
 import com.soundscape.app.presentation.journey.find
 import android.content.Intent
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import com.soundscape.app.core.domain.model.ShareKind
 import com.soundscape.app.core.domain.model.ShareTarget
 import com.soundscape.app.core.domain.model.Visibility
@@ -30,6 +32,7 @@ import androidx.navigation.NavHostController
 import com.soundscape.app.BuildConfig
 import com.soundscape.app.core.domain.model.DomainResult
 import com.soundscape.app.core.domain.model.PlaybackTrack
+import com.soundscape.app.core.domain.model.PlaybackSource
 import com.soundscape.app.core.domain.model.TrackAvailability
 import com.soundscape.app.core.domain.repository.SearchCategory
 import com.soundscape.app.core.domain.repository.SearchHit
@@ -95,6 +98,7 @@ internal fun JourneyWorkspace(
         if (saved != null) controller.navigate("$JOURNEYS_ROUTE/$saved")
     }
 
+    val uriHandler = LocalUriHandler.current
     JourneyContent(form, state.editing, state.busy, state.notice, BuildConfig.MAPTILER_API_KEY, JourneyActions(
         back = { controller.popBackStack() },
         edit = { state.editing = true },
@@ -111,15 +115,14 @@ internal fun JourneyWorkspace(
         } },
         delete = { state.submit(model, scope, { editor.delete(owner, form) }) { done(null) } },
         playlist = { controller.openNested(playlistViewerRoute(it, AppDestination.Library.route)) },
-        play = { index ->
-            val tracks = form.tracks.filter { it.availability == TrackAvailability.IN_APP }
-            val start = form.tracks.take(index).count { it.availability == TrackAvailability.IN_APP }
-            if (model.owns(owner) && start in tracks.indices) {
-                playback?.play(tracks.map { PlaybackTrack(it.id, it.title, it.artist) }, start)
-            }
-        },
+        play = { index -> if (model.owns(owner)) playback?.playJourney(form, index) },
         shuffle = { if (model.owns(owner)) playback?.shuffle() },
         share = journeyShare(model, state, form),
+        openExternal = { trackId ->
+            state.submit(model, scope, { model.playbackSources.resolve(trackId) }) { source ->
+                state.openExternalSource(source, uriHandler)
+            }
+        },
     ))
     if (confirm) com.soundscape.app.presentation.journey.JourneyGenerationSheet(form,
         dismiss = { confirm = false }, proceed = {
@@ -133,6 +136,19 @@ internal fun JourneyWorkspace(
             state.submit(model, scope, { editor.add(form, hit) }) { state.form = it }
         }
     }
+}
+
+private fun JourneySession.openExternalSource(source: PlaybackSource, uriHandler: UriHandler) {
+    val link = (source as? PlaybackSource.External)?.uri
+    if (link == null || runCatching { uriHandler.openUri(link.toString()) }.isFailure) {
+        notice = "Не удалось открыть внешний источник."
+    }
+}
+
+private fun PlaybackViewModel.playJourney(form: JourneyForm, index: Int) {
+    val tracks = form.tracks.filter { it.availability == TrackAvailability.IN_APP }
+    val start = form.tracks.take(index).count { it.availability == TrackAvailability.IN_APP }
+    if (start in tracks.indices) play(tracks.map { PlaybackTrack(it.id, it.title, it.artist) }, start)
 }
 
 @Composable
@@ -192,22 +208,19 @@ private fun LoadJourney(
         }
     }
     val error = state.notice
-    val loadingDetail = id != null && !draft && error == null
-    if (state.form == null && loadingDetail) {
-        JourneyDetailLoading()
-    } else if (state.form == null) {
+    if (error == null) {
+        JourneyLoading()
+    } else {
         Column(Modifier.padding(16.dp)) {
             TextButton({ controller.popBackStack() }) { Text("Назад") }
-            if (error == null) CircularProgressIndicator() else {
-                Text(error)
-                TextButton({ attempt++ }) { Text("Повторить") }
-            }
+            Text(error)
+            TextButton({ attempt++ }) { Text("Повторить") }
         }
     }
 }
 
 @Composable
-internal fun JourneyDetailLoading() {
+internal fun JourneyLoading() {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         CircularProgressIndicator()
     }

@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import com.soundscape.app.core.designsystem.ui.components.SoundScapeButton
 import com.soundscape.app.core.designsystem.ui.components.SoundScapeButtonVariant
+import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTopBarShape
 import com.soundscape.app.core.designsystem.ui.theme.SoundScapePalettes
 import com.soundscape.app.core.designsystem.ui.theme.SoundScapePreset
 import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTheme
@@ -140,7 +141,7 @@ private fun SettingsHeader(page: SettingsPage, back: () -> Unit) {
         return
     }
     val colors = SoundScapeTheme.colors
-    Surface(color = colors.surface, contentColor = colors.text) {
+    Surface(shape = SoundScapeTopBarShape, color = colors.surface, contentColor = colors.text) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically,

@@ -13,6 +13,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.asinh
 import kotlin.math.tan
+import kotlin.math.hypot
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -27,8 +28,13 @@ import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTheme
 import com.soundscape.app.core.domain.model.GeoPoint
 import com.soundscape.app.presentation.journey.Waypoint
 import org.maplibre.android.maps.Style
+import org.maplibre.android.maps.Projection
+import org.maplibre.android.geometry.LatLng
+import android.graphics.PointF
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.SymbolLayer
+import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.layers.PropertyFactory.lineColor
 import org.maplibre.android.style.layers.PropertyFactory.lineDasharray
@@ -52,9 +58,12 @@ internal fun Style.addJourneyLine(points: List<GeoPoint>, color: Int) {
 }
 
 @Composable
-internal fun JourneyMap(stops: List<Waypoint>, apiKey: String, modifier: Modifier, editorPreview: Boolean = false) {
+internal fun JourneyMap(
+    stops: List<Waypoint>, apiKey: String, modifier: Modifier,
+    editorPreview: Boolean = false, detailPreview: Boolean = false,
+) {
     val pins = stops.mapNotNull { item -> item.point?.let { MapMarker(item.stop.id, it) } }
-    key(pins, apiKey, editorPreview) {
+    key(pins, apiKey, editorPreview, detailPreview) {
         var failed by remember { mutableStateOf(false) }
         val incomplete = pins.size != stops.size || pins.isEmpty()
         if (incomplete) {
@@ -65,27 +74,67 @@ internal fun JourneyMap(stops: List<Waypoint>, apiKey: String, modifier: Modifie
             val events = NativeMapCallbacks({}, { ready = true }, { failed = true }, {}, {}, {})
             if (apiKey.isNotBlank() && !failed) MapLibreMapView(apiKey, null, events, pins, null,
                 SoundScapeTheme.colors.primary.toArgb(), zoom, Modifier.fillMaxSize(),
-                journey = pins.map { it.coordinates }, editorPreview = editorPreview)
+                journey = pins.map { it.coordinates }, editorPreview = editorPreview, detailPreview = detailPreview)
             if (ready && !failed) MapAttribution() else RouteDiagram(pins.map { it.coordinates })
         }
     }
 }
 
-internal fun Style.addEditorRoute(points: List<GeoPoint>, color: Int) {
+internal fun Style.addEditorRoute(points: List<GeoPoint>, color: Int, numbered: Boolean = false) {
     val coordinates = points.map { Point.fromLngLat(it.longitude, it.latitude) }
     if (coordinates.size >= 2) {
-        addSource(GeoJsonSource("editor-route-line", LineString.fromLngLats(coordinates)))
-        addLayer(LineLayer("editor-route-outline", "editor-route-line").withProperties(
-            lineColor(android.graphics.Color.WHITE), lineWidth(EDITOR_ROUTE_OUTLINE_WIDTH)))
-        addLayer(LineLayer("editor-route-path", "editor-route-line").withProperties(
-            lineColor(color), lineWidth(ROUTE_WIDTH)))
+        val routeSource = if (numbered) GeoJsonSource("editor-route-line")
+        else GeoJsonSource("editor-route-line", LineString.fromLngLats(coordinates))
+        addSource(routeSource)
+        if (!numbered) {
+            addLayer(LineLayer("editor-route-outline", "editor-route-line").withProperties(
+                lineColor(android.graphics.Color.WHITE), lineWidth(EDITOR_ROUTE_OUTLINE_WIDTH)))
+        }
+        val path = LineLayer("editor-route-path", "editor-route-line").withProperties(
+            lineColor(color), lineWidth(ROUTE_WIDTH))
+        addLayer(path)
     }
     addSource(GeoJsonSource("editor-route-stops", FeatureCollection.fromFeatures(
-        coordinates.map { Feature.fromGeometry(it) })))
+        coordinates.mapIndexed { index, coordinate ->
+            Feature.fromGeometry(coordinate).apply { addStringProperty("ordinal", (index + 1).toString()) }
+        })))
     addLayer(CircleLayer("editor-route-dots", "editor-route-stops").withProperties(
-        PropertyFactory.circleRadius(EDITOR_STOP_RADIUS), PropertyFactory.circleColor(color),
+        PropertyFactory.circleRadius(if (numbered) NUMBERED_STOP_RADIUS else EDITOR_STOP_RADIUS),
+        PropertyFactory.circleColor(color),
         PropertyFactory.circleStrokeColor(android.graphics.Color.WHITE), PropertyFactory.circleStrokeWidth(2f)))
+    if (numbered) addLayer(SymbolLayer("detail-route-labels", "editor-route-stops").withProperties(
+        PropertyFactory.textField(Expression.get("ordinal")),
+        PropertyFactory.textFont(arrayOf("Noto Sans Regular")),
+        PropertyFactory.textSize(STOP_LABEL_SIZE),
+        PropertyFactory.textColor(android.graphics.Color.WHITE),
+        PropertyFactory.textAllowOverlap(true),
+    ))
 }
+
+internal fun Style.drawDetailDashes(points: List<GeoPoint>, projection: Projection, density: Float) {
+    val screen = points.map { projection.toScreenLocation(LatLng(it.latitude, it.longitude)) }
+    val dash = DETAIL_DASH_DP * density
+    val gap = DETAIL_GAP_DP * density
+    val features = screen.zipWithNext().flatMap { (from, to) ->
+        val dx = to.x - from.x
+        val dy = to.y - from.y
+        val length = hypot(dx, dy)
+        fun pointAt(distance: Float): Point {
+            val fraction = distance / length
+            val coordinate = projection.fromScreenLocation(PointF(from.x + dx * fraction, from.y + dy * fraction))
+            return Point.fromLngLat(coordinate.longitude, coordinate.latitude)
+        }
+        generateSequence(0f) { it + dash + gap }.takeWhile { it < length && length.isFinite() }.map { start ->
+            Feature.fromGeometry(LineString.fromLngLats(listOf(pointAt(start), pointAt(minOf(start + dash, length)))))
+        }.toList()
+    }
+    getSourceAs<GeoJsonSource>("editor-route-line")?.setGeoJson(FeatureCollection.fromFeatures(features))
+}
+
+private const val DETAIL_DASH_DP = 8f
+private const val DETAIL_GAP_DP = 5f
+private const val NUMBERED_STOP_RADIUS = 11f
+private const val STOP_LABEL_SIZE = 10f
 
 private const val MERCATOR_LIMIT = 85.05112878
 private const val FULL_TURN = 360.0

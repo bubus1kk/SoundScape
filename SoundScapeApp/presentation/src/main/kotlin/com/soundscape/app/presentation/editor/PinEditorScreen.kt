@@ -23,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTopBarShape
 import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTheme
 import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTypography
 import com.soundscape.app.core.domain.model.LocalContentInput
@@ -103,7 +104,8 @@ fun PinEditorScreen(
 @Composable
 private fun PinEditorHeader(editing: Boolean, back: () -> Unit) {
     val colors = SoundScapeTheme.colors
-    Box(Modifier.fillMaxWidth().heightIn(min = 56.dp).background(colors.surface).padding(horizontal = 10.dp)) {
+    Box(Modifier.fillMaxWidth().heightIn(min = 56.dp).background(colors.surface, SoundScapeTopBarShape)
+        .padding(horizontal = 10.dp)) {
         Box(Modifier.align(Alignment.CenterStart)) {
             PlaylistIconButton(R.drawable.ic_ss03_chevron_left, stringResource(R.string.playlist_editor_back),
                 back, fill = colors.surface, tint = colors.text)

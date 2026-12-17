@@ -30,6 +30,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTopBarShape
 import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTheme
 import com.soundscape.app.presentation.R
 import com.soundscape.app.presentation.home.HomeLayout
@@ -52,7 +53,8 @@ internal fun LibraryWideHeader(layout: HomeLayout, actions: LibraryActions) {
     val tablet = layout == HomeLayout.Tablet
     val height = if (tablet) 56.dp else 42.dp
     val start = if (tablet) 24.dp else 14.dp
-    Row(Modifier.fillMaxWidth().heightIn(min = height).background(colors.surface).padding(start = start, end = 14.dp),
+    Row(Modifier.fillMaxWidth().heightIn(min = height).background(colors.surface, SoundScapeTopBarShape)
+        .padding(start = start, end = 14.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Text(stringResource(R.string.library_title), Modifier.weight(1f), color = colors.text,
             style = MaterialTheme.typography.labelLarge)

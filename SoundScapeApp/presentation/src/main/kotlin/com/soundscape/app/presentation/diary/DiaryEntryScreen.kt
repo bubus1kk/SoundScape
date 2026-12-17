@@ -42,6 +42,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTopBarShape
 import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTheme
 import com.soundscape.app.core.domain.model.DiaryEntry
 import com.soundscape.app.core.domain.model.Track
@@ -124,7 +125,8 @@ private fun EntryMap(entry: DiaryEntry, key: String, offline: Boolean, close: ()
 
 @Composable
 private fun EntryHeader(back: () -> Unit, end: @Composable () -> Unit) {
-    Row(Modifier.fillMaxWidth().background(SoundScapeTheme.colors.surface).height(56.dp).padding(horizontal = 10.dp),
+    Row(Modifier.fillMaxWidth().background(SoundScapeTheme.colors.surface, SoundScapeTopBarShape)
+        .height(56.dp).padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically) {
         DiaryIconButton(R.drawable.ic_ss03_chevron_left, R.string.diary_back, back)
         Text(stringResource(R.string.entry_title), Modifier.weight(1f), textAlign = TextAlign.Center,

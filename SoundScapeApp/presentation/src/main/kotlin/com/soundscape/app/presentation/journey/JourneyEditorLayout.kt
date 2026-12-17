@@ -37,11 +37,14 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.soundscape.app.core.designsystem.ui.components.SoundScapeButton
+import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTopBarShape
 import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTheme
 import com.soundscape.app.core.domain.model.Track
 import com.soundscape.app.core.domain.model.TrackAvailability
@@ -62,7 +65,8 @@ internal fun JourneyEditorContent(
     BackHandler { back() }
     Column(Modifier.fillMaxSize().background(colors.background).imePadding(),
         horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.fillMaxWidth().background(colors.surface), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().background(colors.surface, SoundScapeTopBarShape),
+            contentAlignment = Alignment.Center) {
             Row(Modifier.widthIn(max = 680.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(back, enabled = !busy) {
                     Icon(painterResource(R.drawable.ic_ss03_chevron_left), "Назад", tint = colors.text)
@@ -82,7 +86,6 @@ internal fun JourneyEditorContent(
                 stopsDrag.viewportHeight = viewport.size.height
                 tracksDrag.viewportHeight = viewport.size.height
             }.verticalScroll(scroll).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            notice?.let { Text(it, color = colors.primary) }
             Overview(form, true, busy, apiKey, actions)
             JourneyRows(form, false, true, busy, scroll, actions, stopsDrag)
             if (form.stops.map { it.stop } != initial.stops) {
@@ -95,19 +98,28 @@ internal fun JourneyEditorContent(
             JourneyRows(form, true, true, busy, scroll, actions, tracksDrag)
             JourneyEditorOptions(form, busy, actions)
         }
-        Surface(color = colors.surface) {
-            Column(Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                SoundScapeButton(if (form.revision == null) "Сохранить путешествие" else "Сохранить изменения",
-                    actions.save, Modifier.fillMaxWidth(), enabled = !busy && form.valid,
-                    shape = RoundedCornerShape(14.dp))
-            }
-        }
+        JourneySaveFooter(form, busy, notice, actions.save)
     }
     if (leaving) AlertDialog(onDismissRequest = { leaving = false }, title = { Text("Выйти без сохранения?") },
         text = { Text("Изменения не сохранены. Можно вернуться и сохранить черновик на устройстве.") },
         confirmButton = { TextButton({ leaving = false; actions.back() }) { Text("Выйти") } },
         dismissButton = { TextButton({ leaving = false }) { Text("Продолжить редактирование") } })
+}
+
+@Composable
+private fun JourneySaveFooter(form: JourneyForm, busy: Boolean, notice: String?, save: () -> Unit) {
+    val colors = SoundScapeTheme.colors
+    Surface(color = colors.surface) {
+        Column(Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            notice?.let {
+                Text(it, Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+                    style = MaterialTheme.typography.bodySmall, color = colors.text)
+            }
+            SoundScapeButton(if (form.revision == null) "Сохранить путешествие" else "Сохранить изменения",
+                save, Modifier.fillMaxWidth(), enabled = !busy && form.valid, shape = RoundedCornerShape(14.dp))
+        }
+    }
 }
 
 @Composable

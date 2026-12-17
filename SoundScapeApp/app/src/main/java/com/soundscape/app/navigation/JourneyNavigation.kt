@@ -88,6 +88,7 @@ internal class JourneyViewModel @Inject constructor(
     search: GlobalSearchRepository,
     drafts: LocalContentDrafts,
     val shares: com.soundscape.app.core.domain.repository.ShareRepository,
+    val playbackSources: com.soundscape.app.core.domain.repository.PlaybackSourceResolver,
 ) : ViewModel() {
     val account = session.accountId
     val identity = session.signInIdentity
@@ -137,8 +138,8 @@ private fun JourneyScreen(
     }
     val owner = account?.let { ownerId -> identity?.let { JourneyOwner(ownerId, it) } }
     val workspace = creating || id != null
-    if (!restored && id != null && !draft) {
-        JourneyDetailLoading()
+    if (!restored && workspace) {
+        JourneyLoading()
     } else if (restored && owner != null && workspace) {
         key(owner) { JourneyWorkspace(controller, model, owner, id, draft, playback) }
     } else JourneyFrame(controller, listScreen = !workspace) {

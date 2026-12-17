@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.soundscape.app.core.designsystem.ui.components.SoundScapeButton
 import com.soundscape.app.core.designsystem.ui.components.SoundScapeButtonVariant
+import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTopBarShape
 import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTheme
 import com.soundscape.app.core.domain.model.Visibility
 import com.soundscape.app.presentation.R
@@ -45,7 +46,8 @@ private val shortDate = DateTimeFormatter.ofPattern("d MMMM", Locale.forLanguage
 internal fun WideDiaryHeader(layout: HomeLayout, actions: DiaryActions, guest: Boolean, search: () -> Unit) {
     val tablet = layout == HomeLayout.Tablet
     val colors = SoundScapeTheme.colors
-    Row(Modifier.fillMaxWidth().background(colors.surface).heightIn(min = if (tablet) 56.dp else 40.dp)
+    Row(Modifier.fillMaxWidth().background(colors.surface, SoundScapeTopBarShape)
+        .heightIn(min = if (tablet) 56.dp else 40.dp)
         .padding(start = if (tablet) 24.dp else 14.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(stringResource(R.string.profile_diary), Modifier.weight(1f), color = colors.text,
             style = MaterialTheme.typography.labelLarge.copy(fontSize = if (tablet) 16.sp else 14.sp))

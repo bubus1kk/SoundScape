@@ -40,6 +40,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.soundscape.app.core.designsystem.ui.components.SoundScapeButton
+import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTopBarShape
 import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTheme
 import com.soundscape.app.presentation.R
 import androidx.compose.runtime.mutableStateOf
@@ -68,7 +69,8 @@ fun EmailConfirmationScreen(model: EmailConfirmation, exit: (ConfirmationExit) -
         }
     } else {
         Column(Modifier.fillMaxSize().background(colors.background).imePadding()) {
-            Row(Modifier.fillMaxWidth().background(colors.surface).heightIn(min = 56.dp).padding(horizontal = 8.dp),
+            Row(Modifier.fillMaxWidth().background(colors.surface, SoundScapeTopBarShape)
+                .heightIn(min = 56.dp).padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 IconButton(back) {
                     Icon(painterResource(R.drawable.ic_ss03_chevron_left), stringResource(R.string.profile_back),

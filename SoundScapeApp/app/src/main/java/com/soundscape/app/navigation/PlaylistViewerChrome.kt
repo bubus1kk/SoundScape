@@ -25,6 +25,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
+import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTopBarShape
 import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTheme
 import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTypography
 import com.soundscape.app.playback.HomePlaybackBar
@@ -65,7 +66,7 @@ internal fun PlaylistExternalDialog(player: PlaylistViewerPlayback, allowed: () 
 @Composable
 private fun PlaylistWideHeader(title: String, search: () -> Unit, profile: () -> Unit) {
     val colors = SoundScapeTheme.colors
-    Surface(color = colors.surface) {
+    Surface(shape = SoundScapeTopBarShape, color = colors.surface) {
         Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(start = 14.dp, end = 8.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Text(title, Modifier.weight(1f), color = colors.text, style = SoundScapeTypography.labelLarge)

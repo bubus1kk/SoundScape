@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import java.util.UUID
 import com.soundscape.app.core.designsystem.ui.components.SoundScapeButton
 import com.soundscape.app.core.designsystem.ui.components.SoundScapeButtonVariant
+import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTopBarShape
 import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTheme
 import com.soundscape.app.presentation.R
 
@@ -160,7 +161,7 @@ private fun HomeHeader(onAction: (HomeAction) -> Unit) {
 private fun HomeWideHeader(onAction: (HomeAction) -> Unit, layout: HomeLayout) {
     val colors = SoundScapeTheme.colors
     val height = if (layout == HomeLayout.Tablet) 54.dp else 42.dp
-    Surface(color = colors.surface) {
+    Surface(shape = SoundScapeTopBarShape, color = colors.surface) {
         Row(
             Modifier.fillMaxWidth().padding(end = 4.dp),
             horizontalArrangement = Arrangement.End,

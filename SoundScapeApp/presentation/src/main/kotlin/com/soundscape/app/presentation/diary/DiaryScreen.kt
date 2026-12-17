@@ -37,6 +37,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.soundscape.app.core.designsystem.ui.components.SoundScapeButton
+import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTopBarShape
 import com.soundscape.app.core.designsystem.ui.theme.SoundScapeTheme
 import com.soundscape.app.presentation.R
 import com.soundscape.app.presentation.home.HomeLayout
@@ -135,7 +136,8 @@ private fun PhoneTimeline(
 @Composable
 private fun DiaryHeader(guest: Boolean, actions: DiaryActions) {
     Row(
-        Modifier.fillMaxWidth().height(56.dp).background(SoundScapeTheme.colors.surface).padding(horizontal = 8.dp),
+        Modifier.fillMaxWidth().height(56.dp).background(SoundScapeTheme.colors.surface, SoundScapeTopBarShape)
+            .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         DiaryIconButton(R.drawable.ic_ss03_chevron_left, R.string.diary_back, actions.back)
